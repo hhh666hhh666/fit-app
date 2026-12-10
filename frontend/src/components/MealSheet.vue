@@ -8,6 +8,7 @@ import {
   deleteMeal,
   getDay,
   getFood,
+  getSnackSuggestion,
   isMainMeal,
   retimeMeals,
   listCombos,
@@ -24,6 +25,7 @@ import {
   type MealKey,
   type MealPick,
   type RecognitionTurn,
+  type SnackSuggestion,
   type TempPick
 } from '@/api/nutrition'
 import { choosePhoto, compress, deletePhoto, fetchMealPhoto, pickAndUploadPhotos } from '@/utils/photo'
@@ -81,6 +83,8 @@ const FOOD_LIMIT = 200
 const keyword = ref('')
 /** 列表：食物库的食物 ＋ 吃过的临时条目，服务端按同一套规则排好（scope #48）。 */
 const foods = ref<MealPick[]>([])
+const snackSuggestion = ref<SnackSuggestion | null>(null)
+const addedThisOpen = ref(false)
 
 /** 选中的一行：食物（foodId）或吃过的临时条目（temp，照它的营养再记一条）。 */
 interface Choice {
@@ -103,7 +107,7 @@ const addHint = computed(() =>
     : ''
 )
 
-/** 这一次加进来的条目共用的时刻（ADR 0059）：今天默认现在的钟点，补记按餐次；顶部可改。 */
+/** 这一次加进来的条目共用的时刻（ADR 0069），顶部可手动选择。 */
 const entryTime = ref(defaultEntryTime(props.date, props.meal))
 /** 早午晚三餐一餐一个时刻（ADR 0062）：已有条目时顶部显示、改的是整餐的时刻；加餐按条记。 */
 const mainMeal = isMainMeal(props.meal)
@@ -261,6 +265,7 @@ onMounted(() => {
 
 async function init() {
   loading.value = true
+  if (props.meal === 'snack') void loadSnackSuggestion()
   try {
     const day = await getDay(props.date)
     const group = day.meals.find((m) => m.meal === props.meal)
@@ -277,6 +282,14 @@ async function init() {
     loading.value = false
     if (late.value) setTimeout(() => (allFoods.value = true), 200)
     else if (!entering.value) allFoods.value = true // 减少动态效果：一开始就没有进场
+  }
+}
+
+async function loadSnackSuggestion() {
+  try {
+    snackSuggestion.value = await getSnackSuggestion()
+  } catch {
+    // 建议不可用时仍可按原流程记录。
   }
 }
 
@@ -377,6 +390,7 @@ async function applyCombo(c: FoodComboVO) {
   try {
     const added = await addMealsBatch({ date: props.date, meal: props.meal, items: payload, time: entryTime.value })
     items.value.push(...added)
+    addedThisOpen.value = true
     lastBatch.value = added.map((a) => a.id)
     uni.showToast({ title: `已加入 ${added.length} 条`, icon: 'none' })
     emit('changed')
@@ -447,6 +461,25 @@ function selectPick(p: MealPick) {
     // 临时条目：默认上次的份量
     amountMode.value = 'gram'
     grams.value = String(t.grams)
+  }
+}
+
+function selectSnackSuggestion() {
+  const suggestion = snackSuggestion.value
+  if (!suggestion) return
+  const food = suggestion.food
+  selectPick({ type: 'food', food })
+  const actual = Number(suggestion.grams)
+  const currentPortion = Number(food.portionGrams)
+  if (currentPortion > 0 && currentPortion === Number(suggestion.portionGrams)
+      && suggestion.portionUnit === selectedUnit.value) {
+    const count = actual / currentPortion
+    const short = trim2(count)
+    amountMode.value = 'portion'
+    grams.value = amountToGrams(short, 'portion', currentPortion) === actual ? short : String(count)
+  } else {
+    amountMode.value = 'gram'
+    grams.value = trim2(actual)
   }
 }
 
@@ -545,6 +578,7 @@ async function confirmAdd() {
             : {})
         })
     items.value.push(item)
+    addedThisOpen.value = true
     cancelSelect()
     keyword.value = ''
     uni.showToast({ title: '已记录', icon: 'none' })
@@ -926,6 +960,7 @@ async function confirmTmp() {
       time: entryTime.value
     })
     items.value.push(item)
+    addedThisOpen.value = true
     tmp.value = null
     resetRecognition()
     uni.showToast({ title: '已记录', icon: 'none' })
@@ -1312,7 +1347,17 @@ const unitText = (f: { unit?: string | null }) => (f.unit === 'ml' ? 'ml' : 'g')
             </view>
 
             <!-- 食物列表：点「+」弹份量行记录，点行看详情（ADR 0063） -->
-            <view v-else-if="!hintOpen" class="foods">
+            <template v-else-if="!hintOpen">
+              <view v-if="snackSuggestion && !addedThisOpen && !keyword.trim()" class="foods snack-suggestion">
+                <text class="snack-suggestion__label">猜你想加</text>
+                <FoodRow
+                  :food="snackSuggestion.food"
+                  addable
+                  @tap="selectSnackSuggestion"
+                  @add="selectSnackSuggestion"
+                />
+              </view>
+              <view class="foods">
               <FoodRow
                 v-for="p in shownFoods"
                 :key="pickKey(p)"
@@ -1328,7 +1373,8 @@ const unitText = (f: { unit?: string | null }) => (f.unit === 'ml' ? 'ml' : 'g')
               <view v-if="foods.length === 0" class="foods__empty">
                 没有找到匹配的食物——可去「食物库」新增，或点「AI 识别」拍一张
               </view>
-            </view>
+              </view>
+            </template>
             </template>
           </view>
 
@@ -2010,6 +2056,13 @@ const unitText = (f: { unit?: string | null }) => (f.unit === 'ml' ? 'ml' : 'g')
 }
 
 
+
+.snack-suggestion__label {
+  display: block;
+  font-size: $text-sm;
+  font-weight: $weight-bold;
+  color: $app-ink-2;
+}
 
 .foods__row + .foods__row {
   border-top: 1rpx solid $app-line-soft;

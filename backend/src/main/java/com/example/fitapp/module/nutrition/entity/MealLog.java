@@ -28,6 +28,9 @@ public class MealLog {
     /** 餐次：breakfast/lunch/dinner/snack。 */
     private String meal;
 
+    /** 同次加餐保存共用首条记录的 ID；旧记录和正餐为空（ADR 0070）。 */
+    private Long snackBatchId;
+
     /** 时刻（几点几分吃的，ADR 0059）；老条目推断不出时为 null。 */
     private LocalTime eatenAt;
 

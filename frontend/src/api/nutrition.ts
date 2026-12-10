@@ -517,6 +517,18 @@ export function listMealPicks(q?: string, limit = 200) {
 }
 
 /** 从记一餐列表里移除一种吃过的临时条目；已经记下的不动，以后又记了同样的一条会重新出现。 */
+export interface SnackSuggestion {
+  food: FoodItem
+  grams: number
+  portionUnit?: string | null
+  portionGrams?: number | null
+}
+
+export function getSnackSuggestion() {
+  // 每次打开弹层都按服务端现有记录判断。
+  return unwrap(request.get<SnackSuggestion | null>('/diet/snack-suggestion'))
+}
+
 export function hideTempPick(t: TempPick) {
   return mutating(['diet', 'food'], () =>
     unwrap(

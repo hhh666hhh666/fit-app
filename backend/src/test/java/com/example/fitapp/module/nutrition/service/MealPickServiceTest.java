@@ -2,6 +2,8 @@ package com.example.fitapp.module.nutrition.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.example.fitapp.common.BusinessException;
+import com.example.fitapp.common.ResultCode;
 import com.example.fitapp.module.nutrition.entity.Food;
 import com.example.fitapp.module.nutrition.entity.MealLog;
 import com.example.fitapp.module.nutrition.dto.PickHideDTO;
@@ -22,11 +24,13 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -49,9 +53,52 @@ class MealPickServiceTest {
     @Mock
     private MealPickHiddenMapper hiddenMapper;
 
+    @Mock
+    private DietService dietService;
+
     private MealPickService service() {
         lenient().when(foodService.toLite(any())).thenAnswer(inv -> inv.getArgument(0));
-        return new MealPickService(foodService, mealLogMapper, hiddenMapper);
+        return new MealPickService(foodService, mealLogMapper, hiddenMapper, dietService);
+    }
+
+    @Test
+    void snackSuggestionRequiresTwoDistinctBatchesOfTheSameFood() {
+        MealLog latest = snack(20L, 4L, "150");
+        MealLog duplicateInLatest = snack(20L, 4L, "80");
+        MealLog previous = snack(10L, 4L, "100");
+        MealLog mixed = snack(20L, 5L, "30");
+        MealLog temporary = snack(20L, null, "50");
+        when(mealLogMapper.selectRecentSnackBatches(7L))
+                .thenReturn(List.of(latest, duplicateInLatest),
+                        List.of(latest, mixed, previous),
+                        List.of(latest, temporary, previous),
+                        List.of(latest, duplicateInLatest, previous));
+        when(dietService.requireOwnFood(7L, 4L)).thenReturn(food(4L, "酸奶", 7L));
+
+        MealPickService service = service();
+        assertNull(service.snackSuggestion(7L));
+        assertNull(service.snackSuggestion(7L));
+        assertNull(service.snackSuggestion(7L));
+        verifyNoInteractions(dietService);
+        var suggestion = service.snackSuggestion(7L);
+        assertEquals(4L, suggestion.food().getId());
+        assertEquals(new BigDecimal("150"), suggestion.grams());
+    }
+
+    @Test
+    void snackSuggestionSkipsFoodThatIsNoLongerRecordable() {
+        when(mealLogMapper.selectRecentSnackBatches(7L))
+                .thenReturn(List.of(snack(20L, 4L, "150"), snack(10L, 4L, "100")));
+        when(dietService.requireOwnFood(7L, 4L)).thenThrow(new BusinessException(ResultCode.NOT_FOUND));
+        assertNull(service().snackSuggestion(7L));
+    }
+
+    private static MealLog snack(Long batchId, Long foodId, String amount) {
+        MealLog log = new MealLog();
+        log.setSnackBatchId(batchId);
+        log.setFoodId(foodId);
+        log.setGrams(new BigDecimal(amount));
+        return log;
     }
 
     private static Food food(long id, String name, Long userId) {

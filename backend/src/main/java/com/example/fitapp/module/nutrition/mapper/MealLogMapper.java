@@ -42,6 +42,23 @@ public interface MealLogMapper extends BaseMapper<MealLog> {
             """)
     LocalDate selectEarliestDate(@Param("userId") Long userId);
 
+    /** 取最新两个仍有条目的加餐批次，批次内按写入顺序倒排。 */
+    @Select("""
+            SELECT ml.id, ml.snack_batch_id, ml.food_id, ml.grams, ml.portion_unit, ml.portion_grams
+            FROM meal_log ml
+            JOIN (
+                SELECT snack_batch_id
+                FROM meal_log
+                WHERE user_id = #{userId} AND meal = 'snack' AND snack_batch_id IS NOT NULL
+                GROUP BY snack_batch_id
+                ORDER BY snack_batch_id DESC
+                LIMIT 2
+            ) recent ON recent.snack_batch_id = ml.snack_batch_id
+            WHERE ml.user_id = #{userId} AND ml.meal = 'snack'
+            ORDER BY ml.snack_batch_id DESC, ml.id DESC
+            """)
+    List<MealLog> selectRecentSnackBatches(@Param("userId") Long userId);
+
     /** 这些食物各被这个用户最后一次记进餐里是什么时候（保存那一刻；记一餐列表排序用，和 FoodMapper.search 同口径，ADR 0064）。 */
     @Select("""
             <script>

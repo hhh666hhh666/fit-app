@@ -48,3 +48,7 @@ Status: accepted · 2026-11-21
 决策 1 被 [ADR 0062](./0062-main-meal-single-time-and-clearable-time.md) 修订：早午晚三餐一餐一个时刻、整餐共用；加餐仍按条记，可多选批量改。饮水、条目、整餐的时刻都可以清除。
 
 > 关联：ADR 0008、ADR 0047
+
+## 修订（2026-12-10）
+
+首次记录今天的三餐时，「默认用当前钟点」被 [ADR 0069](./0069-main-meal-time-prefill-window.md) 收窄。
