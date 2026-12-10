@@ -27,6 +27,26 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: 协作文档与新增密钥检查
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE_SHA" == "0000000000000000000000000000000000000000" ]]; then
+            jq '.secretScanMode = "all"' scripts/ai/check-docs.config.json > "$RUNNER_TEMP/check-docs-all.json"
+            node scripts/ai/check-docs.mjs --config "$RUNNER_TEMP/check-docs-all.json"
+          else
+            if ! git cat-file -e "$BASE_SHA^{commit}"; then
+              git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            fi
+            node scripts/ai/check-docs.mjs --diff-base "$BASE_SHA"
+          fi
 
       - name: 链接与路径引用自检
         run: bash scripts/check-doc-links.sh
