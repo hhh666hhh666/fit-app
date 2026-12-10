@@ -56,9 +56,6 @@
       "grill-with-docs",
       "grilling"
     ],
-    "installedBaseSkills": [
-      "writing-for-agents"
-    ],
     "existingAgentEntryStrategy": "保留 AGENTS.md，仅增补客户端和协作手册入口。",
     "adrTemplateSource": "docs/adr/README.md",
     "testAttachments": "PR 评论附件或链接",
@@ -66,21 +63,12 @@
       "claude": "heart",
       "antigravity": "hooray",
       "codex": "rocket"
-    }
+    },
+    "localOnlySkills": [
+      "writing-for-agents"
+    ]
   },
   "managedFiles": {
-    "CLAUDE.md": {
-      "baseSha256": "f9b50db6fb7230b74fb7c3bac8cd2b33dfef6f302b40d5221cfceaff4e35bd14"
-    },
-    "GEMINI.md": {
-      "baseSha256": "ea397c635ba71689a0f953cb63bec3f8c2d43bf56b56376654c983a98f7f87c9"
-    },
-    "CODEX.md": {
-      "baseSha256": "bc77abb1d4fcd766c17bbd9f1b505b4a586951353f2a982614deacbf739b83e4"
-    },
-    ".agents/skills.json": {
-      "baseSha256": "95ee1e27965ef533e1a6e7a821683982ba04167e87e5a522b43ee817ca0dd22f"
-    },
     "docs/ai-workflow/handbook/pr-comments.md": {
       "baseSha256": "458af1e20fb64c2c12d6ac52b1c7b6c729ba4be3f97abf2166c2fce22517645e"
     },
@@ -88,7 +76,7 @@
       "baseSha256": "41d0e5fbd9c37772736983ca5e0ba036684ed31afa8c22cdf89553817d087981"
     },
     "docs/ai-workflow/README.md": {
-      "baseSha256": "5ed662c74971f3dc2216ea1a6ddbac27886eb352eb16b055110325d886cd02de"
+      "baseSha256": "fe76f25694f6c37d036d1e4c9bf2529f8ca516294e28c9e5fded3f0787b81ffa"
     },
     "docs/ai-workflow/templates/adr.md": {
       "baseSha256": "65503b307b723d2d7fc71e163aea3fd955fbfad1b4285f9dab331e4309d2d8e1"
@@ -108,19 +96,12 @@
     "docs/ai-workflow/templates/test-task.md": {
       "baseSha256": "a38dc3833cc2b76a9b6eb86ed13f5703398241c8f8989e8c8dbd5e32bf5f46e1"
     },
-    "scripts/ai/check-docs.config.json": {
-      "baseSha256": "d8efa96518c4138261f84797b6a53f9697ecc217b04e041b157835007eadeede"
-    },
     "scripts/ai/check-docs.mjs": {
       "baseSha256": "b8add13c343871fac90545f128d4118d4eae42b2922e065b55a3c395a51f5eb5"
     },
     "scripts/ai/sync-skills.mjs": {
-      "baseSha256": "33aed7010dbaf36e6073154d51844dae88d99dad0b69f268ab37b418899f20f9"
+      "baseSha256": "793a985ee12074c5bd52e555840520d1e5c1da449c756664d4356ca0d1de7d11"
     }
   },
-  "managedSkills": {
-    "writing-for-agents": {
-      "baseSha256": "87ac0a8e2efe36eedb3f1ef9ce65710e839d39691386692199c113d691a63b07"
-    }
-  }
+  "managedSkills": {}
 }

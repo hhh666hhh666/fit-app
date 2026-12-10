@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * 将仓库 .agents/skills/ 下的技能同步到 Claude Code 项目级目录 .claude/skills/（该目录不进仓库）。
- * Antigravity 通过 .agents/skills.json 直接读取 .agents/skills/；Codex 按需直接读取 .agents/skills/<名>/SKILL.md。
+ * 将仓库 skills/ 下的技能同步到 Claude Code 项目级目录 .claude/skills/（该目录不进仓库）。
+ * Antigravity 通过 .agents/skills.json 直接读取 skills/；Codex 按需直接读取 skills/<名>/SKILL.md。
  *
  * 用法：
  *   node <scriptsDir>/sync-skills.mjs                    同步技能（保留同名未托管本地技能）
@@ -347,7 +347,7 @@ export function applySync(source, target, plan, options = {}) {
 }
 
 function parseArgs(argv) {
-  const args = { check: false, adopt: [], root: null, skillsDir: '.agents/skills' };
+  const args = { check: false, adopt: [], root: null, skillsDir: 'skills' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--check') args.check = true;

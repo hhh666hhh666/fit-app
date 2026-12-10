@@ -10,7 +10,7 @@ Claude Code、Antigravity 和 Codex 均可开发和审阅，按任务确定执�
 
 ## 技能与本地配置
 
-三端共用 `.agents/skills/` 中的项目技能。新机器或新 worktree 先按[工作流技能清单](../development/工作流skill清单.md)和[设计技能清单](../design/设计skill清单.md)补齐所需的本地技能。`writing-for-agents` 从 `setup-ai-workflow/resources/base-skills/` 安装，保留其 LICENSE。Claude Code 的同步命令见 [CLAUDE.md](../../CLAUDE.md)。
+三端共用 `.agents/skills/` 中的项目技能。新机器或新 worktree 先按[工作流技能清单](../development/工作流skill清单.md)和[设计技能清单](../design/设计skill清单.md)补齐所需的本地技能。Claude Code 的同步命令见 [CLAUDE.md](../../CLAUDE.md)。
 
 需要复用本机 `.env` 时，先在目标 worktree 运行 `git check-ignore -v -- .env`，确认路径受忽略且尚无目标文件，再复制本地配置。
 
