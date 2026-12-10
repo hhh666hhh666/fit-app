@@ -18,6 +18,8 @@
 
 ## 来源
 
+`writing-for-agents` 用于编辑客户端入口、技能和面向 AI 的说明，来源是 `setup-ai-workflow/resources/base-skills/writing-for-agents/`（MIT）。四个工作流技能共用项目级目录。Claude Code 的同步与核对命令见 [Claude Code 入口](../../CLAUDE.md)。
+
 作者 Matt Pocock 的官方仓库 `mattpocock/skills`（MIT，默认分支 `main`）。**三个目录都要装**——`grill-with-docs` 只是一行调用，缺了另外两个就是空壳。
 
 | Skill | 仓库内目录 |
@@ -26,7 +28,7 @@
 | grilling | `skills/productivity/grilling/` |
 | domain-modeling | `skills/engineering/domain-modeling/` |
 
-**取法**与设计 skill 相同（稀疏克隆后整目录复制进 `.agents/skills/`，如同时用 Claude Code 再复制到 `.claude/skills/`；Windows 的 Git Bash 先 `export MSYS_NO_PATHCONV=1`），命令见《设计 skill 清单》的「来源」一节。市面上有多个同名改版（如 `alirezarezvani/claude-skills`），不要装错。
+**取法**与设计 skill 相同，稀疏克隆后整目录复制进 `.agents/skills/`。Windows 的 Git Bash 先 `export MSYS_NO_PATHCONV=1`，命令见《设计 skill 清单》的「来源」一节。市面上有多个同名改版（如 `alirezarezvani/claude-skills`），安装时核对来源。
 
 ## 与本项目约定的差异（为什么不直接照它来）
 
