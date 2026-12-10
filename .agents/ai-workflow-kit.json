@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "kitVersion": "0.1.0",
+  "installedAt": "2026-12-10",
+  "mode": "existing",
+  "agents": [
+    "claude",
+    "antigravity",
+    "codex"
+  ],
+  "reviewMode": "shared-account",
+  "workflowDir": "docs/ai-workflow",
+  "scriptsDir": "scripts/ai",
+  "skillsDir": ".agents/skills",
+  "repo": "hhh666hhh666/fit-app",
+  "defaultBranch": "master",
+  "renderInputs": {
+    "enableStackedPrs": true,
+    "extraTemplates": [
+      "test-task",
+      "test-result"
+    ],
+    "reviewCheckCommands": [
+      "按 .github/workflows/ci.yml 的 docs、backend、frontend、admin 各 job 的工作目录与命令运行检查。"
+    ],
+    "existingDocsLinks": [
+      "docs/README.md",
+      "CONTEXT.md",
+      "docs/adr/README.md",
+      "docs/development/contributing.md",
+      "docs/development/工作流skill清单.md"
+    ],
+    "agentEntryDocs": [
+      "CLAUDE.md",
+      "GEMINI.md",
+      "CODEX.md"
+    ],
+    "glossaryEntry": "CONTEXT.md",
+    "projectExtraSources": [
+      ".agents/rules/",
+      "docs/testing/README.md",
+      ".github/workflows/ci.yml"
+    ],
+    "localIgnoredConfigs": [
+      ".env"
+    ],
+    "exchangeDir": null,
+    "enableCheckDocs": true,
+    "agentRoles": {
+      "claude": "按任务分工，可开发或审阅",
+      "antigravity": "按任务分工，可开发或审阅",
+      "codex": "按任务分工，可开发或审阅"
+    },
+    "preservedLocalSkills": [
+      "domain-modeling",
+      "grill-with-docs",
+      "grilling"
+    ],
+    "existingAgentEntryStrategy": "保留 AGENTS.md，仅增补客户端和协作手册入口。",
+    "adrTemplateSource": "docs/adr/README.md",
+    "testAttachments": "PR 评论附件或链接",
+    "reviewReactions": {
+      "claude": "heart",
+      "antigravity": "hooray",
+      "codex": "rocket"
+    },
+    "localOnlySkills": [
+      "writing-for-agents"
+    ]
+  },
+  "managedFiles": {
+    "docs/ai-workflow/handbook/pr-comments.md": {
+      "baseSha256": "458af1e20fb64c2c12d6ac52b1c7b6c729ba4be3f97abf2166c2fce22517645e"
+    },
+    "docs/ai-workflow/handbook/stacked-prs.md": {
+      "baseSha256": "41d0e5fbd9c37772736983ca5e0ba036684ed31afa8c22cdf89553817d087981"
+    },
+    "docs/ai-workflow/README.md": {
+      "baseSha256": "fe76f25694f6c37d036d1e4c9bf2529f8ca516294e28c9e5fded3f0787b81ffa"
+    },
+    "docs/ai-workflow/templates/adr.md": {
+      "baseSha256": "65503b307b723d2d7fc71e163aea3fd955fbfad1b4285f9dab331e4309d2d8e1"
+    },
+    "docs/ai-workflow/templates/merge.md": {
+      "baseSha256": "556755211667c6918a06ed22932d8bbbfa896f84b74727ee1adb34993a970611"
+    },
+    "docs/ai-workflow/templates/review-reply.md": {
+      "baseSha256": "c25922af7bd351adce7db789d4720d00515680012891d4dcccfe15f3d1cdd1bc"
+    },
+    "docs/ai-workflow/templates/review.md": {
+      "baseSha256": "334df62df222a8b78228a13a3507cb1aad6dcefd54e700f2a22c2f1a7afff91b"
+    },
+    "docs/ai-workflow/templates/test-result.md": {
+      "baseSha256": "4eb2f912115c0a39b48088fa9005d20b411c6893c732b71273425b07f072770f"
+    },
+    "docs/ai-workflow/templates/test-task.md": {
+      "baseSha256": "a38dc3833cc2b76a9b6eb86ed13f5703398241c8f8989e8c8dbd5e32bf5f46e1"
+    },
+    "scripts/ai/check-docs.mjs": {
+      "baseSha256": "b8add13c343871fac90545f128d4118d4eae42b2922e065b55a3c395a51f5eb5"
+    },
+    "scripts/ai/sync-skills.mjs": {
+      "baseSha256": "793a985ee12074c5bd52e555840520d1e5c1da449c756664d4356ca0d1de7d11"
+    }
+  },
+  "managedSkills": {}
+}

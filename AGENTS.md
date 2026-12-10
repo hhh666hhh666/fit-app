@@ -1,5 +1,7 @@
 # fit-app · 给 AI 的规矩
 
+Codex 每次开启新会话时先读 [CODEX.md](./CODEX.md)。三端交接、PR 审阅与合并见 [AI 协作工作流](./docs/ai-workflow/README.md)。
+
 适用任何 AI 工具。**权威版本在 `.agents/rules/`（五条，每次会话自动加载）；本文件只做路由与收尾清单，不复述规则内容**——两边冲突以那边为准，新增或改名规则要同步下面这张表。
 
 Spring Boot + Vue 的自用项目。领域词看 `CONTEXT.md`，文档总索引看 `docs/README.md`。

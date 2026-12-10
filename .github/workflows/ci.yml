@@ -18,15 +18,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # 放最前面：只靠 runner 自带的 bash + git + grep + find，不需要任何 toolchain，几秒就跑完；
-  # 而「文档或注释指向了不存在的文件」「新模块忘了配测试」「结案待办忘了归档」
-  # 是最容易混进主干的人为失误，让它们在别的 job 还在装依赖时就先给出信号。
+  # 用 Node.js 校验协作文档和新增密钥，再用 Bash 跑仓库守卫。
+  # 让文档断链、模块缺测试和结案待办未归档等问题尽早出现在 CI 中。
   docs:
     name: 文档 · 链接与引用自检
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: 协作文档与新增密钥检查
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE_SHA" == "0000000000000000000000000000000000000000" ]]; then
+            jq '.secretScanMode = "all"' scripts/ai/check-docs.config.json > "$RUNNER_TEMP/check-docs-all.json"
+            node scripts/ai/check-docs.mjs --config "$RUNNER_TEMP/check-docs-all.json"
+          else
+            if ! git cat-file -e "$BASE_SHA^{commit}"; then
+              git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            fi
+            node scripts/ai/check-docs.mjs --diff-base "$BASE_SHA"
+          fi
 
       - name: 链接与路径引用自检
         run: bash scripts/check-doc-links.sh

@@ -32,6 +32,7 @@ Thumbs.db
 .agents/skills/*
 !.agents/skills/wrap-up/
 .claude/skills/
+.claude/settings.local.json
 
 # vite 编译配置时的临时产物（出现即不该入库）
 *.timestamp-*.mjs

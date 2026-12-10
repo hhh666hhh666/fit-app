@@ -83,6 +83,7 @@ YYYY-MM-DD-TODO-<主题>.md
 
 | 文件 | 主题 |
 |------|------|
+| [2026-12-10-TODO-AI协作工作流接入.md](./archive/2026-12-10-TODO-AI协作工作流接入.md) | 三端协作工作流接入，已完成安装与选项确认 |
 | [2026-10-11-TODO-部署规划.md](./archive/2026-10-11-TODO-部署规划.md) | 部署规划（已解决：子域 `fit.11-2.cn`、8082、复用 `quizzy-mysql` 落 [ADR 0005](../adr/0005-deploy-with-quizzy-infra.md)；备份落 [ADR 0026](../adr/0026-photo-storage-and-backup.md)） |
 | [2026-11-23-TODO-饮食与排便需求拷问.md](./archive/2026-11-23-TODO-饮食与排便需求拷问.md) | 饮食与排便需求拷问（已解决：结论落 ADR 0062–0064、ADR 0061 修订与需求范围 #53–#57，随 0.42.0 发布） |
 | [2026-11-06-TODO-GitHub账号计费锁定.md](./archive/2026-11-06-TODO-GitHub账号计费锁定.md) | GitHub 账号计费锁定（已解决：2026-11-23 Actions 恢复，v0.43.0 由 Release 流水线完整发布） |
