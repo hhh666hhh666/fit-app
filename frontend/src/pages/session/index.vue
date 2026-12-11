@@ -9,6 +9,7 @@ import { getPlan } from '@/api/plan'
 import { formatClock, formatLoad, muscleLabel } from '@/utils/format'
 import { metricKindOf, metricUnit, metricValue } from '@/utils/metric'
 import { formatSetTargets, targetModeOf } from '@/utils/plan-target'
+import { circuitLabel } from '@/utils/circuit'
 import { ensureLogin } from '@/utils/guard'
 import {
   clearSession,
@@ -283,14 +284,6 @@ function nextUnfinished(from: number): number {
 let clickGuardUntil = 0
 
 // ── 循环组（ADR 0028）──
-
-/** 循环组号 → 显示字母。 */
-const CIRCUIT_LABELS = ['A', 'B', 'C', 'D']
-
-function circuitLabel(no: number | null | undefined): string {
-  if (no == null) return ''
-  return CIRCUIT_LABELS[no - 1] ?? String(no)
-}
 
 /**
  * 某个循环组展开成一条序列：轮次 × 组内动作。

@@ -47,13 +47,21 @@ export const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 
 const MEAL_DEFAULT_TIME: Partial<Record<MealKey, string>> = { breakfast: '08:00', lunch: '12:00', dinner: '18:00' }
 
-/**
- * 记一餐时默认的时刻：记今天用现在的钟点；补记别的日子按餐次（早 8、午 12、晚 18，加餐用现在的钟点）。
- * 和服务端 EntryTime 同一口径。
- */
+const PREFILL_WINDOW_MINUTES = 120
+
+function clockMinutes(time: string): number {
+  return Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
+}
+
+/** 三餐预填和服务端 EntryTime 同一口径（ADR 0069）。 */
 export function defaultEntryTime(date: string, meal: MealKey): string {
-  if (date === todayKey()) return nowTime()
-  return MEAL_DEFAULT_TIME[meal] ?? nowTime()
+  const now = nowTime()
+  const standard = MEAL_DEFAULT_TIME[meal]
+  if (!standard) return now
+  if (date !== todayKey() || Math.abs(clockMinutes(now) - clockMinutes(standard)) > PREFILL_WINDOW_MINUTES) {
+    return standard
+  }
+  return now
 }
 
 /** 条目按时刻排：没有时刻的老条目在后，同一时刻保持原来的先后。 */

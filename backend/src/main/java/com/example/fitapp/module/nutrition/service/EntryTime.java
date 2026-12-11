@@ -4,16 +4,17 @@ import com.example.fitapp.common.BusinessException;
 import com.example.fitapp.common.ResultCode;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 
 /**
  * 条目和饮水的「时刻」（ADR 0059）：几点几分吃喝的，只到分；接口里一律写 {@code HH:mm}。
  *
- * <p>没给时刻时的默认值：记今天，用现在的钟点；补记别的日子，早餐 8:00、午餐 12:00、晚餐 18:00，
- * 加餐和饮水用现在的钟点。前端打开弹层时按同一规则预填，这里只给不传时刻的老调用兜底。</p>
+ * <p>默认时刻与记一餐弹层采用同一规则，服务端给未传时刻的调用兜底（ADR 0069）。</p>
  */
 public final class EntryTime {
 
@@ -22,6 +23,7 @@ public final class EntryTime {
 
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
+    private static final long PREFILL_WINDOW_MINUTES = 120;
     private static final Map<String, LocalTime> MEAL_DEFAULT = Map.of(
             "breakfast", LocalTime.of(8, 0),
             "lunch", LocalTime.of(12, 0),
@@ -32,14 +34,23 @@ public final class EntryTime {
 
     /** 给了就解析，没给就按默认规则；{@code meal} 为 null 表示饮水。 */
     public static LocalTime resolve(String time, LocalDate date, String meal) {
+        return resolve(time, date, meal, LocalDateTime.now(ZONE));
+    }
+
+    static LocalTime resolve(String time, LocalDate date, String meal, LocalDateTime reference) {
         if (time != null && !time.isBlank()) {
             return parse(time);
         }
-        LocalTime now = LocalTime.now(ZONE).withSecond(0).withNano(0);
-        if (date.equals(LocalDate.now(ZONE)) || meal == null) {
+        LocalTime now = reference.toLocalTime().truncatedTo(ChronoUnit.MINUTES);
+        LocalTime standard = meal == null ? null : MEAL_DEFAULT.get(meal);
+        if (standard == null) {
             return now;
         }
-        return MEAL_DEFAULT.getOrDefault(meal, now);
+        if (!date.equals(reference.toLocalDate())
+                || Math.abs(ChronoUnit.MINUTES.between(standard, now)) > PREFILL_WINDOW_MINUTES) {
+            return standard;
+        }
+        return now;
     }
 
     public static LocalTime parse(String time) {

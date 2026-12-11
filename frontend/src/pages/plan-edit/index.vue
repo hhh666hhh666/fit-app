@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { createPlan, deletePlan, getPlan, updatePlan } from '@/api/plan'
 import type { PlanSavePayload } from '@/api/plan'
 import { usePickStore } from '@/stores/pick'
 import { muscleLabel } from '@/utils/format'
 import { formatSetTargets, targetModeOf } from '@/utils/plan-target'
+import { CIRCUIT_LABELS, circuitLabel } from '@/utils/circuit'
 import { ensureLogin } from '@/utils/guard'
 import FtButton from '@/components/FtButton.vue'
 import FtEmpty from '@/components/FtEmpty.vue'
@@ -36,10 +37,8 @@ interface Row {
   circuitNo: number | null
 }
 
-/** 循环组号 → 显示字母（组号从 1 起）。 */
-const CIRCUIT_LABELS = ['A', 'B', 'C', 'D']
 const MAX_SETS = 20
-const MAX_CIRCUIT = 4
+const ACTION_PREVIEW_COUNT = 3
 /** 单组层数上限（2026-10-19 拍定，与后端 `PlanSaveDTO.SetDTO.floors` 同一口径）。 */
 const MAX_FLOORS = 51102
 
@@ -48,6 +47,10 @@ const pick = usePickStore()
 const editId = ref<number | null>(null)
 const name = ref('')
 const rows = ref<Row[]>([])
+const expanded = ref(false)
+const lastAddedId = ref<number | null>(null)
+const visibleRows = computed(() => expanded.value ? rows.value : rows.value.slice(0, ACTION_PREVIEW_COUNT))
+const lastAdded = computed(() => rows.value.find((row) => row.exerciseId === lastAddedId.value))
 
 const isEdit = computed(() => editId.value != null)
 
@@ -118,18 +121,22 @@ onShow(() => {
     sets: [],
     circuitNo: null
   })
+  lastAddedId.value = p.id
 })
+
+async function locateAddedExercise() {
+  if (!lastAdded.value) return
+  const exerciseId = lastAdded.value.exerciseId
+  expanded.value = true
+  await nextTick()
+  uni.pageScrollTo({ selector: `#plan-exercise-${exerciseId}`, duration: 200 })
+}
 
 const totalSets = computed(() => rows.value.reduce((sum, r) => sum + r.sets.length, 0))
 
 /** 有氧动作（按层数录或纯有氧肌群）：不参与循环组（ADR 0028）。 */
 function isCardio(r: Row): boolean {
   return r.metric === 'floors' || r.muscle === 'cardio'
-}
-
-function circuitLabel(no: number | null): string {
-  if (no == null) return ''
-  return CIRCUIT_LABELS[no - 1] ?? String(no)
 }
 
 /**
@@ -303,28 +310,26 @@ function confirmTarget() {
 
 // ── 高级设置：循环组（ADR 0028）──
 const circuitSheet = ref({ show: false })
+const openCircuitRow = ref<number | null>(null)
 
 function openCircuit() {
   if (rows.value.length === 0) {
     uni.showToast({ title: '先添加动作', icon: 'none' })
     return
   }
+  openCircuitRow.value = null
   circuitSheet.value.show = true
 }
 
 const circuitCount = computed(() => rows.value.filter((r) => r.circuitNo != null).length)
 
-function toggleCircuit(i: number) {
-  const r = rows.value[i]
-  if (isCardio(r)) {
-    uni.showToast({ title: '有氧动作不参与循环', icon: 'none' })
-    return
-  }
-  r.circuitNo = r.circuitNo == null ? 1 : null
+function toggleCircuitRow(row: Row) {
+  openCircuitRow.value = openCircuitRow.value === row.exerciseId ? null : row.exerciseId
 }
 
-function setCircuitNo(i: number, no: number) {
-  rows.value[i].circuitNo = no
+function setCircuitNo(row: Row, no: number | null) {
+  row.circuitNo = no
+  openCircuitRow.value = null
 }
 
 function addExercise() {
@@ -424,7 +429,26 @@ function removePlan() {
           </view>
         </view>
 
-        <view v-for="(r, i) in rows" :key="r.exerciseId" class="erow" role="button" @click="onRowTap(i)">
+        <view class="addbtn" role="button" tabindex="0" @click="addExercise" @keydown.enter="addExercise" @keydown.space.prevent="addExercise">
+          <FtIcon name="plus" :size="16" :stroke="2" />
+          <text>添加动作</text>
+        </view>
+
+        <view v-if="lastAdded" class="elist__notice">
+          <text role="status">已添加 {{ lastAdded.name }}</text>
+          <FtButton
+            size="sm"
+            variant="ghost"
+            tabindex="0"
+            aria-label="查看并定位刚添加的动作"
+            @click="locateAddedExercise"
+            @keydown.enter="locateAddedExercise"
+            @keydown.space.prevent="locateAddedExercise"
+          >查看</FtButton>
+        </view>
+
+        <view id="plan-exercise-list">
+        <view v-for="(r, i) in visibleRows" :id="'plan-exercise-' + r.exerciseId" :key="r.exerciseId" class="erow" role="button" @click="onRowTap(i)">
           <text class="erow__idx ft-num">{{ i + 1 }}</text>
           <view class="erow__mid">
             <view class="erow__line">
@@ -436,12 +460,24 @@ function removePlan() {
           <text class="erow__target ft-num">{{ targetText(r) }}</text>
         </view>
 
-        <FtEmpty v-if="rows.length === 0" title="还没有动作" sub="点下面「添加动作」，从动作库里挑。" />
-
-        <view class="addbtn" role="button" @click="addExercise">
-          <FtIcon name="plus" :size="16" :stroke="2" />
-          <text>添加动作</text>
         </view>
+        <FtEmpty v-if="rows.length === 0" title="还没有动作" sub="从动作库挑选计划里的动作。" />
+        <FtButton
+          v-if="rows.length > ACTION_PREVIEW_COUNT"
+          class="elist__expand"
+          variant="ghost"
+          size="sm"
+          block
+          tabindex="0"
+          :aria-expanded="expanded"
+          aria-controls="plan-exercise-list"
+          @click="expanded = !expanded"
+          @keydown.enter="expanded = !expanded"
+          @keydown.space.prevent="expanded = !expanded"
+        >
+          {{ expanded ? '收起动作' : `展开全部 ${rows.length} 个动作` }}
+          <FtIcon :name="expanded ? 'chevron-up' : 'chevron-down'" :size="14" />
+        </FtButton>
       </view>
     </view>
 
@@ -515,37 +551,59 @@ function removePlan() {
       <FtSheet
         v-if="circuitSheet.show"
         title="循环组"
-        sub="组号相同的动作轮流做：做完 A 第 1 组马上做 B 第 1 组，一轮走完再进下一轮。轮数按组内最多的组数算。"
+        sub="同组动作按编排顺序轮流做，轮数取组内最多的组数。"
         @close="circuitSheet.show = false"
       >
         <scroll-view scroll-y class="ts__scroll">
           <view class="cs">
-            <view v-for="(r, i) in rows" :key="r.exerciseId" class="cs__row">
+            <view v-for="r in rows" :key="r.exerciseId" class="cs__row">
               <view class="cs__main">
                 <text class="cs__name">{{ r.name }}</text>
                 <text v-if="isCardio(r)" class="cs__sub">有氧动作不参与循环</text>
-                <view v-else-if="r.circuitNo != null" class="cs__nos" role="radiogroup" aria-label="循环组号">
-                  <view
-                    v-for="no in MAX_CIRCUIT"
-                    :key="no"
-                    class="cs__no ft-num"
-                    :class="{ 'cs__no--on': r.circuitNo === no }"
-                    role="radio"
-                    :aria-checked="r.circuitNo === no"
-                    @click.stop="setCircuitNo(i, no)"
-                  >
-                    {{ CIRCUIT_LABELS[no - 1] }}
-                  </view>
-                </view>
+                <FtButton
+                  v-else
+                  variant="ghost"
+                  size="sm"
+                  tabindex="0"
+                  :aria-expanded="openCircuitRow === r.exerciseId"
+                  :aria-controls="'circuit-options-' + r.exerciseId"
+                  @click="toggleCircuitRow(r)"
+                  @keydown.enter="toggleCircuitRow(r)"
+                  @keydown.space.prevent="toggleCircuitRow(r)"
+                >
+                  {{ r.circuitNo == null ? '未分组' : `循环 ${circuitLabel(r.circuitNo)}` }}
+                  <FtIcon :name="openCircuitRow === r.exerciseId ? 'chevron-up' : 'chevron-down'" :size="14" />
+                </FtButton>
               </view>
               <view
-                class="cs__toggle"
-                :class="{ 'cs__toggle--on': r.circuitNo != null, 'is-off': isCardio(r) }"
-                role="switch"
-                :aria-checked="r.circuitNo != null"
-                @click.stop="toggleCircuit(i)"
+                v-if="openCircuitRow === r.exerciseId"
+                :id="'circuit-options-' + r.exerciseId"
+                class="cs__nos"
+                role="group"
+                :aria-label="r.name + '的循环组号'"
               >
-                {{ r.circuitNo != null ? '退出循环' : '加入循环' }}
+                <FtButton
+                  v-for="(label, index) in CIRCUIT_LABELS"
+                  :key="label"
+                  :variant="r.circuitNo === index + 1 ? 'secondary' : 'ghost'"
+                  :class="{ 'cs__no--on': r.circuitNo === index + 1 }"
+                  size="sm"
+                  tabindex="0"
+                  :aria-pressed="r.circuitNo === index + 1"
+                  @click="setCircuitNo(r, index + 1)"
+                  @keydown.enter="setCircuitNo(r, index + 1)"
+                  @keydown.space.prevent="setCircuitNo(r, index + 1)"
+                >{{ label }}</FtButton>
+                <FtButton
+                  class="cs__none"
+                  variant="ghost"
+                  size="sm"
+                  tabindex="0"
+                  :aria-pressed="r.circuitNo == null"
+                  @click="setCircuitNo(r, null)"
+                  @keydown.enter="setCircuitNo(r, null)"
+                  @keydown.space.prevent="setCircuitNo(r, null)"
+                >不参与循环</FtButton>
               </view>
             </view>
           </view>
@@ -746,6 +804,28 @@ function removePlan() {
   @include press(dim);
 }
 
+.addbtn,
+.elist__notice {
+  margin-bottom: $radius-sm;
+}
+
+.elist__notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $radius-xs;
+  font-size: $text-base;
+  color: $app-ink-2;
+}
+
+.elist__notice :deep(.ft-button) {
+  flex-shrink: 0;
+}
+
+.elist__expand {
+  margin-top: $radius-xs;
+}
+
 /* ── 底部保存 ── */
 .pe__bottom {
   @include hide-on-keyboard;
@@ -880,9 +960,6 @@ function removePlan() {
 }
 
 .cs__row {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
   padding: 24rpx 0;
 }
 
@@ -891,11 +968,14 @@ function removePlan() {
 }
 
 .cs__main {
-  flex: 1;
-  min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 12rpx;
+  align-items: center;
+  justify-content: space-between;
+  gap: $radius-xs;
+}
+
+.cs__main :deep(.ft-button) {
+  flex-shrink: 0;
 }
 
 .cs__name {
@@ -912,43 +992,24 @@ function removePlan() {
   color: $app-ink-subtle;
 }
 
-/* 组号 A–D：一组小分段（选中＝深字 ＋ 浅胶囊底） */
 .cs__nos {
-  @include seg-track-outline;
-  align-self: flex-start;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: $radius-xs;
+  margin-top: $radius-xs;
 }
 
-.cs__no {
-  width: 64rpx;
-  height: 48rpx;
-  line-height: 48rpx;
-  text-align: center;
-  border-radius: $radius-pill;
-  font-size: $text-sm;
-  color: $app-ink-muted;
+.cs__nos :deep(.ft-button) {
+  padding-inline: 0;
 }
 
 .cs__no--on {
-  background: $app-surface-2;
+  border-color: $app-ink-muted;
   color: $app-ink;
 }
 
-.cs__toggle {
-  flex-shrink: 0;
-  padding: 12rpx 24rpx;
-  border: 1rpx solid $app-line;
-  border-radius: $radius-pill;
-  font-size: $text-sm;
-  color: $app-ink-2;
-  @include press(dim);
-}
-
-.cs__toggle--on {
-  color: $app-ink-muted;
-}
-
-.cs__toggle.is-off {
-  opacity: 0.4;
+.cs__none {
+  grid-column: 1 / -1;
 }
 
 </style>

@@ -15,6 +15,7 @@ import com.example.fitapp.module.nutrition.entity.MealPhoto;
 import com.example.fitapp.module.nutrition.service.DietService;
 import com.example.fitapp.module.nutrition.service.MealPickService;
 import com.example.fitapp.module.nutrition.vo.MealPickVO;
+import com.example.fitapp.module.nutrition.vo.SnackSuggestionVO;
 import com.example.fitapp.module.nutrition.vo.DayOverviewVO;
 import com.example.fitapp.module.nutrition.vo.MealItemVO;
 import com.example.fitapp.module.nutrition.vo.StorageVO;
@@ -62,6 +63,11 @@ public class DietController {
     public Result<List<MealPickVO>> picks(@RequestParam(required = false) String q,
                                           @RequestParam(defaultValue = "200") int limit) {
         return Result.success(mealPickService.picks(UserContext.requireUserId(), q, limit));
+    }
+
+    @GetMapping("/snack-suggestion")
+    public Result<SnackSuggestionVO> snackSuggestion() {
+        return Result.success(mealPickService.snackSuggestion(UserContext.requireUserId()));
     }
 
     @PostMapping("/meals")

@@ -1,6 +1,7 @@
 package com.example.fitapp.module.nutrition.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.example.fitapp.common.BusinessException;
 import com.example.fitapp.module.nutrition.entity.Food;
 import com.example.fitapp.module.nutrition.dto.PickHideDTO;
 import com.example.fitapp.module.nutrition.entity.MealLog;
@@ -8,6 +9,7 @@ import com.example.fitapp.module.nutrition.entity.MealPickHidden;
 import com.example.fitapp.module.nutrition.mapper.MealLogMapper;
 import com.example.fitapp.module.nutrition.mapper.MealPickHiddenMapper;
 import com.example.fitapp.module.nutrition.vo.MealPickVO;
+import com.example.fitapp.module.nutrition.vo.SnackSuggestionVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -37,6 +39,7 @@ public class MealPickService {
     private final FoodService foodService;
     private final MealLogMapper mealLogMapper;
     private final MealPickHiddenMapper hiddenMapper;
+    private final DietService dietService;
 
     /** lastUsed 为 null＝没记过，排在记过的后面。 */
     private record Row(MealPickVO vo, int tier, boolean favorite, LocalDateTime lastUsed, boolean own) {
@@ -82,6 +85,27 @@ public class MealPickService {
         }
         rows.sort(ORDER);
         return rows.stream().limit(limit).map(Row::vo).toList();
+    }
+
+    public SnackSuggestionVO snackSuggestion(Long userId) {
+        List<MealLog> entries = mealLogMapper.selectRecentSnackBatches(userId);
+        if (entries.isEmpty()) {
+            return null;
+        }
+        MealLog latest = entries.getFirst();
+        Long foodId = latest.getFoodId();
+        if (foodId == null || latest.getSnackBatchId().equals(entries.getLast().getSnackBatchId())
+                || entries.stream().anyMatch(entry -> !foodId.equals(entry.getFoodId()))) {
+            return null;
+        }
+        Food food;
+        try {
+            food = dietService.requireOwnFood(userId, foodId);
+        } catch (BusinessException unavailable) {
+            return null;
+        }
+        return new SnackSuggestionVO(foodService.toLite(food), latest.getGrams(),
+                latest.getPortionUnit(), latest.getPortionGrams());
     }
 
     /** 一种临时条目和它最后一次被记下的时间。 */

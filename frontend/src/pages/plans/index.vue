@@ -5,6 +5,7 @@ import { useScheduleStore } from '@/stores/schedule'
 import { getPlan, type PlanDetail, type PlanListItem } from '@/api/plan'
 import { formatDateLabel, formatThousands } from '@/utils/format'
 import { formatSetTargets, targetModeOf } from '@/utils/plan-target'
+import { circuitLabel } from '@/utils/circuit'
 import { loadSession, type Session } from '@/utils/session'
 import { abandonCurrentSession } from '@/utils/abandoned-session'
 import { ensureLogin } from '@/utils/guard'
@@ -71,15 +72,13 @@ function closePreview() {
   preview.value.open = false
 }
 
-const CIRCUIT_LABELS = ['A', 'B', 'C', 'D']
-
 function previewGoalOf(e: PlanDetail['exercises'][number]): string {
   return formatSetTargets(e.sets, targetModeOf(e.metric, e.muscle))
 }
 
 function previewCircuitOf(no?: number | null): string {
   if (no == null) return ''
-  return `循环${CIRCUIT_LABELS[no - 1] ?? no}`
+  return `循环${circuitLabel(no)}`
 }
 
 /**

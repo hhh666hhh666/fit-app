@@ -186,13 +186,14 @@ public class DietService {
 
     // ── 条目 ──
 
+    @Transactional
     public MealItemVO addMeal(Long userId, MealLogDTO dto) {
         Food food = requireOwnFood(userId, dto.getFoodId());
         LocalDate date = parseDate(dto.getDate());
         MealLog log = newLog(userId, date, dto.getMeal(), timeForNew(userId, date, dto.getMeal(), dto.getTime()),
                 food, dto.getGrams());
         applyPortion(log, dto.getPortionUnit(), dto.getPortionGrams());
-        mealLogMapper.insert(log);
+        insertMealLog(log, null);
         return withFood(toItem(log), food);
     }
 
@@ -280,19 +281,27 @@ public class DietService {
         List<MealItemVO> out = new ArrayList<>();
         // 同一次加进来的条目共用一个时刻（ADR 0059）；三餐已有条目的跟着这一餐（ADR 0062）
         LocalTime time = timeForNew(userId, dto.getDate(), dto.getMeal(), dto.getTime());
+        Long batchId = null;
         for (FoodAmountDTO it : dto.getItems()) {
             Food food = requireOwnFood(userId, it.getFoodId());
-            out.add(insertMeal(userId, dto.getDate(), dto.getMeal(), time, food, it.getGrams()));
+            MealLog log = newLog(userId, dto.getDate(), dto.getMeal(), time, food, it.getGrams());
+            insertMealLog(log, batchId);
+            batchId = log.getSnackBatchId();
+            out.add(withFood(toItem(log), food));
         }
         return out;
     }
 
-    /** 落一条条目：每 100 数值按 food 现值快照，此后改库/删库不影响本条。 */
-    private MealItemVO insertMeal(Long userId, LocalDate date, String meal, LocalTime time, Food food,
-                                  BigDecimal grams) {
-        MealLog log = newLog(userId, date, meal, time, food, grams);
+    /** 用首条 ID 固定批次的先后，后续部分删除也不会改变该批次的位置。调用者在同一事务内保存。 */
+    private void insertMealLog(MealLog log, Long batchId) {
+        log.setSnackBatchId(batchId);
         mealLogMapper.insert(log);
-        return withFood(toItem(log), food);
+        if ("snack".equals(log.getMeal()) && batchId == null) {
+            log.setSnackBatchId(log.getId());
+            mealLogMapper.update(null, Wrappers.<MealLog>lambdaUpdate()
+                    .eq(MealLog::getId, log.getId())
+                    .set(MealLog::getSnackBatchId, log.getSnackBatchId()));
+        }
     }
 
     private static MealLog newLog(Long userId, LocalDate date, String meal, LocalTime time, Food food,
@@ -322,6 +331,7 @@ public class DietService {
         LocalDate date = parseDate(dto.getDate());
         LocalTime time = timeForNew(userId, date, dto.getMeal(), dto.getTime());
         List<MealItemVO> out = new ArrayList<>();
+        Long batchId = null;
         for (MealCountItemDTO it : dto.getItems()) {
             MealLog log;
             Food food = null;
@@ -347,7 +357,8 @@ public class DietService {
                 log.setSodiumPer100(it.getSodium());
             }
             applyPortion(log, it.getPortionUnit(), it.getPortionGrams());
-            mealLogMapper.insert(log);
+            insertMealLog(log, batchId);
+            batchId = log.getSnackBatchId();
             out.add(food == null ? toItem(log) : withFood(toItem(log), food));
         }
         return out;
@@ -357,6 +368,7 @@ public class DietService {
      * 记一条临时条目（ADR 0052）：AI 识别出来、用户核对过的「临时食物」，不进食物库，
      * 只落这一条——food_id 为空，营养全在快照里（与「来源食物已删」的条目同一形态）。
      */
+    @Transactional
     public MealItemVO addCustomMeal(Long userId, MealCustomDTO dto) {
         MealLog log = new MealLog();
         log.setUserId(userId);
@@ -371,7 +383,7 @@ public class DietService {
         log.setCarbPer100(dto.getCarb());
         log.setFatPer100(dto.getFat());
         log.setSodiumPer100(dto.getSodium());
-        mealLogMapper.insert(log);
+        insertMealLog(log, null);
         return toItem(log);
     }
 
@@ -823,7 +835,7 @@ public class DietService {
         }
     }
 
-    private Food requireOwnFood(Long userId, Long foodId) {
+    Food requireOwnFood(Long userId, Long foodId) {
         Food food = foodMapper.selectById(foodId);
         // 允许系统预置（user_id 为空）：预置食物可直接被记录（快照照写）
         if (food == null || (food.getUserId() != null && !userId.equals(food.getUserId()))) {
