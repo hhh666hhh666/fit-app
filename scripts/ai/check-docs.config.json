@@ -13,7 +13,10 @@
     "铁律",
     "爆款"
   ],
-  "agentsMaxBytes": 8192,
+  "ruleByteLimits": {
+    "file": { "target": 4096, "warn": 6144, "max": 8192 },
+    "rulesTotal": { "target": 16384, "warn": 20480, "max": 24576 }
+  },
   "exempt": {
     "docs/ai-workflow/README.md": [
       "stale",

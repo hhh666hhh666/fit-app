@@ -43,6 +43,18 @@ npm run typecheck
 npm run build
 ```
 
+## 文档检查脚本
+
+在仓库根目录使用与 CI 一致的 Node.js 22 环境运行以下命令。完整的文档与静态检查见[持续集成工作流](../../.github/workflows/ci.yml)。
+
+```bash
+node --test scripts/ai/check-docs.test.mjs
+node scripts/ai/check-docs.mjs
+bash scripts/check-todo-archive.sh
+```
+
+[回归测试](../../scripts/ai/check-docs.test.mjs)使用临时 Git 仓库，覆盖[文件大小与措辞边界](../ai-workflow/README.md#入口与规则的检查范围)、断链、新增密钥及[待办登记](../todo/README.md#提交前检查)。成功与失败用例均核对文件和 Git 状态。工作区与暂存区内容不同时，可额外运行 `node scripts/ai/check-docs.mjs --staged` 检查暂存版本。待办检查始终读取工作区。
+
 ## 已知盲区
 
 - 构建成功不能证明类型检查通过。两个前端工程均未接入组件测试和 lint，关键交互、布局与真机表现需要单独验收。

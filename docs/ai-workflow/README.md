@@ -36,11 +36,12 @@ Claude Code、Antigravity 和 Codex 共用[协作规则](../../AGENTS.md)。本�
 
 ## 入口与规则的检查范围
 
-| 对象 | 目标 | 提醒值 | 上限 |
-|---|---:|---:|---:|
-| 根目录 `AGENTS.md`、`CODEX.md`、`CLAUDE.md`、`GEMINI.md` 及 `.agents/rules/` 各层 Markdown，逐份计算 | 4 KiB | 6 KiB | 8 KiB |
-| 仅规则目录内 Markdown 合计 | 16 KiB | 20 KiB | 24 KiB |
+根目录 `AGENTS.md`、`CODEX.md`、`CLAUDE.md`、`GEMINI.md` 和 `.agents/rules/` 各层 Markdown 文件逐份计量。仅规则目录另计总量，根入口不计入合计。普通 README、按需技能和业务文档均不受大小限制。
 
-其他文件不计入。按对应快照去掉开头的 UTF-8 字节顺序标记（BOM），将 CRLF 和单独的 CR 转为 LF，保留其余空白与末尾换行。按 UTF-8 字节计量，1 KiB 为 1024 字节。单份和总量独立判断，等于提醒值不提示，等于上限只提醒。超过任一上限时须调整。低频细节移至按需文档，保留正常分段。
+[检查配置](../../scripts/ai/check-docs.config.json)的 `ruleByteLimits` 统一定义单份（`file`）和合计（`rulesTotal`）的字节数。按 UTF-8 计量，1 KiB 为 1024 字节。去掉开头的一个字节顺序标记（BOM），将 CRLF 和单独的 CR 转为 LF，保留其余空白和末尾换行。
 
-过渡期人工核对大小。[现行检查器](../../scripts/ai/check-docs.mjs)仅对根目录 `AGENTS.md` 超限提醒。措辞检查限于上述根入口、根 `README.md` 和 `docs/ai-workflow/`，沿用[配置](../../scripts/ai/check-docs.config.json)中的豁免。改为仅提醒须待脚本更新后生效。目前 `stalePhrases` 仍阻止通过，`hypeWords` 仅提醒。文风由编写者和审阅者判断。
+- `target` 是编写目标。低频细节移至按需文档，保留正常标题、分段和留白。
+- 超过 `warn` 才提醒，等于 `max` 只提醒。单份和总量独立判断，超过任一上限时检查失败。按输出中的文件、实际字节数和限制调整内容。
+- [检查器](../../scripts/ai/check-docs.mjs)默认读取工作区内已跟踪和未忽略的新文件。`node scripts/ai/check-docs.mjs --staged` 使用暂存区的文件和项目配置。CI 检查检出的版本。
+
+措辞检查仅覆盖上述根入口、根 `README.md` 和 `docs/ai-workflow/`，沿用配置豁免与历史文档排除。代码和「」内的示例不触发提醒。`stalePhrases` 和 `hypeWords` 只提示审阅，单独命中不阻止通过。断链、文件超限和新增密钥等错误仍会阻止通过。

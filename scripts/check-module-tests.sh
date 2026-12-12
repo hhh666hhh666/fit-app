@@ -40,7 +40,7 @@ done
 
 if [ "$MISSING" -gt 0 ]; then
   echo "" >&2
-  echo "==> ${MISSING} 个模块缺测试。该补哪一层看 docs/testing/ 下的规范（可选章节，未生成则按「纯逻辑走 *Test、要落库走 *IT」判）。" >&2
+  echo "==> ${MISSING} 个模块缺测试。测试分层与运行方式见 docs/testing/README.md。" >&2
   exit 1
 fi
 

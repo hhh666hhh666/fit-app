@@ -26,7 +26,6 @@ export const DEFAULT_CONFIG = {
   checkLinksScope: 'all',
   stalePhrases: ['本分支', '本轮'],
   hypeWords: ['彻底', '极致', '铁律', '爆款'],
-  agentsMaxBytes: 8192,
   exempt: {},
   secretScanMode: 'all',
   secretScanSkip: [],
@@ -174,14 +173,10 @@ function createWorktreeSnapshot(root) {
     readText(rel) {
       return readText(path.join(root, rel));
     },
-    byteSize(rel) {
-      const p = path.join(root, rel);
-      return fs.existsSync(p) ? fs.statSync(p).size : null;
-    },
   };
 }
 
-/** 暂存快照访问器：Markdown 列表、内容、链接目标存在性、锚点、文档地图与 AGENTS.md 大小均基于同一暂存索引。 */
+/** 暂存快照访问器：Markdown 列表、内容、链接目标存在性、锚点、文档地图与规则大小均基于同一暂存索引。 */
 function createStagedSnapshot(root) {
   const indexMap = readIndexMap(root);
   const dirs = new Set();
@@ -193,14 +188,11 @@ function createStagedSnapshot(root) {
     }
   }
   const textCache = new Map();
-  const sizeCache = new Map();
 
   function loadBlobBuffer(rel) {
     const item = indexMap.get(rel);
     if (!item || item.mode === '160000') return null; // 跳过子模块 gitlink
-    const buf = gitExec(root, ['cat-file', 'blob', item.oid], { buffer: true });
-    sizeCache.set(rel, buf.length);
-    return buf;
+    return gitExec(root, ['cat-file', 'blob', item.oid], { buffer: true });
   }
 
   return {
@@ -221,15 +213,6 @@ function createStagedSnapshot(root) {
       const text = buf.toString('utf8').replace(/^\uFEFF/, '');
       textCache.set(rel, text);
       return text;
-    },
-    byteSize(rel) {
-      if (sizeCache.has(rel)) return sizeCache.get(rel);
-      const item = indexMap.get(rel);
-      if (!item || item.mode === '160000') return null;
-      const meta = batchInspectOids(root, [item.oid]).get(item.oid);
-      if (!meta || meta.type !== 'blob') return null;
-      sizeCache.set(rel, meta.size);
-      return meta.size;
     },
   };
 }
@@ -499,7 +482,7 @@ export function loadConfig(root, scriptDir = SCRIPT_DIR, explicitConfig = null, 
   return { ...DEFAULT_CONFIG };
 }
 
-/** 去掉代码和「」里的内容：那里的词算举例，不命中废弃口径或夸张词。 */
+/** 去掉代码和「」里的内容：那里的词算举例，不触发措辞提醒。 */
 export function proseOnly(text) {
   return stripCode(text).replace(/「[^」\n]*」/g, (s) => ' '.repeat(s.length));
 }
@@ -898,6 +881,35 @@ export function scanSecrets(root, config = DEFAULT_CONFIG, options = {}) {
   return { blocking, legacy };
 }
 
+// 两种快照的 readText 均已去掉文件开头的一个 BOM，保留其他空白。
+export function checkRuleSizes(files, snapshot, limits, errors, warnings) {
+  for (const key of ['file', 'rulesTotal']) {
+    const { target, warn, max } = limits?.[key] ?? {};
+    if (![target, warn, max].every(Number.isSafeInteger) || !(0 < target && target <= warn && warn < max)) {
+      throw new Error(`ruleByteLimits.${key} 应满足 0 < target <= warn < max（整数字节）`);
+    }
+  }
+
+  function check(label, bytes, { warn, max }) {
+    if (bytes > max) errors.push(`${label}：${bytes} 字节，超过上限 ${max} 字节`);
+    else if (bytes > warn) warnings.push(`${label}：${bytes} 字节，超过提醒值 ${warn} 字节，上限 ${max} 字节`);
+  }
+
+  let total = 0;
+  const rules = [];
+  for (const rel of files) {
+    const rule = rel.startsWith('.agents/rules/');
+    if (!rule && !(ENTRY_FILES.has(rel) && rel !== 'README.md')) continue;
+    const bytes = Buffer.byteLength(snapshot.readText(rel).replace(/\r\n?/g, '\n'), 'utf8');
+    check(rel, bytes, limits.file);
+    if (rule) {
+      rules.push(`${rel} (${bytes})`);
+      total += bytes;
+    }
+  }
+  check(`常驻规则合计 [${rules.join('、')}]`, total, limits.rulesTotal);
+}
+
 export function run(root, options = {}) {
   const stagedOnly = options.stagedOnly ?? false;
   const snapshot = stagedOnly ? createStagedSnapshot(root) : createWorktreeSnapshot(root);
@@ -918,7 +930,7 @@ export function run(root, options = {}) {
     const exempt = config.exempt?.[rel] ?? [];
     if (!exempt.includes('stale')) {
       for (const { word, line } of phraseHits(text, config.stalePhrases ?? [])) {
-        errors.push(`${rel}:${line}: 废弃口径「${word}」，改成现行数值或链接唯一来源`);
+        warnings.push(`${rel}:${line}: 时效性措辞「${word}」，请核对日期或适用版本`);
       }
     }
     if (!exempt.includes('hype')) {
@@ -939,10 +951,11 @@ export function run(root, options = {}) {
   errors.push(...secrets.blocking);
   for (const leg of secrets.legacy) warnings.push(`历史存量 ${leg}`);
 
-  const agentsBytes = snapshot.byteSize('AGENTS.md');
-  if (agentsBytes !== null && agentsBytes > config.agentsMaxBytes) {
-    warnings.push(`AGENTS.md: ${agentsBytes} 字节，超过 ${config.agentsMaxBytes}；细节移到按需读取的文档`);
-  }
+  // 旧的局部覆盖配置可能只指定密钥扫描方式。缺省时仍从同一快照读取项目限制。
+  const limits = config.ruleByteLimits === undefined && (options.config || options.configPath)
+    ? loadConfig(root, options.scriptDir ?? SCRIPT_DIR, null, stagedOnly ? snapshot : null).ruleByteLimits
+    : config.ruleByteLimits;
+  checkRuleSizes(files, snapshot, limits, errors, warnings);
   return { files: files.length, errors, warnings, legacySecrets: secrets.legacy };
 }
 
