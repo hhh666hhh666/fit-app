@@ -1,6 +1,9 @@
 package com.example.fitapp.module.nutrition.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
+import com.example.fitapp.common.PhotoUploadInfo;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -15,7 +18,7 @@ import java.time.LocalDateTime;
  * ADR 0026），本行只留元数据与相对路径。
  */
 @Data
-@TableName("meal_photo")
+@TableName(value = "meal_photo", autoResultMap = true)
 public class MealPhoto {
 
     @TableId(type = IdType.AUTO)
@@ -30,6 +33,9 @@ public class MealPhoto {
     private String mime;
 
     private Integer sizeBytes;
+
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private PhotoUploadInfo uploadInfo;
 
     /** 图片相对路径（不含扩展名与根目录）：{userId}/{logDate}/{meal}，新照片再带随机串。见 ADR 0026、0045。 */
     private String path;

@@ -158,7 +158,7 @@ function onTap(f: FoodItem) {
   uni.navigateTo({ url: `/pages/food-detail/index?id=${f.id}` })
 }
 
-// ── 拍照识别（ADR 0018）：选图 → 压缩（长边 1600，与餐照同口径——标签字小别压糊）→ 识别 → 草稿进编辑页 ──
+// ── 拍照识别（ADR 0018）：选图 → 压缩（长边 1600，独立于相册档位）→ 识别 → 草稿进编辑页 ──
 
 const recognition = useRecognitionStore()
 const recognizing = ref(false)

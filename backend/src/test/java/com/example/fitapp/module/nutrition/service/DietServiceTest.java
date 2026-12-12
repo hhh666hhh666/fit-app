@@ -2,6 +2,7 @@ package com.example.fitapp.module.nutrition.service;
 
 import com.example.fitapp.module.trash.mapper.TrashItemMapper;
 import com.example.fitapp.common.BusinessException;
+import com.example.fitapp.common.PhotoUploadInfo;
 import com.example.fitapp.module.diary.mapper.DiaryPhotoMapper;
 import com.example.fitapp.module.nutrition.dto.MealCustomDTO;
 import com.example.fitapp.module.nutrition.dto.MealLogDTO;
@@ -62,13 +63,14 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DietServiceTest {
 
-    /** 改时刻、清时刻走 lambda wrapper：单测里要先登记实体的表信息。 */
+    /** 时间更新和照片详情均使用 lambda 条件，独立注册表信息，避免依赖测试顺序。 */
     @org.junit.jupiter.api.BeforeAll
     static void registerTableInfo() {
         var assistant = new org.apache.ibatis.builder.MapperBuilderAssistant(
                 new com.baomidou.mybatisplus.core.MybatisConfiguration(), "");
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, MealLog.class);
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, WaterLog.class);
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, MealPhoto.class);
     }
 
     @Mock
@@ -383,12 +385,35 @@ class DietServiceTest {
         when(mealPhotoMapper.selectOne(any())).thenReturn(null);
         MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", new byte[]{9});
 
-        service().savePhoto(7L, "2026-10-12", "dinner", file);
+        PhotoUploadInfo info = new PhotoUploadInfo("a.png", "high", "small", 1, null, null,
+                BigDecimal.valueOf(2), null, null, null, null, null);
+        service().savePhoto(7L, "2026-10-12", "dinner", file, info);
 
         ArgumentCaptor<MealPhoto> captor = ArgumentCaptor.forClass(MealPhoto.class);
         verify(mealPhotoMapper).insert(captor.capture());
         assertEquals("dinner", captor.getValue().getMeal());
         assertEquals("image/png", captor.getValue().getMime());
+        assertEquals(info, captor.getValue().getUploadInfo());
+        when(mealPhotoMapper.selectOne(any())).thenReturn(captor.getValue());
+        assertEquals(info, service().details(7L, 1L).uploadInfo());
+    }
+
+    @Test
+    void savePhoto_wrongJpegMetadata_keepsPngAndDropsOnlyInfo() {
+        MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", new byte[]{9});
+        PhotoUploadInfo info = new PhotoUploadInfo("a.png", "high", "jpeg", 20, 10, 10,
+                null, 90, null, null, null, null);
+        service().savePhoto(7L, "2026-10-12", "dinner", file, info);
+        ArgumentCaptor<MealPhoto> saved = ArgumentCaptor.forClass(MealPhoto.class);
+        verify(mealPhotoMapper).insert(saved.capture());
+        assertNull(saved.getValue().getUploadInfo());
+        assertEquals("image/png", saved.getValue().getMime());
+        assertEquals(1, saved.getValue().getSizeBytes());
+    }
+
+    @Test
+    void photoDetails_rejectsMissingOrForeignPhoto() {
+        assertThrows(BusinessException.class, () -> service().details(7L, 99L));
     }
 
     /**

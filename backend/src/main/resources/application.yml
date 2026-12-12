@@ -82,7 +82,7 @@ fitapp:
     # ⚠️ 前端 utils/photo.ts 的 MAX_BYTES、frontend/nginx.conf 与宿主反代的 client_max_body_size 要跟着改。
     photo-max-mb: ${FITAPP_PHOTO_MAX_MB:50}
     # 餐照总占用上限（字节，原图＋缩略图）。达到即拒绝上传（ADR 0013），改这里就能调。
-    # 默认 20 GB：按默认压缩档一天满拍 4 张约够 45 年；若长期用「无损」档约三年半触顶。
+    # 实际可保存的张数取决于原始图片、直传阈值和压缩档位。
     photo-quota-bytes: ${FITAPP_PHOTO_QUOTA_BYTES:21474836480}
     # 餐照文件目录（ADR 0026）：图片实体落在磁盘上，库里只留相对路径。
     # ⚠️ 容器里这个路径必须是**挂载的宿主机目录**（compose 绑 /srv/fit-app/uploads）——

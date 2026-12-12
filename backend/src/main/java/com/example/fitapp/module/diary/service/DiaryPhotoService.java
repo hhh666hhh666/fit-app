@@ -1,5 +1,7 @@
 package com.example.fitapp.module.diary.service;
 
+import com.example.fitapp.common.PhotoUploadInfo;
+import com.example.fitapp.common.PhotoDetailVO;
 import com.example.fitapp.common.PhotoData;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.example.fitapp.common.BusinessException;
@@ -51,6 +53,10 @@ public class DiaryPhotoService {
 
     /** 上传一张图，返回它的 id。 */
     public Long upload(Long userId, MultipartFile file) {
+        return upload(userId, file, null);
+    }
+
+    public Long upload(Long userId, MultipartFile file, PhotoUploadInfo info) {
         String mime = uploadPolicy.validate(file);
         long size = file.getSize();
         dietService.checkPhotoQuota(userId, size);
@@ -64,6 +70,7 @@ public class DiaryPhotoService {
         DiaryPhoto p = new DiaryPhoto();
         p.setUserId(userId);
         p.setMime(mime);
+        p.setUploadInfo(info == null ? null : info.forFile(size, mime));
         p.setSizeBytes((int) size);
         p.setThumbBytes(thumb == null ? null : thumb.length);
         p.setPath(relKey);
@@ -74,6 +81,17 @@ public class DiaryPhotoService {
             throw e;
         }
         return p.getId();
+    }
+
+    public PhotoDetailVO details(Long userId, Long id) {
+        DiaryPhoto p = photoMapper.selectOne(Wrappers.<DiaryPhoto>lambdaQuery()
+                .select(DiaryPhoto::getMime, DiaryPhoto::getSizeBytes, DiaryPhoto::getCreatedAt, DiaryPhoto::getUploadInfo)
+                .eq(DiaryPhoto::getUserId, userId)
+                .eq(DiaryPhoto::getId, id));
+        if (p == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "照片不存在");
+        }
+        return new PhotoDetailVO(p.getMime(), p.getSizeBytes(), p.getCreatedAt(), p.getUploadInfo());
     }
 
     /** 读图；图已删或文件丢失返回 null，由 Controller 转 404。没有缩略图时回退原图。 */

@@ -1,5 +1,7 @@
 package com.example.fitapp.module.diary.controller;
 
+import com.example.fitapp.common.PhotoUploadInfoReader;
+import com.example.fitapp.common.PhotoDetailVO;
 import com.example.fitapp.common.PhotoData;
 import com.example.fitapp.common.Result;
 import com.example.fitapp.module.diary.dto.DiaryBatchDeleteDTO;
@@ -13,6 +15,7 @@ import com.example.fitapp.module.diary.vo.DiaryPhotoVO;
 import com.example.fitapp.module.diary.vo.DiaryRefVO;
 import com.example.fitapp.module.nutrition.service.DietService;
 import com.example.fitapp.security.UserContext;
+import jakarta.servlet.http.Part;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -25,6 +28,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -37,6 +41,7 @@ import java.util.List;
 public class DiaryController {
 
     private final DiaryService diaryService;
+    private final PhotoUploadInfoReader infoReader;
     private final DiaryPhotoService photoService;
     private final DiaryRefService refService;
 
@@ -76,14 +81,20 @@ public class DiaryController {
 
     /** 插图时立刻上传，返回图片 id，由前端写进正文。 */
     @PostMapping("/photos")
-    public Result<Long> uploadPhoto(@RequestParam("file") MultipartFile file) {
-        return Result.success(photoService.upload(UserContext.requireUserId(), file));
+    public Result<Long> uploadPhoto(@RequestParam("file") MultipartFile file,
+                                    @RequestPart(value = "info", required = false) Part info) {
+        return Result.success(photoService.upload(UserContext.requireUserId(), file, infoReader.read(info)));
     }
 
     @GetMapping("/photos")
     public Result<List<DiaryPhotoVO>> album(@RequestParam(required = false) Integer offset,
                                             @RequestParam(required = false) Integer limit) {
         return Result.success(photoService.album(UserContext.requireUserId(), offset, limit));
+    }
+
+    @GetMapping("/photos/{id}/details")
+    public Result<PhotoDetailVO> details(@PathVariable Long id) {
+        return Result.success(photoService.details(UserContext.requireUserId(), id));
     }
 
     /** 直出图片二进制（不走 Result 信封）；图已删返回真实的 404，前端据此显示「图片已删除」。 */

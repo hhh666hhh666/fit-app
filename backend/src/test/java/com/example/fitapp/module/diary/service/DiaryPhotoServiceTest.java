@@ -3,6 +3,7 @@ package com.example.fitapp.module.diary.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.example.fitapp.common.BusinessException;
+import com.example.fitapp.common.PhotoUploadInfo;
 import com.example.fitapp.module.diary.entity.DiaryPhoto;
 import com.example.fitapp.module.diary.entity.DiaryPhotoRef;
 import com.example.fitapp.module.diary.mapper.DiaryPhotoMapper;
@@ -87,6 +88,32 @@ class DiaryPhotoServiceTest {
         verify(photoMapper).insert(saved.capture());
         assertEquals(true, saved.getValue().getPath().startsWith("7/diary/"));
         verify(photoStorage).write(eq(saved.getValue().getPath()), eq("image/jpeg"), any(InputStreamSource.class), any());
+    }
+
+    @Test
+    void details_keepUploadInfoAndAllowLegacyPhotos() {
+        PhotoUploadInfo info = new PhotoUploadInfo("food.jpg", "high", "jpeg", 100, 600, 400,
+                null, 90, null, "camera", null, null);
+        service().upload(7L, jpeg(), info);
+        ArgumentCaptor<DiaryPhoto> saved = ArgumentCaptor.forClass(DiaryPhoto.class);
+        verify(photoMapper).insert(saved.capture());
+        when(photoMapper.selectOne(any())).thenReturn(saved.getValue(), photo(2L), null);
+        assertEquals(info, service().details(7L, 1L).uploadInfo());
+        assertEquals(3, saved.getValue().getSizeBytes());
+        assertNull(service().details(7L, 2L).uploadInfo());
+        assertThrows(BusinessException.class, () -> service().details(7L, 9L));
+    }
+
+    @Test
+    void inconsistentOriginalSizeDropsOnlyMetadata() {
+        PhotoUploadInfo info = new PhotoUploadInfo(null, "lossless", "lossless", 100, null, null,
+                null, null, null, null, null, null);
+        service().upload(7L, jpeg(), info);
+        ArgumentCaptor<DiaryPhoto> saved = ArgumentCaptor.forClass(DiaryPhoto.class);
+        verify(photoMapper).insert(saved.capture());
+        assertNull(saved.getValue().getUploadInfo());
+        assertEquals(3, saved.getValue().getSizeBytes());
+        verify(dietService).checkPhotoQuota(7L, 3L);
     }
 
     @Test

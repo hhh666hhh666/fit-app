@@ -58,7 +58,9 @@ class SettingServiceTest {
 
         SettingVO vo = service().get(7L);
 
-        assertEquals("medium", vo.getPhotoQuality());
+        assertEquals("high", vo.getPhotoQuality());
+        assertEquals(true, vo.getSmallPhotoOriginal());
+        assertEquals(BigDecimal.valueOf(2), vo.getSmallPhotoMb());
         assertEquals(250, vo.getWaterStepMl());
         assertNull(vo.getTargetKcal());
     }
@@ -68,6 +70,8 @@ class SettingServiceTest {
         UserSetting s = new UserSetting();
         s.setUserId(7L);
         s.setPhotoQuality("low");
+        s.setSmallPhotoOriginal(false);
+        s.setSmallPhotoMb(new BigDecimal("0.75"));
         s.setWaterStepMl(500);
         s.setTargetKcal(new BigDecimal("2000"));
         s.setTargetWater(2500);
@@ -76,6 +80,8 @@ class SettingServiceTest {
         SettingVO vo = service().get(7L);
 
         assertEquals("low", vo.getPhotoQuality());
+        assertEquals(false, vo.getSmallPhotoOriginal());
+        assertEquals(new BigDecimal("0.75"), vo.getSmallPhotoMb());
         assertEquals(500, vo.getWaterStepMl());
         assertEquals(Integer.valueOf(2500), vo.getTargetWater());
     }
@@ -90,6 +96,8 @@ class SettingServiceTest {
         verify(userSettingMapper).insert(captor.capture());
         assertEquals(7L, captor.getValue().getUserId());
         assertEquals("high", captor.getValue().getPhotoQuality());
+        assertEquals(true, captor.getValue().getSmallPhotoOriginal());
+        assertEquals(BigDecimal.valueOf(2), captor.getValue().getSmallPhotoMb());
         assertEquals(300, captor.getValue().getWaterStepMl());
         assertEquals(new BigDecimal("2200"), captor.getValue().getTargetKcal());
     }

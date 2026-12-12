@@ -1,6 +1,8 @@
 // ── 餐照：选择 / 压缩（四档）/ 上传 / 取图（H5 原生通道；<img> 带不了鉴权头，一律 fetch→blob）──
 //    取图结果进 blob 缓存（ADR 0035）：页面卸载不释放，重复打开同一张不发请求。
 
+import { getSettings } from '@/api/nutrition'
+import { encodeJpeg, prepareUpload, readCameraInfo, type UploadSettings } from './photo-upload'
 import { API_BASE } from '@/api/base'
 import { invalidate } from '@/api/cache'
 import {
@@ -19,18 +21,6 @@ import {
   thumbKey
 } from './photo-cache'
 
-export type PhotoQuality = 'lossless' | 'high' | 'medium' | 'low'
-
-/** 压缩长边上限（px）；无损档例外——原图直传。 */
-const MAX_EDGE = 1600
-
-/** 有损档的 JPEG 质量。 */
-const QUALITY_MAP: Record<Exclude<PhotoQuality, 'lossless'>, number> = {
-  high: 0.85,
-  medium: 0.7,
-  low: 0.5
-}
-
 const TOKEN_KEY = 'fitapp_token'
 /** 单张上限，与后端 fitapp.storage.photo-max-mb 一致（ADR 0051）。 */
 export const MAX_PHOTO_MB = 50
@@ -46,6 +36,7 @@ function authHeader(): Record<string, string> {
 /** 选图结果：path＝选到的临时路径；cancelled＝用户主动取消；error＝真失败的原因。 */
 export interface ChoosePhotoResult {
   path: string | null
+  fileName?: string
   cancelled: boolean
   error?: string
 }
@@ -67,7 +58,7 @@ export function choosePhoto(): Promise<ChoosePhotoResult> {
         const path = (res.tempFilePaths && res.tempFilePaths[0]) || null
         // 空结果也算取消：部分环境用户取消时不给 cancel 事件、只回空数组，
         // 若按「失败」处理会平白弹一次错误提示。
-        resolve({ path, cancelled: !path })
+        resolve({ path, fileName: pickedName(res.tempFiles, 0), cancelled: !path })
       },
       fail: (err) => {
         const msg = String((err as { errMsg?: string } | undefined)?.errMsg || '')
@@ -78,45 +69,54 @@ export function choosePhoto(): Promise<ChoosePhotoResult> {
   })
 }
 
-async function loadImage(blob: Blob): Promise<HTMLImageElement> {
-  const url = URL.createObjectURL(blob)
-  try {
-    return await new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image()
-      img.onload = () => resolve(img)
-      img.onerror = () => reject(new Error('图片解码失败'))
-      img.src = url
-    })
-  } finally {
-    URL.revokeObjectURL(url)
-  }
+/** AI 识别保持独立的长边限制，不读取相册设置。 */
+export async function compress(blob: Blob, quality: number): Promise<Blob> {
+  return (await encodeJpeg(blob, quality, 1600)).blob
 }
 
-/** 长边 ≤1600 等比缩放 + JPEG 重编码（导出供识别链路复用——标签文字小，别压糊）。 */
-export async function compress(blob: Blob, quality: number): Promise<Blob> {
-  const img = await loadImage(blob)
-  const scale = Math.min(1, MAX_EDGE / Math.max(img.naturalWidth, img.naturalHeight))
-  const w = Math.max(1, Math.round(img.naturalWidth * scale))
-  const h = Math.max(1, Math.round(img.naturalHeight * scale))
-  const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('canvas 不可用')
-  ctx.drawImage(img, 0, 0, w, h)
-  return await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('压缩失败'))), 'image/jpeg', quality)
-  })
+function pickedName(files: unknown, index: number): string | undefined {
+  const name = Array.isArray(files) ? files[index]?.name : undefined
+  return typeof name === 'string' ? name.split(/[\\/]/).pop()?.slice(0, 255) : undefined
+}
+
+interface PickedPhoto {
+  path: string
+  fileName?: string
+}
+
+// 仅释放选择器给本次上传的临时地址，不触碰相册缓存里的 URL。
+function releasePicked(path: string) {
+  if (path.startsWith('blob:')) URL.revokeObjectURL(path)
+}
+
+async function photoForm(picked: PickedPhoto, settings: UploadSettings): Promise<FormData | null> {
+  const original = await (await fetch(picked.path)).blob()
+  const { blob, info } = await prepareUpload(original, settings)
+  if (blob.size > MAX_BYTES) {
+    uni.hideLoading()
+    uni.showToast({ title: `照片超过 ${MAX_PHOTO_MB}MB，请换更低的压缩档`, icon: 'none' })
+    return null
+  }
+  // 原图仍含 EXIF，可在看图时读取。仅重编码时需在原图释放前摘录。
+  const camera = info.action === 'jpeg' ? await readCameraInfo(original) : {}
+  const data = { ...info, ...camera, fileName: picked.fileName }
+  const fd = new FormData()
+  fd.append('file', blob, 'photo.' + (blob.type.split('/')[1] || 'jpg'))
+  fd.append('info', new Blob([JSON.stringify(data)], { type: 'application/json' }))
+  return fd
 }
 
 /** 选多张照片；取消或失败返回空数组（失败已 toast）。 */
-function choosePhotos(count: number): Promise<string[]> {
+function choosePhotos(count: number): Promise<PickedPhoto[]> {
   return new Promise((resolve) => {
     uni.chooseImage({
       count,
       sizeType: ['original'],
       sourceType: ['album', 'camera'],
-      success: (res) => resolve((res.tempFilePaths as string[] | undefined) ?? []),
+      success: (res) => {
+        const paths = (res.tempFilePaths as string[] | undefined) ?? []
+        resolve(paths.map((path, i) => ({ path, fileName: pickedName(res.tempFiles, i) })))
+      },
       fail: (err) => {
         const msg = String((err as { errMsg?: string } | undefined)?.errMsg || '')
         if (!msg.includes('cancel')) {
@@ -133,22 +133,16 @@ function choosePhotos(count: number): Promise<string[]> {
  * 选图 →（按档压缩）→ 逐张上传到这一餐（一餐可以有多张，ADR 0045）。
  * 返回传成功的张数；取消或全部失败时为 0（失败已 toast）。
  */
-export async function pickAndUploadPhotos(date: string, meal: string, quality: PhotoQuality): Promise<number> {
+export async function pickAndUploadPhotos(date: string, meal: string): Promise<number> {
   const paths = await choosePhotos(MAX_PICK)
   if (paths.length === 0) return 0
   let uploaded = 0
   uni.showLoading({ title: '上传中…' })
   try {
-    for (const path of paths) {
-      const original = await (await fetch(path)).blob()
-      const blob = quality === 'lossless' ? original : await compress(original, QUALITY_MAP[quality])
-      if (blob.size > MAX_BYTES) {
-        uni.hideLoading()
-        uni.showToast({ title: `照片超过 ${MAX_PHOTO_MB}MB，请换更低的压缩档`, icon: 'none' })
-        return uploaded
-      }
-      const fd = new FormData()
-      fd.append('file', blob, blob.type === 'image/png' ? 'photo.png' : 'photo.jpg')
+    const settings = await getSettings()
+    for (const picked of paths) {
+      const fd = await photoForm(picked, settings)
+      if (!fd) return uploaded
       const res = await fetch(
         `${API_BASE}/diet/photos?date=${encodeURIComponent(date)}&meal=${encodeURIComponent(meal)}`,
         { method: 'POST', headers: authHeader(), body: fd }
@@ -173,6 +167,7 @@ export async function pickAndUploadPhotos(date: string, meal: string, quality: P
     uni.showToast({ title: '照片处理失败', icon: 'none' })
     return uploaded
   } finally {
+    for (const picked of paths) releasePicked(picked.path)
     // 哪怕只传成功一部分：这一餐的照片和存储占用都变了（ADR 0035）
     if (uploaded > 0) invalidate('diet')
   }
@@ -227,7 +222,7 @@ export function fetchTrashThumb(id: number): Promise<string | null> {
 // ── 日记图片（ADR 0044）：共用压缩、配额和 blob 缓存，按 id 取 ──
 
 /** 选图 →（按档压缩）→ 上传，返回图片 id；取消或失败返回 null（失败已 toast）。 */
-export async function pickAndUploadDiaryPhoto(quality: PhotoQuality): Promise<number | null> {
+export async function pickAndUploadDiaryPhoto(): Promise<number | null> {
   const picked = await choosePhoto()
   if (picked.cancelled) return null
   if (!picked.path) {
@@ -237,14 +232,8 @@ export async function pickAndUploadDiaryPhoto(quality: PhotoQuality): Promise<nu
   }
   uni.showLoading({ title: '上传中…' })
   try {
-    const original = await (await fetch(picked.path)).blob()
-    const blob = quality === 'lossless' ? original : await compress(original, QUALITY_MAP[quality])
-    if (blob.size > MAX_BYTES) {
-      uni.showToast({ title: `照片超过 ${MAX_PHOTO_MB}MB，请换更低的压缩档`, icon: 'none' })
-      return null
-    }
-    const fd = new FormData()
-    fd.append('file', blob, blob.type === 'image/png' ? 'photo.png' : 'photo.jpg')
+    const fd = await photoForm({ path: picked.path, fileName: picked.fileName }, await getSettings())
+    if (!fd) return null
     const res = await fetch(`${API_BASE}/diary/photos`, { method: 'POST', headers: authHeader(), body: fd })
     let body: { code?: number; message?: string; data?: number } | null = null
     try {
@@ -265,6 +254,8 @@ export async function pickAndUploadDiaryPhoto(quality: PhotoQuality): Promise<nu
     // 断网时插不了图，但文字还能接着写（ADR 0044）
     uni.showToast({ title: '图片没传上去，文字可以先写', icon: 'none' })
     return null
+  } finally {
+    releasePicked(picked.path)
   }
 }
 

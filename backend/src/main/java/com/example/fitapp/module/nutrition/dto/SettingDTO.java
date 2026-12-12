@@ -1,6 +1,8 @@
 package com.example.fitapp.module.nutrition.dto;
 
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -19,6 +21,13 @@ public class SettingDTO {
     @NotBlank(message = "图片压缩等级不能为空")
     @Pattern(regexp = "lossless|high|medium|low", message = "图片压缩等级不正确")
     private String photoQuality;
+
+    private Boolean smallPhotoOriginal;
+
+    @DecimalMin(value = "0.1", message = "原图阈值至少 0.1 MB")
+    @DecimalMax(value = "50", message = "原图阈值不能超过 50 MB")
+    @Digits(integer = 2, fraction = 2, message = "原图阈值最多两位小数")
+    private BigDecimal smallPhotoMb;
 
     @NotNull(message = "饮水步进不能为空")
     @Min(value = 10, message = "饮水步进至少 10ml")

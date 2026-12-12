@@ -2,7 +2,6 @@
 import { computed, getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue'
 import { onHide, onLoad, onShow } from '@dcloudio/uni-app'
 import { createDiary, getDiary, updateDiary } from '@/api/diary'
-import { useDietStore } from '@/stores/diet'
 import { formatDateLabel, nowTime, todayKey, toIsoMinute } from '@/utils/format'
 import { ensureLogin } from '@/utils/guard'
 import { ask } from '@/utils/confirm'
@@ -269,7 +268,6 @@ function insertCode() {
   else wrap('`', '`', '代码')
 }
 
-const diet = useDietStore()
 const uploading = ref(false)
 
 // 插图：传一张新的，或从相册选已有的（ADR 0046）
@@ -301,8 +299,7 @@ function onPickPhotos(markdown: string) {
 async function uploadPhoto(pos: number) {
   uploading.value = true
   try {
-    await diet.load(false)
-    const id = await pickAndUploadDiaryPhoto(diet.settings?.photoQuality ?? 'medium')
+    const id = await pickAndUploadDiaryPhoto()
     if (id != null) insertBlockAt(pos, `![图片](diary-photo:${id})`)
   } finally {
     uploading.value = false

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { DEFAULT_SMALL_MB, validThreshold, LOW_EDGE, JPEG_QUALITY, QUALITY_LABEL, type PhotoQuality } from '@/utils/photo-upload'
 import { onShow } from '@dcloudio/uni-app'
 import { useDietStore } from '@/stores/diet'
 import { ensureLogin } from '@/utils/guard'
@@ -21,16 +22,17 @@ function pickResumeFx(fx: ResumeFx) {
 const diet = useDietStore()
 const saving = ref(false)
 
-type Quality = 'lossless' | 'high' | 'medium' | 'low'
+const QUALITIES = (['lossless', 'high', 'medium', 'low'] as const).map(key => ({
+  key,
+  label: QUALITY_LABEL[key],
+  desc: key === 'lossless' ? '原图直传，保留完整文件' :
+    `${key === 'low' ? '长边 ≤ ' + LOW_EDGE + ' px' : '原始分辨率'} · JPEG ${JPEG_QUALITY[key]}${key === 'high' ? '（默认）' : ''}`
+}))
 
-const QUALITIES: { key: Quality; label: string; desc: string }[] = [
-  { key: 'lossless', label: '无损', desc: '原图直传（最大、最清晰）' },
-  { key: 'high', label: '高', desc: '长边 ≤1600px · JPEG 0.85' },
-  { key: 'medium', label: '中', desc: '长边 ≤1600px · JPEG 0.70（默认）' },
-  { key: 'low', label: '低', desc: '长边 ≤1600px · JPEG 0.50' }
-]
-
-const photoQuality = ref<Quality>('medium')
+const photoQuality = ref<PhotoQuality>('high')
+const smallOriginal = ref(true)
+const smallMb = ref(String(DEFAULT_SMALL_MB))
+const ready = ref(false)
 const waterStepMl = ref(250)
 const targets = ref({ kcal: '', protein: '', carb: '', fat: '', water: '' })
 
@@ -43,7 +45,10 @@ async function load() {
   await diet.load()
   const s = diet.settings
   if (!s) return
+  ready.value = true
   photoQuality.value = s.photoQuality
+  smallOriginal.value = s.smallPhotoOriginal ?? true
+  smallMb.value = String(s.smallPhotoMb ?? DEFAULT_SMALL_MB)
   waterStepMl.value = s.waterStepMl
   const toStr = (v: unknown) => (v == null ? '' : String(v))
   targets.value = {
@@ -69,7 +74,13 @@ function numOrNull(t: string): number | null {
 }
 
 async function save() {
-  if (saving.value) return
+  if (saving.value || !ready.value) return
+  const active = photoQuality.value !== 'lossless' && smallOriginal.value
+  const valid = validThreshold(smallMb.value.trim())
+  if (active && !valid) {
+    uni.showToast({ title: '请输入 0.1～50 MB，最多两位小数', icon: 'none' })
+    return
+  }
   const keys = ['kcal', 'protein', 'carb', 'fat', 'water'] as const
   if (keys.some((k) => badTarget(targets.value[k]))) {
     uni.showToast({ title: '目标数值不正确', icon: 'none' })
@@ -84,6 +95,8 @@ async function save() {
   try {
     await diet.save({
       photoQuality: photoQuality.value,
+      smallPhotoOriginal: smallOriginal.value,
+      smallPhotoMb: valid ? Number(smallMb.value) : diet.settings?.smallPhotoMb ?? DEFAULT_SMALL_MB,
       waterStepMl: waterStepMl.value,
       targetKcal: numOrNull(targets.value.kcal),
       targetProtein: numOrNull(targets.value.protein),
@@ -108,7 +121,7 @@ async function save() {
       <!-- 图片压缩 -->
       <view class="glass block">
         <text class="card-title">图片上传压缩</text>
-        <text class="block__hint">餐照在本机压缩后再上传（存服务器）</text>
+        <text class="block__hint">适用于餐照和日记图片，仅影响之后的上传。</text>
         <view
           v-for="q in QUALITIES"
           :key="q.key"
@@ -124,6 +137,20 @@ async function save() {
           <view class="radio" :class="{ 'radio--on': photoQuality === q.key }">
             <FtIcon v-if="photoQuality === q.key" name="check" :size="13" :stroke="2.4" tone="inverse" />
           </view>
+        </view>
+      </view>
+
+      <view v-if="photoQuality !== 'lossless'" class="glass block">
+        <view class="small-toggle" role="switch" :aria-checked="smallOriginal" @click="smallOriginal = !smallOriginal">
+          <text class="card-title">小图片原图上传</text>
+          <view class="toggle" :class="{ 'toggle--on': smallOriginal }" />
+        </view>
+        <text class="block__hint">不超过设定大小的 JPEG、PNG、WebP 直接上传，低画质也不缩小。原图可能包含拍摄位置。</text>
+        <view v-if="smallOriginal" class="fld">
+          <text class="fld__label">原图上限</text>
+          <input v-model="smallMb" class="fld__input ft-num" aria-label="原图上限，单位 MB" type="digit" placeholder="0.1～50" />
+          <text class="unit">MB</text>
+          <text class="reset" role="button" @click="smallMb = String(DEFAULT_SMALL_MB)">恢复默认</text>
         </view>
       </view>
 
@@ -178,7 +205,7 @@ async function save() {
 
     <!-- 保存：贴底悬浮的主按钮，与编辑食物页同一位置 -->
     <view class="settings__bottom">
-      <FtButton variant="primary" block :disabled="saving" class="settings__save" @click="save">保存</FtButton>
+      <FtButton variant="primary" block :disabled="saving || !ready" class="settings__save" @click="save">保存</FtButton>
     </view>
   </view>
 </template>
@@ -275,6 +302,7 @@ async function save() {
 }
 
 .fld__input {
+  min-width: 0;
   flex: 1;
   margin-left: 20rpx;
   text-align: right;
@@ -286,6 +314,38 @@ async function save() {
   color: $app-ink-subtle;
   font-weight: $weight-regular;
 }
+
+.small-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12rpx;
+}
+
+.toggle {
+  width: 82rpx;
+  height: 48rpx;
+  border-radius: $radius-pill;
+  background: $app-line-dash;
+  display: flex;
+  align-items: center;
+  padding: 0 5rpx;
+  box-sizing: border-box;
+  &::after {
+    content: '';
+    width: 38rpx;
+    height: 38rpx;
+    border-radius: 50%;
+    background: $app-surface;
+  }
+  &--on {
+    background: $app-ink;
+    justify-content: flex-end;
+  }
+}
+
+.unit { margin: 0 20rpx 0 8rpx; color: $app-ink-muted; font-size: $text-sm; }
+.reset { padding: 12rpx 0; color: $accent-strong; font-size: $text-sm; }
 
 .settings__bottom {
   @include hide-on-keyboard;
