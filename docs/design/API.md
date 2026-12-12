@@ -52,6 +52,10 @@
 - **重裁**（`PUT /{id}/crop`）覆盖这一项的裁剪结果并刷新使用时刻，于是它排到最前面并成为当前头像，不另起一条。
 - **取图**（`GET /{id}/image?kind=crop|thumb|view|original`）直出二进制；删除（`DELETE /{id}`）进回收站，回收站类型是 `avatar`；`DELETE /current` 是「不用头像」。
 
+## 照片上传与详情
+
+[ADR 0071](../adr/0071-photo-upload-details.md)。账号设置的新增字段见 `SettingDTO`。旧客户端省略时保留已有偏好。餐照和日记的上传表单可附带 JSON 部件 `info`（`PhotoUploadInfo`），上传结果仍返回图片 ID。详情分别通过 `GET /api/diet/photos/{id}/details` 和 `GET /api/diary/photos/{id}/details` 读取，仅限本人。文件类型和大小取存储记录，历史记录可无上传信息。
+
 ## 日记接口
 
 `/api/diary`（[ADR 0044](../adr/0044-diary-markdown-photos-and-record-refs.md)）走登录态 JWT，外部 agent 令牌访问不了。有两处要注意：

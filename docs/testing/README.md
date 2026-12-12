@@ -40,7 +40,7 @@
 
 两者的分界靠**文件名**（`*Test` 归 surefire、`*IT` 归 failsafe），具体配置以 `backend/pom.xml` 为准——本文件不复制。
 
-前端（在 `frontend/` 目录下）：`npm run typecheck` 与 `npm run build`——**以 `package.json` 的 `scripts` 为准**，本文件不复制。
+前端（在 `frontend/` 目录下）：`npm run typecheck`、`npm run test:photo` 与 `npm run build:h5`——**以 `package.json` 的 `scripts` 为准**，本文件不复制。
 
 ## CI 怎么跑
 
@@ -53,7 +53,7 @@
 只描述，不成清单——要转化为行动去 `docs/todo/`。
 
 - 接口层覆盖的是**契约与数据边界**，不是全部业务分支——穷尽分支仍是单元层的活；
-- 前端无单测、无 lint（取舍见 [系统说明](./系统说明.md)）；
+- 上传策略用 Node 内置测试，前端无组件测试、无 lint（取舍见 [系统说明](./系统说明.md)）；
 - **排版的审美与层级零自动化**——只有人眼能判断「协调 / 主次」；
 - 现有单元测试不覆盖 Web 层与数据库交互；
 - **注解 SQL 里的 SQL 文本，编译与 mock 单测都验不到**——它只在真库执行时才炸（2026-10-17 计划列表「系统繁忙」就是 SQL 里有非法字符上的线）。`scripts/check-mapper-sql.sh` 只机械兜住「没有 `<script>` 却写了 HTML 实体」这一种形态，其余 SQL 错误仍得靠真库集成层（`*IT`）或线上日志；

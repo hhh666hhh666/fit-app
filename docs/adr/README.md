@@ -94,6 +94,7 @@ Status: accepted
 - [ADR 0068](./0068-in-app-changelog.md)：App 内更新日志——构建时打进 `CHANGELOG.md`，「我的」页最底部入口带版本号，升级后弹一次；开发字眼普通账号一律去掉，管理员默认显示、可关。
 - [ADR 0069](./0069-main-meal-time-prefill-window.md) 首次记录今天的三餐时，按当前时刻与该餐默认时刻的差值选择预填值。
 - [ADR 0070](./0070-repeat-snack-suggestion.md) 加餐建议按可确认批次的最近两次保存判断，重新打开时按仍存在的条目重算。
+- [ADR 0071](./0071-photo-upload-details.md) 餐照与日记图片按档上传、小图直传和相册详情。
 
 ## 与其他文档的分工
 
