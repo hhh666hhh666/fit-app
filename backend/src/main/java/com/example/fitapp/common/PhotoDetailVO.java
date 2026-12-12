@@ -1,6 +1,4 @@
-package com.example.fitapp.module.nutrition.vo;
-
-import com.example.fitapp.module.nutrition.dto.PhotoUploadInfo;
+package com.example.fitapp.common;
 
 import java.time.LocalDateTime;
 

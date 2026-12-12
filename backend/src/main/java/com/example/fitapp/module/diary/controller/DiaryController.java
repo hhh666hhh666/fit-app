@@ -1,7 +1,7 @@
 package com.example.fitapp.module.diary.controller;
 
-import com.example.fitapp.module.nutrition.dto.PhotoUploadInfo;
-import com.example.fitapp.module.nutrition.vo.PhotoDetailVO;
+import com.example.fitapp.common.PhotoUploadInfoReader;
+import com.example.fitapp.common.PhotoDetailVO;
 import com.example.fitapp.common.PhotoData;
 import com.example.fitapp.common.Result;
 import com.example.fitapp.module.diary.dto.DiaryBatchDeleteDTO;
@@ -15,6 +15,7 @@ import com.example.fitapp.module.diary.vo.DiaryPhotoVO;
 import com.example.fitapp.module.diary.vo.DiaryRefVO;
 import com.example.fitapp.module.nutrition.service.DietService;
 import com.example.fitapp.security.UserContext;
+import jakarta.servlet.http.Part;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -40,6 +41,7 @@ import java.util.List;
 public class DiaryController {
 
     private final DiaryService diaryService;
+    private final PhotoUploadInfoReader infoReader;
     private final DiaryPhotoService photoService;
     private final DiaryRefService refService;
 
@@ -80,8 +82,8 @@ public class DiaryController {
     /** 插图时立刻上传，返回图片 id，由前端写进正文。 */
     @PostMapping("/photos")
     public Result<Long> uploadPhoto(@RequestParam("file") MultipartFile file,
-                                    @Valid @RequestPart(value = "info", required = false) PhotoUploadInfo info) {
-        return Result.success(photoService.upload(UserContext.requireUserId(), file, info));
+                                    @RequestPart(value = "info", required = false) Part info) {
+        return Result.success(photoService.upload(UserContext.requireUserId(), file, infoReader.read(info)));
     }
 
     @GetMapping("/photos")

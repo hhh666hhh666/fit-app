@@ -3,7 +3,7 @@ package com.example.fitapp.module.diary.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.example.fitapp.common.BusinessException;
-import com.example.fitapp.module.nutrition.dto.PhotoUploadInfo;
+import com.example.fitapp.common.PhotoUploadInfo;
 import com.example.fitapp.module.diary.entity.DiaryPhoto;
 import com.example.fitapp.module.diary.entity.DiaryPhotoRef;
 import com.example.fitapp.module.diary.mapper.DiaryPhotoMapper;
@@ -105,11 +105,15 @@ class DiaryPhotoServiceTest {
     }
 
     @Test
-    void inconsistentOriginalSizeRejectedBeforeWrite() {
+    void inconsistentOriginalSizeDropsOnlyMetadata() {
         PhotoUploadInfo info = new PhotoUploadInfo(null, "lossless", "lossless", 100, null, null,
                 null, null, null, null, null, null);
-        assertThrows(BusinessException.class, () -> service().upload(7L, jpeg(), info));
-        verify(photoMapper, never()).insert(any(DiaryPhoto.class));
+        service().upload(7L, jpeg(), info);
+        ArgumentCaptor<DiaryPhoto> saved = ArgumentCaptor.forClass(DiaryPhoto.class);
+        verify(photoMapper).insert(saved.capture());
+        assertNull(saved.getValue().getUploadInfo());
+        assertEquals(3, saved.getValue().getSizeBytes());
+        verify(dietService).checkPhotoQuota(7L, 3L);
     }
 
     @Test

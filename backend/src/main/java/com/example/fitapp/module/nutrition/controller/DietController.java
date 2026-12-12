@@ -1,7 +1,7 @@
 package com.example.fitapp.module.nutrition.controller;
 
-import com.example.fitapp.module.nutrition.dto.PhotoUploadInfo;
-import com.example.fitapp.module.nutrition.vo.PhotoDetailVO;
+import com.example.fitapp.common.PhotoUploadInfoReader;
+import com.example.fitapp.common.PhotoDetailVO;
 import com.example.fitapp.common.PhotoData;
 import com.example.fitapp.common.Result;
 import com.example.fitapp.module.nutrition.dto.MealBatchDTO;
@@ -24,6 +24,7 @@ import com.example.fitapp.module.nutrition.vo.StorageVO;
 import com.example.fitapp.module.nutrition.vo.TrendVO;
 import com.example.fitapp.module.nutrition.vo.WaterDrinkVO;
 import com.example.fitapp.security.UserContext;
+import jakarta.servlet.http.Part;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -51,6 +52,7 @@ import java.util.List;
 public class DietController {
 
     private final DietService dietService;
+    private final PhotoUploadInfoReader infoReader;
     private final MealPickService mealPickService;
 
     @GetMapping
@@ -125,8 +127,8 @@ public class DietController {
     public Result<Long> uploadPhoto(@RequestParam String date,
                                     @RequestParam String meal,
                                     @RequestParam("file") MultipartFile file,
-                                    @Valid @RequestPart(value = "info", required = false) PhotoUploadInfo info) {
-        return Result.success(dietService.savePhoto(UserContext.requireUserId(), date, meal, file, info));
+                                    @RequestPart(value = "info", required = false) Part info) {
+        return Result.success(dietService.savePhoto(UserContext.requireUserId(), date, meal, file, infoReader.read(info)));
     }
 
     /** 相册列表（按日期倒序、同日早→晚；只出元数据，图片数据由前端逐个取）。 */

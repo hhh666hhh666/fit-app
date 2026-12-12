@@ -1,5 +1,6 @@
 package com.example.fitapp.module.account.image;
 
+import com.example.fitapp.common.ExifOrientation;
 import com.example.fitapp.module.nutrition.storage.PhotoUploadPolicy;
 import org.springframework.core.io.InputStreamSource;
 
@@ -11,7 +12,6 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
-import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.util.Iterator;
@@ -46,12 +46,7 @@ public final class AvatarImages {
 
     /** 读尺寸与方向；读不了（不是图、或 JDK 解不了的 WebP）返回 null。 */
     public static Info probe(InputStreamSource src) {
-        int orientation;
-        try (InputStream in = src.getInputStream()) {
-            orientation = ExifOrientation.read(in);
-        } catch (Exception e) {
-            orientation = 1;
-        }
+        int orientation = ExifOrientation.read(src);
         try (InputStream in = src.getInputStream();
              ImageInputStream iis = ImageIO.createImageInputStream(in)) {
             ImageReader reader = readerOf(iis);
@@ -115,7 +110,7 @@ public final class AvatarImages {
                 param.setSourceRegion(raw);
                 int step = Math.max(1, Math.max(raw.width, raw.height) / maxEdge / 2);
                 param.setSourceSubsampling(step, step, 0, 0);
-                return orient(reader.read(0, param), info.orientation());
+                return ExifOrientation.orient(reader.read(0, param), info.orientation());
             } finally {
                 reader.dispose();
             }
@@ -151,33 +146,6 @@ public final class AvatarImages {
             case 8 -> new int[]{w - y, x};
             default -> new int[]{x, y};
         };
-    }
-
-    /** 按 EXIF 方向把解出来的像素摆正。 */
-    static BufferedImage orient(BufferedImage img, int o) {
-        if (o <= 1 || o > 8) {
-            return img;
-        }
-        int w = img.getWidth();
-        int h = img.getHeight();
-        boolean swap = o >= 5;
-        // 原始 (x, y) → 摆正后 (x', y')；构造参数顺序是 (m00, m10, m01, m11, m02, m12)
-        AffineTransform t = switch (o) {
-            case 2 -> new AffineTransform(-1, 0, 0, 1, w, 0);
-            case 3 -> new AffineTransform(-1, 0, 0, -1, w, h);
-            case 4 -> new AffineTransform(1, 0, 0, -1, 0, h);
-            case 5 -> new AffineTransform(0, 1, 1, 0, 0, 0);
-            case 6 -> new AffineTransform(0, 1, -1, 0, h, 0);
-            case 7 -> new AffineTransform(0, -1, -1, 0, h, w);
-            default -> new AffineTransform(0, -1, 1, 0, 0, w);
-        };
-        BufferedImage out = new BufferedImage(swap ? h : w, swap ? w : h, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = out.createGraphics();
-        g.setColor(Color.WHITE);
-        g.fillRect(0, 0, out.getWidth(), out.getHeight());
-        g.drawImage(img, t, null);
-        g.dispose();
-        return out;
     }
 
     /** 缩放到固定尺寸（小图会放大：头像一律 512×512）。 */

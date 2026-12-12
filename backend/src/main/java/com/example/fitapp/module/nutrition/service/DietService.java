@@ -1,7 +1,7 @@
 package com.example.fitapp.module.nutrition.service;
 
-import com.example.fitapp.module.nutrition.dto.PhotoUploadInfo;
-import com.example.fitapp.module.nutrition.vo.PhotoDetailVO;
+import com.example.fitapp.common.PhotoUploadInfo;
+import com.example.fitapp.common.PhotoDetailVO;
 import com.example.fitapp.common.PhotoData;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.example.fitapp.common.BusinessException;
@@ -451,7 +451,6 @@ public class DietService {
             throw new BusinessException(ResultCode.BAD_REQUEST, "餐次不正确");
         }
         String mime = uploadPolicy.validate(file);
-        if (info != null) info.checkFile(file.getSize(), mime);
         long size = file.getSize();
         LocalDate date = parseDate(dateStr);
 
@@ -490,7 +489,7 @@ public class DietService {
             p.setLogDate(date);
             p.setMeal(meal);
             p.setMime(mime);
-            p.setUploadInfo(info);
+            p.setUploadInfo(info == null ? null : info.forFile(size, mime));
             p.setSizeBytes((int) size);
             p.setPath(relKey);
             p.setThumbBytes(thumb == null ? null : thumb.length);

@@ -168,5 +168,5 @@ YYYY-MM-DD-TODO-<主题>.md
 | App 内更新日志：只读 `CHANGELOG.md`、升级后弹一次、开发字眼只有管理员能看 | [ADR 0068](../adr/0068-in-app-changelog.md) |
 | 首次记录今天的三餐时，按偏离程度选择预填时刻 | [ADR 0069](../adr/0069-main-meal-time-prefill-window.md) |
 | 单个计划的动作预览与添加入口，循环组号统一为 A–I | [需求范围 #63](../requirements/scope.md#已定范围与约束)、[ADR 0028](../adr/0028-plan-circuit-groups.md) |
-| 餐照和日记图片的压缩策略、小图直传与相册详情 | [ADR 0071](../adr/0071-photo-upload-details.md) |
 | 加餐建议按最近两次有明确批次的保存判断，撤销后按现存条目重算 | [ADR 0070](../adr/0070-repeat-snack-suggestion.md) |
+| 餐照和日记图片的压缩策略、小图直传与相册详情 | [ADR 0071](../adr/0071-photo-upload-details.md) |

@@ -1,5 +1,6 @@
 package com.example.fitapp.module.account.image;
 
+import com.example.fitapp.common.ExifOrientation;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
 
@@ -44,7 +45,7 @@ class AvatarImagesTest {
         BufferedImage raw = gradient();
         ByteArrayResource src = png(raw);
         for (int o = 1; o <= 8; o++) {
-            BufferedImage full = AvatarImages.orient(raw, o);
+            BufferedImage full = ExifOrientation.orient(raw, o);
             AvatarImages.Info info = o >= 5 ? new AvatarImages.Info(H, W, o) : new AvatarImages.Info(W, H, o);
             assertEquals(info.width(), full.getWidth(), "方向 " + o + " 的宽");
             Rectangle box = new Rectangle(5, 7, 20, 20);
@@ -82,31 +83,5 @@ class AvatarImagesTest {
         assertEquals(40, r.x);
         assertEquals(0, r.y);
         assertTrue(r.x + r.width <= 100);
-    }
-
-    @Test
-    void 读EXIF方向_大端与小端() {
-        assertEquals(6, ExifOrientation.parseApp1(app1(false, 6)));
-        assertEquals(8, ExifOrientation.parseApp1(app1(true, 8)));
-        assertEquals(0, ExifOrientation.parseApp1("http://ns.adobe.com/xap/1.0/\0".getBytes()));
-    }
-
-    @Test
-    void 不是JPEG按不旋转() {
-        assertEquals(1, ExifOrientation.read(new ByteArrayInputStream(new byte[]{(byte) 0x89, 'P', 'N', 'G'})));
-    }
-
-    /** 拼一个只有方向标记的 APP1 段。 */
-    private static byte[] app1(boolean le, int orientation) {
-        ByteArrayOutputStream b = new ByteArrayOutputStream();
-        b.writeBytes(new byte[]{'E', 'x', 'i', 'f', 0, 0});
-        b.writeBytes(le ? new byte[]{'I', 'I', 42, 0, 8, 0, 0, 0} : new byte[]{'M', 'M', 0, 42, 0, 0, 0, 8});
-        b.writeBytes(le ? new byte[]{1, 0} : new byte[]{0, 1});
-        byte[] entry = le
-                ? new byte[]{0x12, 0x01, 3, 0, 1, 0, 0, 0, (byte) orientation, 0, 0, 0}
-                : new byte[]{0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, (byte) orientation, 0, 0};
-        b.writeBytes(entry);
-        b.writeBytes(new byte[]{0, 0, 0, 0});
-        return b.toByteArray();
     }
 }

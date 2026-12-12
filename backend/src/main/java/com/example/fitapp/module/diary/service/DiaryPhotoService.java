@@ -1,7 +1,7 @@
 package com.example.fitapp.module.diary.service;
 
-import com.example.fitapp.module.nutrition.dto.PhotoUploadInfo;
-import com.example.fitapp.module.nutrition.vo.PhotoDetailVO;
+import com.example.fitapp.common.PhotoUploadInfo;
+import com.example.fitapp.common.PhotoDetailVO;
 import com.example.fitapp.common.PhotoData;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.example.fitapp.common.BusinessException;
@@ -58,7 +58,6 @@ public class DiaryPhotoService {
 
     public Long upload(Long userId, MultipartFile file, PhotoUploadInfo info) {
         String mime = uploadPolicy.validate(file);
-        if (info != null) info.checkFile(file.getSize(), mime);
         long size = file.getSize();
         dietService.checkPhotoQuota(userId, size);
         byte[] thumb = PhotoUploadPolicy.makeThumb(file);
@@ -71,7 +70,7 @@ public class DiaryPhotoService {
         DiaryPhoto p = new DiaryPhoto();
         p.setUserId(userId);
         p.setMime(mime);
-        p.setUploadInfo(info);
+        p.setUploadInfo(info == null ? null : info.forFile(size, mime));
         p.setSizeBytes((int) size);
         p.setThumbBytes(thumb == null ? null : thumb.length);
         p.setPath(relKey);

@@ -1,7 +1,5 @@
-package com.example.fitapp.module.nutrition.dto;
+package com.example.fitapp.common;
 
-import com.example.fitapp.common.BusinessException;
-import com.example.fitapp.common.ResultCode;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -28,14 +26,21 @@ public record PhotoUploadInfo(
         @Size(max = 128) String lens,
         @Size(max = 128) String exposure) {
 
-    public void checkFile(long bytes, String mime) {
-        boolean jpeg = "jpeg".equals(action);
-        if (jpeg != (jpegQuality != null)
-                || jpeg && (!"image/jpeg".equals(mime) || originalWidth == null || originalHeight == null)
-                || !jpeg && originalBytes != bytes
-                || "lossless".equals(quality) != "lossless".equals(action)
-                || "small".equals(action) && (thresholdMb == null || originalBytes > thresholdMb.doubleValue() * 1024 * 1024)) {
-            throw new BusinessException(ResultCode.BAD_REQUEST, "照片处理参数与上传文件不符");
+    /** 仅舍弃与实际文件冲突的展示信息。上传文件本身仍由上传策略严格校验。 */
+    public PhotoUploadInfo forFile(long bytes, String mime) {
+        if ("lossless".equals(quality) != "lossless".equals(action)) {
+            return null;
         }
+        if ("jpeg".equals(action)) {
+            return "image/jpeg".equals(mime) && jpegQuality != null
+                    && originalWidth != null && originalHeight != null ? this : null;
+        }
+        if (jpegQuality != null || originalBytes != bytes) {
+            return null;
+        }
+        if ("small".equals(action) && (thresholdMb == null || bytes > thresholdMb.doubleValue() * 1024 * 1024)) {
+            return null;
+        }
+        return this;
     }
 }

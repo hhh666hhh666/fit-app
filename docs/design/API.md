@@ -54,7 +54,7 @@
 
 ## 照片上传与详情
 
-[ADR 0071](../adr/0071-photo-upload-details.md)。账号设置的新增字段见 `SettingDTO`。旧客户端省略时保留已有偏好。餐照和日记的上传表单可附带 JSON 部件 `info`（`PhotoUploadInfo`），上传结果仍返回图片 ID。详情分别通过 `GET /api/diet/photos/{id}/details` 和 `GET /api/diary/photos/{id}/details` 读取，仅限本人。文件类型和大小取存储记录，历史记录可无上传信息。
+[ADR 0071](../adr/0071-photo-upload-details.md)。账号设置的新增字段见 `SettingDTO`。旧客户端省略时保留已有偏好。餐照和日记的上传表单可附带 JSON 部件 `info`（`common.PhotoUploadInfo`），上传结果仍返回图片 ID。缺失、无法解析、超长或与实际文件冲突的 `info` 按未提供处理。文件类型、大小、配额和权限仍按原规则校验。详情分别通过 `GET /api/diet/photos/{id}/details` 和 `GET /api/diary/photos/{id}/details` 读取，仅限本人。`common.PhotoDetailVO` 的文件类型和大小取存储记录。没有可用的展示信息时省略 `uploadInfo`。
 
 ## 日记接口
 

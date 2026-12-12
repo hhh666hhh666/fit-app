@@ -2,7 +2,7 @@ package com.example.fitapp.module.nutrition.service;
 
 import com.example.fitapp.module.trash.mapper.TrashItemMapper;
 import com.example.fitapp.common.BusinessException;
-import com.example.fitapp.module.nutrition.dto.PhotoUploadInfo;
+import com.example.fitapp.common.PhotoUploadInfo;
 import com.example.fitapp.module.diary.mapper.DiaryPhotoMapper;
 import com.example.fitapp.module.nutrition.dto.MealCustomDTO;
 import com.example.fitapp.module.nutrition.dto.MealLogDTO;
@@ -396,6 +396,19 @@ class DietServiceTest {
         assertEquals(info, captor.getValue().getUploadInfo());
         when(mealPhotoMapper.selectOne(any())).thenReturn(captor.getValue());
         assertEquals(info, service().details(7L, 1L).uploadInfo());
+    }
+
+    @Test
+    void savePhoto_wrongJpegMetadata_keepsPngAndDropsOnlyInfo() {
+        MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", new byte[]{9});
+        PhotoUploadInfo info = new PhotoUploadInfo("a.png", "high", "jpeg", 20, 10, 10,
+                null, 90, null, null, null, null);
+        service().savePhoto(7L, "2026-10-12", "dinner", file, info);
+        ArgumentCaptor<MealPhoto> saved = ArgumentCaptor.forClass(MealPhoto.class);
+        verify(mealPhotoMapper).insert(saved.capture());
+        assertNull(saved.getValue().getUploadInfo());
+        assertEquals("image/png", saved.getValue().getMime());
+        assertEquals(1, saved.getValue().getSizeBytes());
     }
 
     @Test

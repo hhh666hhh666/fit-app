@@ -1,6 +1,7 @@
 package com.example.fitapp.module.nutrition.storage;
 
 import com.example.fitapp.common.BusinessException;
+import com.example.fitapp.common.ExifOrientation;
 import com.example.fitapp.common.ResultCode;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
@@ -80,7 +81,8 @@ public class PhotoUploadPolicy {
         if (img == null) {
             return null;
         }
-        return toJpeg(fit(img, maxEdge));
+        // JPEG 缩略图不保留 EXIF。先缩小再摆正像素，旋转时只需缩略图大小的缓冲区。
+        return toJpeg(ExifOrientation.orient(fit(img, maxEdge), ExifOrientation.read(src)));
     }
 
     /**
