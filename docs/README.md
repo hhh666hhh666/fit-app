@@ -1,64 +1,27 @@
-# 文档索引
-
-这份索引只回答一个问题：**东西在哪**。内容本身一律留在各自的文件里，这里不复述。
-想一眼看清「文档散在哪、长什么样」 → [`目录结构.md`](./目录结构.md)（那两棵带注释的目录树）。
-**两处是同一批文件的两个视角，改一处要同步另一处。**
+# 项目文档
 
 ## 文档地图
 
-「真相源」一列是这份文档的**事实凭据在哪**——冲突时以真相源为准，并顺手修文档。
-写「本文件」表示这份文档自己就是源头，没有别处可查。
+从任务选择入口。业务范围、设计原因和实施进度分别维护，普通文件可从 Git 或编辑器查找。
 
-| 路径 | 用途 | 读者 | 真相源 |
-|------|------|------|--------|
-| [ai-workflow/README.md](./ai-workflow/README.md) | 三端协作、PR 审阅、叠加合并与测试交接 | 开发者与审阅者 | 协作手册与 CI |
-| [../README.md](../README.md) | 上手：定位、功能、跑起来、配置要点、CI 与部署 | 所有人 | 代码与脚本 |
-| [../CONTEXT.md](../CONTEXT.md) | 领域术语表（只收本项目独有的词，不含实现） | 读代码的人 | 本文件 |
-| [../PRODUCT.md](../PRODUCT.md) | 产品真相：受众 / 用途 / 定位 / 语气 / 约束 | 判断「某个设计对不对」的人 | 本文件（由 impeccable 生成） |
-| [../DESIGN.md](../DESIGN.md) | 视觉系统的**可读快照**（色板 / 排版 / 材质口径） | 改前端视觉的人 | **从 `frontend/src/uni.scss` 派生**；过时了重新生成 |
-| [../CHANGELOG.md](../CHANGELOG.md) | 版本变更记录 | 所有人 | `git tag` |
-| [../AGENTS.md](../AGENTS.md) | **给 AI 的规矩**（跨工具摘要，只做路由） | AI / 未来的自己 | `.agents/rules/` |
-| [../.agents/skills/wrap-up/SKILL.md](../.agents/skills/wrap-up/SKILL.md) | 按任务核对改动、待办、引用与检查结果 | AI / 收尾时 | 本文件 |
-| [../scripts/check-doc-links.sh](../scripts/check-doc-links.sh) | md 相对链接与路径引用自检，提交前跑 | 提交代码的人 | 文件系统 |
-| [../scripts/check-todo-archive.sh](../scripts/check-todo-archive.sh) | 断言已结案的待办都已移入 `docs/todo/archive/` | 结案待办的人 / CI | 文件系统 |
-| [../scripts/check-module-tests.sh](../scripts/check-module-tests.sh) | 断言每个带 Controller 的模块都配了测试类 | 加新模块的人 / CI | 文件系统 |
-| [../scripts/check-version.sh](../scripts/check-version.sh) | 版本号与 `git tag` 对齐自检；非 tag 提交上自动跳过 | 要打 tag 的人 / CI | `git tag` |
-| [requirements/scope.md](./requirements/scope.md) | 定位、范围、**明确不做**、已定约束 | 判断某个改动越没越界的人 | 本文件 + 各条 ADR |
-| [requirements/产品设计稿.md](./requirements/产品设计稿.md) | 原始功能规划稿（输入素材，仅供追溯；范围以 scope.md 为准） | 想核对「当初为什么这么设计」的人 | 本文件（收录快照，不随需求变更同步） |
-| [design/API.md](./design/API.md) | 怎么看真实接口、通用响应与错误约定 | 对接接口或改 Controller 的人 | 接口文档与各 Controller |
-| [design/数据模型.md](./design/数据模型.md) | 实体关系、生命周期、历史一致性 | 改数据结构或写查询的人 | 迁移脚本 |
-| [design/前端.md](./design/前端.md) | 前端页面流、路由、状态与 API 边界 | 改前端的人 | `frontend/src/` |
-| [design/设计skill清单.md](./design/设计skill清单.md) | 外部设计 skill 的角色与禁区（档案；速查见 `.agents/rules/design-tools.md`） | 改前端 UI 的人 / AI | 本文件 |
-| [adr/](./adr/) | **决策结论**卡片（Status / Considered Options / Consequences） | 查「为什么这么定」的人 | ADR 自身 |
-| [development/contributing.md](./development/contributing.md) | 分支 / 提交 / PR 约定与文档纪律 | 要提交代码的人 | `git log` |
-| [development/工作流skill清单.md](./development/工作流skill清单.md) | 非设计类外部 skill（grill-with-docs 等）的来源与本项目口径映射 | 要重装 skill 的人 / AI | 本文件 |
-| [todo/](./todo/) | 需要跟进的事项 | 想知道「还有什么没定」的人 | 各待办文件 |
-| [目录结构.md](./目录结构.md) | **两棵带注释目录树**：① 仓库根的文档散在哪 ② `docs/` 体系内部 | 新人 / 冷启动的 AI | 文件系统 |
+| 任务 | 入口与用途 | 主要读者 | 核实依据 |
+|---|---|---|---|
+| 启动项目 | [项目首页](../README.md)介绍环境、启动与验证 | 开发者 | [开发数据库](../docker-compose.dev.yml)、[配置说明](./operations/configuration.md)、[示例变量](../.env.example) |
+| 确认产品边界 | [产品定位](../PRODUCT.md)、[现行范围](./requirements/scope.md)、[领域术语](../CONTEXT.md) | 维护者、开发者 | 范围按编号维护。[原始设计稿](./requirements/产品设计稿.md)仅供追溯 |
+| 追溯取舍 | [架构决策索引](./adr/README.md)列出原记录及后续修订 | 维护者、审阅者 | 各条决策原文和补记 |
+| 查看进度 | [待办与归档](./todo/README.md)记录问题、验收和结案结果 | 维护者 | 事项正文及[登记规则](../.agents/rules/unresolved-items.md) |
+| 查版本变化 | [更新日志](../CHANGELOG.md)记录用户可见变化 | 用户、维护者 | 版本条目与应用构建时的解析规则 |
+| 核对业务实现 | [接口](./design/API.md)、[数据模型](./design/数据模型.md)、[前端行为](./design/前端.md) | 开发者 | [后端](../backend/src/main/)、[前端](../frontend/src/)、[管理端](../admin/src/) |
+| 维护预置数据 | [食物营养字段](./design/食物营养字段参考.md)、[动作数据导入与媒体同步](../scripts/exercise-dataset/README.md) | 管理员、开发者 | 管理端导入检查与实际数据 |
+| 修改界面 | [设计说明](../DESIGN.md)、[设计技能清单](./design/设计skill清单.md) | 设计者、开发者 | [样式变量](../frontend/src/uni.scss)、[设计工具规则](../.agents/rules/design-tools.md) |
+| 构建移动客户端 | [Android 壳](../android-shell/README.md)说明离线产物、加载与更新 | 开发者 | [内置网页构建脚本](../scripts/build-apk-web.sh)及壳实现 |
+| 开发与审阅 | [贡献指南](./development/contributing.md)、[协作入口](../AGENTS.md)、[三端手册](./ai-workflow/README.md)、[技能来源](./development/工作流skill清单.md) | 开发者、审阅者 | [文档维护规则](../.agents/rules/docs-with-code.md)、[收尾清单](../.agents/skills/wrap-up/SKILL.md)、[换行约定](../.gitattributes) |
+| 验证改动 | [测试入口](./testing/README.md)列出命令和盲区，[分层说明](./testing/系统说明.md)解释测试选择 | 开发者、审阅者 | [持续集成工作流](../.github/workflows/ci.yml)、[审阅检查表](./ai-workflow/templates/review.md) |
+| 发布与恢复 | [部署手册](../deploy/README.md)说明上线、备份、恢复与回滚，[内存策略](./operations/内存策略.md)说明资源限制 | 维护者 | [生产编排](../docker-compose.prod.yml)、[发布流水线](../.github/workflows/release.yml)、[服务器访问规则](../.agents/rules/server-ssh.md) |
 
-**可选章节**（开关式生成，没生成就没有这几个文件）：`docs/testing/README.md` 与 `docs/testing/系统说明.md`（测试体系规范）、`docs/operations/内存策略.md`（内存策略）、`docs/operations/configuration.md`（配置口径）、`deploy/` 与 `.github/workflows/release.yml`（部署）。
+## 检查入口
 
-## 决策只有 adr 记
-
-- **`adr/`** 是**结论**。一条决策一张卡，写完不再改；要推翻就新增一条并标注取代了谁。
-  查「**为什么**这么定」看这里。
-- **被否的选项写在同一张卡的 Considered Options 里**——所以查「当时**有没有考虑过**某个方案」，也是看这里。
-- **哪条决策够格写成 ADR**、格式与编号规则，见 [adr/README.md](./adr/README.md)。
-
-## 待办与决策
-
-需要跨会话跟进的事项按[登记规则](../.agents/rules/unresolved-items.md)集中维护在[待办索引](./todo/README.md)。其他文档链接对应条目。架构决策的收录标准见 [ADR 目录](./adr/README.md)。
-
-## 信息来源
-
-按[文档维护规则](../.agents/rules/docs-with-code.md)同步改动。配置、版本和运行行为应指向可核实的定义。说明与实现不一致时先核实预期，再修正有误的一方。
-
-## 常见入口
-
-| 任务 | 从哪开始 |
-|------------|----------|
-| 在一台新机器上跑起来 | [../README.md](../README.md) |
-| 知道某个词在代码里指什么 | [../CONTEXT.md](../CONTEXT.md) |
-| 判断某个改动超不超当前范围 | [requirements/scope.md](./requirements/scope.md) |
-| 改代码前摸清设计与规则 | [design/](./design/) 下对应主题 + 对应 ADR |
-| 想知道还有什么没定 | [todo/](./todo/) |
-| 想一眼看清文档都在哪 | [目录结构.md](./目录结构.md) |
+- 文档与密钥检查见[检查器](../scripts/ai/check-docs.mjs)。[链接检查](../scripts/check-doc-links.sh)核对相对链接和脚本路径，[待办检查](../scripts/check-todo-archive.sh)核对索引与归档。
+- [模块测试检查](../scripts/check-module-tests.sh)核对测试类是否存在。[SQL 检查](../scripts/check-mapper-sql.sh)只检查注解中的特定写法。
+- [主标签配置](../scripts/check-tab-config.sh)和[颜色检查](../scripts/check-hardcoded-colors.sh)核对前端约束。
+- 发布前核对[版本与标签](../scripts/check-version.sh)。线上操作按部署手册确认环境、备份与恢复条件，恢复演练见[验证脚本](../scripts/restore-verify.sh)。
