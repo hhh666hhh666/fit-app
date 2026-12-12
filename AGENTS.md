@@ -1,36 +1,35 @@
-# fit-app · 给 AI 的规矩
+# fit-app 的 AI 协作入口
 
-Codex 每次开启新会话时先读 [CODEX.md](./CODEX.md)。三端交接、PR 审阅与合并见 [AI 协作工作流](./docs/ai-workflow/README.md)。
+Codex 开始新会话时先读 [CODEX.md](./CODEX.md)。Claude Code、Antigravity 和 Codex 共用以下规则。交接、审阅和合并见 [AI 协作手册](./docs/ai-workflow/README.md)。
 
-适用任何 AI 工具。**权威版本在 `.agents/rules/`（每次会话自动加载）；本文件只做路由与收尾清单，不复述规则内容**——两边冲突以那边为准，增删或改名规则要同步下面这张表。
+项目使用 Spring Boot 和 Vue。业务用语见[领域术语](./CONTEXT.md)，资料位置见[文档地图](./docs/README.md)。
 
-Spring Boot + Vue 的自用项目。领域词看 `CONTEXT.md`，文档总索引看 `docs/README.md`。
+## 常驻规则
 
-## 纪律 → 去哪读全文
+以 `.agents/rules/` 中的规则为准。增删或更名时同步本节。
 
-- **未决事项必须落盘**：任何没定的事，本次回复结束前必须变成 `docs/todo/` 下的文件 → `.agents/rules/unresolved-items.md`
-- **改代码 = 改文档**：改了行为就顺手改文档；移动 / 删除文件后全仓搜旧名 → `.agents/rules/docs-with-code.md`
-- **外部设计 skill**：用哪个（只留 `impeccable` 与 `web-design-guidelines`）、设计真相源不许另立 → `.agents/rules/design-tools.md`
-- **服务器入口与部署凭据红线**：服务器别名、档案出处（GitHub `servers` 仓库）与流水线耦合点 → `.agents/rules/server-ssh.md`
+- [待办登记](./.agents/rules/unresolved-items.md)规定哪些事项需要跟进、怎样更新和归档。
+- [文档维护与写作](./.agents/rules/docs-with-code.md)列出改动涉及的文档与写作规范。入口和常驻规则按[文件大小](./docs/ai-workflow/README.md#入口与规则的检查范围)控制篇幅。
+- [设计工具](./.agents/rules/design-tools.md)规定前端设计技能和使用范围。颜色、间距、圆角只改 `frontend/src/uni.scss`。
+- [服务器访问](./.agents/rules/server-ssh.md)规定服务器别名、档案来源、部署凭据保护及流水线依赖。
 
-规则的体积预算：**单条 ≤ 100 行**，常驻规则越少越好。
+## 开发环境
 
-纪律的形态是三件套：规则让 AI **知道**，`/wrap-up` 让 AI **记得做**，守卫脚本 + CI job 让 AI **不做就过不去**——能机械验的别只靠提示词。
+以本机实测结果为准。使用 `java -version`、`where.exe` 或 `Test-Path` 核实环境，避免根据旧路径安装工具。仓库只记录项目要求，省略个人安装路径、盘符、代理和本机版本。
 
-## 本机开发环境：仅供参考，不是真相
+## 按任务检查
 
-项目会在不同机器上开发，本机装了什么、装在哪只对当下那台机器成立。
+任务涉及多类改动时合并适用检查。复杂任务、跨模块变更、发 PR 前或明确调用时使用 [`/wrap-up`](./.agents/skills/wrap-up/SKILL.md)。
 
-- **非必要不把本机环境写进仓库**：安装路径、盘符、工具具体版本、代理这类事实不入库；确需写时只写项目自身的硬要求（如「JDK 21」），不写某台机器的现状。
-- **仓库里已有的环境描述只当线索**：动手前以实测为准（`java -version`、`where.exe`、`Test-Path` 之类），与文档不符就按实际来，不要照着文档里的路径或版本去找、去装。
+| 任务 | 检查与回复 |
+|---|---|
+| 问答、方案讨论 | 直接回答并说明重要假设。无需改文件、运行无关检查或建议提交 |
+| 只读查询 | 核实来源、时间和单位，区分实测、配置和推断 |
+| 代码审查 | 按影响列出问题、证据和验证缺口。PR 审阅遵循[审阅模板](./docs/ai-workflow/templates/review.md) |
+| 文档修改 | 核对差异、事实、引用、链接和索引 |
+| 代码修改 | 同步行为变化涉及的文档，运行受影响模块的测试和构建 |
+| 提交 PR | 按[贡献指南](./docs/development/contributing.md)核对分支、提交范围、本地验证和远端检查 |
+| 发布部署 | 按[部署手册](./deploy/README.md)核实版本、备份、迁移、健康状态及恢复条件 |
+| 线上数据维护 | 核实授权范围、备份与恢复方式，验证目标数据和范围外数据，报告异常 |
 
-## 改前端 UI 时的入口
-
-该用哪几个设计 skill、禁区与安装口径 → `.agents/rules/design-tools.md`；设计系统的真相源在 `frontend/src/uni.scss`（**改颜色 / 间距 / 圆角只改它**）。
-
-## 收尾（每次对话结束前）
-
-1. 扫本次有没有「提到但没做」的事 → 落 `docs/todo/`
-2. `git status --porcelain` 列改动 → 补文档与引用
-3. 跑 `bash scripts/check-doc-links.sh`，修到全绿（CI 里有同名 job 会再验）
-4. 回复末尾给出：改了哪些文件 / 新增或更新了哪些 TODO / 建议的 Conventional Commits 切分
+回复说明实际结果、验证范围、剩余风险和需要维护者决定的事项。已提交时给出提交号或 PR 链接。仅在未提交且适合拆分时建议如何拆分。

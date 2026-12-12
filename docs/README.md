@@ -18,7 +18,7 @@
 | [../DESIGN.md](../DESIGN.md) | 视觉系统的**可读快照**（色板 / 排版 / 材质口径） | 改前端视觉的人 | **从 `frontend/src/uni.scss` 派生**；过时了重新生成 |
 | [../CHANGELOG.md](../CHANGELOG.md) | 版本变更记录 | 所有人 | `git tag` |
 | [../AGENTS.md](../AGENTS.md) | **给 AI 的规矩**（跨工具摘要，只做路由） | AI / 未来的自己 | `.agents/rules/` |
-| [../.agents/skills/wrap-up/SKILL.md](../.agents/skills/wrap-up/SKILL.md) | 收尾自检（`/wrap-up`）：把未决事项落 `docs/todo/`、补文档与引用、跑守卫脚本 | AI / 收尾时 | 本文件 |
+| [../.agents/skills/wrap-up/SKILL.md](../.agents/skills/wrap-up/SKILL.md) | 按任务核对改动、待办、引用与检查结果 | AI / 收尾时 | 本文件 |
 | [../scripts/check-doc-links.sh](../scripts/check-doc-links.sh) | md 相对链接与路径引用自检，提交前跑 | 提交代码的人 | 文件系统 |
 | [../scripts/check-todo-archive.sh](../scripts/check-todo-archive.sh) | 断言已结案的待办都已移入 `docs/todo/archive/` | 结案待办的人 / CI | 文件系统 |
 | [../scripts/check-module-tests.sh](../scripts/check-module-tests.sh) | 断言每个带 Controller 的模块都配了测试类 | 加新模块的人 / CI | 文件系统 |
@@ -32,7 +32,7 @@
 | [adr/](./adr/) | **决策结论**卡片（Status / Considered Options / Consequences） | 查「为什么这么定」的人 | ADR 自身 |
 | [development/contributing.md](./development/contributing.md) | 分支 / 提交 / PR 约定与文档纪律 | 要提交代码的人 | `git log` |
 | [development/工作流skill清单.md](./development/工作流skill清单.md) | 非设计类外部 skill（grill-with-docs 等）的来源与本项目口径映射 | 要重装 skill 的人 / AI | 本文件 |
-| [todo/](./todo/) | **未决事项唯一入口** | 想知道「还有什么没定」的人 | 各待办文件 |
+| [todo/](./todo/) | 需要跟进的事项 | 想知道「还有什么没定」的人 | 各待办文件 |
 | [目录结构.md](./目录结构.md) | **两棵带注释目录树**：① 仓库根的文档散在哪 ② `docs/` 体系内部 | 新人 / 冷启动的 AI | 文件系统 |
 
 **可选章节**（开关式生成，没生成就没有这几个文件）：`docs/testing/README.md` 与 `docs/testing/系统说明.md`（测试体系规范）、`docs/operations/内存策略.md`（内存策略）、`docs/operations/configuration.md`（配置口径）、`deploy/` 与 `.github/workflows/release.yml`（部署）。
@@ -44,24 +44,17 @@
 - **被否的选项写在同一张卡的 Considered Options 里**——所以查「当时**有没有考虑过**某个方案」，也是看这里。
 - **哪条决策够格写成 ADR**、格式与编号规则，见 [adr/README.md](./adr/README.md)。
 
-## 未决事项只有一个入口：`docs/todo/`
+## 待办与决策
 
-规则：**任何「未定 / 待定 / 以后再说」只能存在于 `docs/todo/`**，docs 里一律链接过去，不许在文档中间开第二份待办清单。
+需要跨会话跟进的事项按[登记规则](../.agents/rules/unresolved-items.md)集中维护在[待办索引](./todo/README.md)。其他文档链接对应条目。架构决策的收录标准见 [ADR 目录](./adr/README.md)。
 
-命名与索引规则见 [todo/README.md](./todo/README.md)。那个文件里还有一张「已定，不用再想」的表——那些已经拍板并写进 ADR，列出来是为了防止以后重新纠结一遍。
+## 信息来源
 
-这条纪律对 AI 同样生效：项目规则里有**总是加载**的一条专门管它（见 `.agents/rules/`），收尾时可以用 `/wrap-up` 自检。
-
-## 单一信息源纪律
-
-**判据**：能从代码、脚本、`.env.example`、迁移脚本或接口文档运行时得到的事实，文档只写「去哪看」，不复制一份。
-典型反例：把 `.env.example` 的变量表抄进文档、把部署脚本的步骤抄进文档。
-
-**文档与代码冲突时以代码为准**，并且顺手把文档改对——不是等下次。抄进文档的派生事实必然会漂。
+按[文档维护规则](../.agents/rules/docs-with-code.md)同步改动。配置、版本和运行行为应指向可核实的定义。说明与实现不一致时先核实预期，再修正有误的一方。
 
 ## 常见入口
 
-| 你想做的事 | 从哪开始 |
+| 任务 | 从哪开始 |
 |------------|----------|
 | 在一台新机器上跑起来 | [../README.md](../README.md) |
 | 知道某个词在代码里指什么 | [../CONTEXT.md](../CONTEXT.md) |

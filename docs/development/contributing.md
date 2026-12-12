@@ -1,50 +1,25 @@
 # 贡献指南
 
-## 这个项目的协作现实
+项目由维护者确认需求与合并，Claude Code、Antigravity 和 Codex 按任务分工。开发环境和启动步骤见[项目首页](../../README.md)。跨端交接、审阅和合并见[协作手册](../ai-workflow/README.md)。
 
-<!-- 填：单人开发 / 小团队 / 公开仓库。协作现实决定了后面每一节的松紧——别照抄别人的规矩。 -->
+## 从开发到合并
 
-## 分支与合并
+1. 主工作目录保留在 `master`。从最新目标分支创建独立工作树和短期任务分支。常规改动通过 PR 交付。
+2. 核对 `git status --porcelain`、工作区及暂存区差异。同步行为变化涉及的文档和测试。按主题使用 Conventional Commits，如 `feat:`、`fix:`、`docs:` 或 `chore:`。文档内容使用 `docs:`，工具和依赖维护使用 `chore:`。
+3. 提交前将新文件纳入版本控制，运行 `bash scripts/check-doc-links.sh`。发 PR 前核对目标分支、来源分支、完整提交号与全部差异，按[审阅检查表](../ai-workflow/templates/review.md)完成适用的本地验证，在 PR 中说明原因、范围、验证和剩余风险。
+4. 审阅方在受审提交上独立执行适用检查。所有 PR 的最新提交均须通过完整[远端 CI](../../.github/workflows/ci.yml)。提交变化后重新验证。修改审阅规则的 PR 按合入前的流程执行。
+5. 根据[审阅与合并手册](../ai-workflow/handbook/pr-comments.md)核对意见、审阅结论与维护者确认，限定受审提交号合并。普通 PR 压缩合并后清理任务分支。[叠加 PR](../ai-workflow/handbook/stacked-prs.md) 的下层使用合并提交，保留分支至上层完成基准切换。
 
-共用账号审阅或分支之间存在依赖时，见[三端协作手册](../ai-workflow/README.md)。叠加 PR 的下层使用合并提交，保留分支直到上层 PR 改完基准。
+发布需要单独授权。推送 `v*` 标签会触发[发布流水线](../../.github/workflows/release.yml)，合并到主线不会自动部署。
 
-`master` 是唯一常驻分支。改动走**短命分支 → PR → squash 合并 → 删分支**；直接 push `master` 也可以，但走 PR 有两个实际好处：能在合并前看到整体 diff，以及留一份可回看的记录。
+## 文档维护
 
-## 提交信息
+- 按[文档维护与写作规则](../../.agents/rules/docs-with-code.md)核对相关页面、引用和索引。各类资料见[文档地图](../README.md)。
+- 先查[架构决策记录收录标准](../adr/README.md)。普通参数调整通常只需同步实现、测试和相关说明。
+- 按[待办登记规则](../../.agents/rules/unresolved-items.md)确认跟进范围。发 PR 前使用[收尾清单](../../.agents/skills/wrap-up/SKILL.md)。
 
-沿用 **Conventional Commits**：`feat:` / `fix:` / `docs:` / `chore:` …
+## 环境与配置
 
-两条容易混的：
-
-- `docs:` —— 改文档**内容**（ADR、README、本目录）；
-- `chore:` —— 工具与工程杂项（.gitignore、换行、依赖版本）。
-
-## 提 PR 前本地要做什么
-
-1. 后端 `mvn -B -ntp test`；前端 `npm run typecheck`（`frontend/` 目录下）。
-2. 跑一遍守卫脚本（见 `.agents/skills/wrap-up/SKILL.md` 第 4 步）。
-3. 可选：在本机构建镜像做冒烟——但本机命中缓存会掩盖问题，真正的验证是 CI。
-
-## CI 会拦什么
-
-见 `.github/workflows/ci.yml`（清单以那份文件为准，本文不复述）。
-
-⚠️ **CI 绿了不等于线上已更新。** 上线是推 `v*` tag 触发发布流水线（若项目选了部署章节）。
-
-## 文档纪律（最重要的一节）
-
-- **改代码同时改文档**；文档与代码冲突时**以代码为准**，并顺手把文档改对。
-- **能从代码、脚本、`.env.example`、迁移脚本或接口文档运行时得到的事实，文档只写「去哪看」，不复制一份。**
-- 新决策怎么落：
-  - **结论**进 `docs/adr/`，格式见 `docs/adr/README.md`，编号递增，**只追加不改**；
-  - **被否的选项**写进同一张卡的 **Considered Options**；
-  - **未决事项**进 `docs/todo/`，命名规则见 `docs/todo/README.md`。
-- 各类文档的分工见 `docs/README.md`。
-- **提交前跑一次守卫脚本**（链接自检那条必须有）——CI 里有同名 job 会再验一次，红了就合不进去。
-- 上面这些对 AI 也生效：规则放在 `.agents/rules/`（每次会话自动加载），收尾自检用 `/wrap-up`。跨工具摘要见根目录 `AGENTS.md`。
-
-## 环境小坑
-
-- **`*.sh` 必须 LF 换行**：CRLF 会让 bash 报 `bad interpreter`。`.gitattributes` 已强制，但编辑器可能改回去，提交前留意 `git diff` 有没有整文件变动。
-- **`.env` 不入库**，模板是 `.env.example`；JWT 密钥必须是随机值。
-- **npm 锁文件跨平台**：换机器/换 OS 时若装不上，删掉锁文件在目标平台上重新生成，别手改。
+- Shell 脚本使用 LF 换行。若出现 `bad interpreter`，核对 `.gitattributes` 和实际换行格式。
+- `.env` 禁止入库，示例见 `.env.example`。JWT 签名密钥必须使用随机值。
+- 使用 `npm ci` 按锁文件安装依赖。跨平台安装失败时先检查运行环境和报错。确需更新锁文件时用 npm 生成并核对差异，避免手工编辑。
