@@ -1,5 +1,7 @@
 package com.example.fitapp.module.nutrition.service;
 
+import com.example.fitapp.module.nutrition.dto.PhotoUploadInfo;
+import com.example.fitapp.module.nutrition.vo.PhotoDetailVO;
 import com.example.fitapp.common.PhotoData;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.example.fitapp.common.BusinessException;
@@ -441,10 +443,15 @@ public class DietService {
 
     /** 上传一张餐照，返回它的 id。 */
     public Long savePhoto(Long userId, String dateStr, String meal, MultipartFile file) {
+        return savePhoto(userId, dateStr, meal, file, null);
+    }
+
+    public Long savePhoto(Long userId, String dateStr, String meal, MultipartFile file, PhotoUploadInfo info) {
         if (!MEAL_ORDER.contains(meal)) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "餐次不正确");
         }
         String mime = uploadPolicy.validate(file);
+        if (info != null) info.checkFile(file.getSize(), mime);
         long size = file.getSize();
         LocalDate date = parseDate(dateStr);
 
@@ -483,6 +490,7 @@ public class DietService {
             p.setLogDate(date);
             p.setMeal(meal);
             p.setMime(mime);
+            p.setUploadInfo(info);
             p.setSizeBytes((int) size);
             p.setPath(relKey);
             p.setThumbBytes(thumb == null ? null : thumb.length);
@@ -541,6 +549,17 @@ public class DietService {
                 .divide(BigDecimal.valueOf(BYTES_PER_GB), 1, RoundingMode.HALF_UP)
                 .stripTrailingZeros()
                 .toPlainString() + " GB";
+    }
+
+    public PhotoDetailVO details(Long userId, Long id) {
+        MealPhoto p = mealPhotoMapper.selectOne(Wrappers.<MealPhoto>lambdaQuery()
+                .select(MealPhoto::getMime, MealPhoto::getSizeBytes, MealPhoto::getCreatedAt, MealPhoto::getUploadInfo)
+                .eq(MealPhoto::getUserId, userId)
+                .eq(MealPhoto::getId, id));
+        if (p == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "照片不存在");
+        }
+        return new PhotoDetailVO(p.getMime(), p.getSizeBytes(), p.getCreatedAt(), p.getUploadInfo());
     }
 
     /** 读照片元数据；不存在或不是这个用户的返回 null（由 Controller 转 404）。 */

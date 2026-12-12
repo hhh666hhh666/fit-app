@@ -1,5 +1,7 @@
 package com.example.fitapp.module.diary.controller;
 
+import com.example.fitapp.module.nutrition.dto.PhotoUploadInfo;
+import com.example.fitapp.module.nutrition.vo.PhotoDetailVO;
 import com.example.fitapp.common.PhotoData;
 import com.example.fitapp.common.Result;
 import com.example.fitapp.module.diary.dto.DiaryBatchDeleteDTO;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -76,14 +79,20 @@ public class DiaryController {
 
     /** 插图时立刻上传，返回图片 id，由前端写进正文。 */
     @PostMapping("/photos")
-    public Result<Long> uploadPhoto(@RequestParam("file") MultipartFile file) {
-        return Result.success(photoService.upload(UserContext.requireUserId(), file));
+    public Result<Long> uploadPhoto(@RequestParam("file") MultipartFile file,
+                                    @Valid @RequestPart(value = "info", required = false) PhotoUploadInfo info) {
+        return Result.success(photoService.upload(UserContext.requireUserId(), file, info));
     }
 
     @GetMapping("/photos")
     public Result<List<DiaryPhotoVO>> album(@RequestParam(required = false) Integer offset,
                                             @RequestParam(required = false) Integer limit) {
         return Result.success(photoService.album(UserContext.requireUserId(), offset, limit));
+    }
+
+    @GetMapping("/photos/{id}/details")
+    public Result<PhotoDetailVO> details(@PathVariable Long id) {
+        return Result.success(photoService.details(UserContext.requireUserId(), id));
     }
 
     /** 直出图片二进制（不走 Result 信封）；图已删返回真实的 404，前端据此显示「图片已删除」。 */

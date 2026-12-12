@@ -23,6 +23,10 @@ public class UserSetting {
     /** 图片压缩：lossless/high/medium/low。 */
     private String photoQuality;
 
+    private Boolean smallPhotoOriginal;
+
+    private BigDecimal smallPhotoMb;
+
     /** 饮水步进（ml）。 */
     private Integer waterStepMl;
 

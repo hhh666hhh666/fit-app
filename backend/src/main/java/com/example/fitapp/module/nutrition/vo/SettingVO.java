@@ -5,12 +5,16 @@ import lombok.Data;
 import java.math.BigDecimal;
 
 /**
- * 饮食设置与目标（行不存在时返回默认：medium / 250ml / 目标全空）。
+ * 饮食设置与目标（行不存在时返回默认：见 SettingService）。
  */
 @Data
 public class SettingVO {
 
     private String photoQuality;
+
+    private Boolean smallPhotoOriginal;
+
+    private BigDecimal smallPhotoMb;
 
     private Integer waterStepMl;
 

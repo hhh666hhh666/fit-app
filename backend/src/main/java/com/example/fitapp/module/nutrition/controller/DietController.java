@@ -1,5 +1,7 @@
 package com.example.fitapp.module.nutrition.controller;
 
+import com.example.fitapp.module.nutrition.dto.PhotoUploadInfo;
+import com.example.fitapp.module.nutrition.vo.PhotoDetailVO;
 import com.example.fitapp.common.PhotoData;
 import com.example.fitapp.common.Result;
 import com.example.fitapp.module.nutrition.dto.MealBatchDTO;
@@ -34,6 +36,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -121,8 +124,9 @@ public class DietController {
     @PostMapping("/photos")
     public Result<Long> uploadPhoto(@RequestParam String date,
                                     @RequestParam String meal,
-                                    @RequestParam("file") MultipartFile file) {
-        return Result.success(dietService.savePhoto(UserContext.requireUserId(), date, meal, file));
+                                    @RequestParam("file") MultipartFile file,
+                                    @Valid @RequestPart(value = "info", required = false) PhotoUploadInfo info) {
+        return Result.success(dietService.savePhoto(UserContext.requireUserId(), date, meal, file, info));
     }
 
     /** 相册列表（按日期倒序、同日早→晚；只出元数据，图片数据由前端逐个取）。 */
@@ -136,6 +140,11 @@ public class DietController {
     @GetMapping("/photos/of-meal")
     public Result<List<MealPhoto>> mealPhotos(@RequestParam String date, @RequestParam String meal) {
         return Result.success(dietService.mealPhotos(UserContext.requireUserId(), date, meal));
+    }
+
+    @GetMapping("/photos/{id}/details")
+    public Result<PhotoDetailVO> details(@PathVariable Long id) {
+        return Result.success(dietService.details(UserContext.requireUserId(), id));
     }
 
     /** 直出图片二进制（不走 Result 信封）；前端带 token fetch → blob 展示。 */

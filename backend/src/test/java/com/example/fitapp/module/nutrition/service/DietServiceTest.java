@@ -2,6 +2,7 @@ package com.example.fitapp.module.nutrition.service;
 
 import com.example.fitapp.module.trash.mapper.TrashItemMapper;
 import com.example.fitapp.common.BusinessException;
+import com.example.fitapp.module.nutrition.dto.PhotoUploadInfo;
 import com.example.fitapp.module.diary.mapper.DiaryPhotoMapper;
 import com.example.fitapp.module.nutrition.dto.MealCustomDTO;
 import com.example.fitapp.module.nutrition.dto.MealLogDTO;
@@ -383,12 +384,22 @@ class DietServiceTest {
         when(mealPhotoMapper.selectOne(any())).thenReturn(null);
         MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", new byte[]{9});
 
-        service().savePhoto(7L, "2026-10-12", "dinner", file);
+        PhotoUploadInfo info = new PhotoUploadInfo("a.png", "high", "small", 1, null, null,
+                BigDecimal.valueOf(2), null, null, null, null, null);
+        service().savePhoto(7L, "2026-10-12", "dinner", file, info);
 
         ArgumentCaptor<MealPhoto> captor = ArgumentCaptor.forClass(MealPhoto.class);
         verify(mealPhotoMapper).insert(captor.capture());
         assertEquals("dinner", captor.getValue().getMeal());
         assertEquals("image/png", captor.getValue().getMime());
+        assertEquals(info, captor.getValue().getUploadInfo());
+        when(mealPhotoMapper.selectOne(any())).thenReturn(captor.getValue());
+        assertEquals(info, service().details(7L, 1L).uploadInfo());
+    }
+
+    @Test
+    void photoDetails_rejectsMissingOrForeignPhoto() {
+        assertThrows(BusinessException.class, () -> service().details(7L, 99L));
     }
 
     /**
