@@ -33,7 +33,6 @@
 | [development/contributing.md](./development/contributing.md) | 分支 / 提交 / PR 约定与文档纪律 | 要提交代码的人 | `git log` |
 | [development/工作流skill清单.md](./development/工作流skill清单.md) | 非设计类外部 skill（grill-with-docs 等）的来源与本项目口径映射 | 要重装 skill 的人 / AI | 本文件 |
 | [todo/](./todo/) | **未决事项唯一入口** | 想知道「还有什么没定」的人 | 各待办文件 |
-| [worklog/](./worklog/) | AI **会话**的实时进度（正在做什么 / 接下来 / 已做完） | 只对创建它的那次会话有意义，**其他会话不必读** | 各文件自身 |
 | [目录结构.md](./目录结构.md) | **两棵带注释目录树**：① 仓库根的文档散在哪 ② `docs/` 体系内部 | 新人 / 冷启动的 AI | 文件系统 |
 
 **可选章节**（开关式生成，没生成就没有这几个文件）：`docs/testing/README.md` 与 `docs/testing/系统说明.md`（测试体系规范）、`docs/operations/内存策略.md`（内存策略）、`docs/operations/configuration.md`（配置口径）、`deploy/` 与 `.github/workflows/release.yml`（部署）。
@@ -44,7 +43,6 @@
   查「**为什么**这么定」看这里。
 - **被否的选项写在同一张卡的 Considered Options 里**——所以查「当时**有没有考虑过**某个方案」，也是看这里。
 - **哪条决策够格写成 ADR**、格式与编号规则，见 [adr/README.md](./adr/README.md)。
-- **`worklog/`** 是**过程**（一次会话一份），但它只对创建它的那次会话有意义，**不是事实源**。
 
 ## 未决事项只有一个入口：`docs/todo/`
 
