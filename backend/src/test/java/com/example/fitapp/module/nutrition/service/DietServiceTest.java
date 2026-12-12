@@ -63,13 +63,14 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DietServiceTest {
 
-    /** 改时刻、清时刻走 lambda wrapper：单测里要先登记实体的表信息。 */
+    /** 时间更新和照片详情均使用 lambda 条件，独立注册表信息，避免依赖测试顺序。 */
     @org.junit.jupiter.api.BeforeAll
     static void registerTableInfo() {
         var assistant = new org.apache.ibatis.builder.MapperBuilderAssistant(
                 new com.baomidou.mybatisplus.core.MybatisConfiguration(), "");
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, MealLog.class);
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, WaterLog.class);
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, MealPhoto.class);
     }
 
     @Mock
