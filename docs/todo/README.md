@@ -2,6 +2,8 @@
 
 按[待办登记规则](../../.agents/rules/unresolved-items.md)判断是否需要跟进。先查索引，同一主题更新原文件。新增或变更条目时同步索引。
 
+已确认的决策及其修订关系见[架构决策索引](../adr/README.md#决策索引)。
+
 ## 命名
 
 使用 `YYYY-MM-DD-TODO-<主题>.md`，主题用中文。日期取创建日，后续更新保留原文件名。
@@ -32,7 +34,7 @@
 
 | 文件 | 主题 | 状态 | 优先级 |
 |------|------|------|--------|
-| [2026-12-12-TODO-文档维护与写作规范.md](./2026-12-12-TODO-文档维护与写作规范.md) | 文档维护与写作规范（方案已通过，分三个 PR 实施） | 待办 | 中 |
+| [2026-12-12-TODO-文档维护与写作规范.md](./2026-12-12-TODO-文档维护与写作规范.md) | 文档维护与写作规范（协作规则已合并，整理文档与索引，自动检查待实施） | 待办 | 中 |
 | [2026-12-11-TODO-图片配额口径.md](./2026-12-11-TODO-图片配额口径.md) | 图片配额说明与上传校验口径 | 待办 | 低 |
 | [2026-11-22-TODO-恢复演练新建表误报.md](./2026-11-22-TODO-恢复演练新建表误报.md) | 恢复演练在新建表的发版后误报（拿部署前的备份比部署后的表数量） | 待办 | 低 |
 | [2026-11-15-TODO-食物别名与图片后续.md](./2026-11-15-TODO-食物别名与图片后续.md) | 食物别名与图片后续（第一批预置别名已导入；待真机验收拍照裁剪；管理端没有裁剪框） | 待办 | 中 |
@@ -50,7 +52,7 @@
 | [2026-10-12-TODO-食物库预置数据后续.md](./2026-10-12-TODO-食物库预置数据后续.md) | 食物库预置数据后续（分类浏览、预设详情） | 待办 | 低 |
 | [2026-10-13-TODO-趋势图横轴按真实日期间距.md](./2026-10-13-TODO-趋势图横轴按真实日期间距.md) | 趋势图横轴按真实日期间距排点（现在是按下标等距） | 待办 | 低 |
 | [2026-10-15-TODO-Mockito测试环境.md](./2026-10-15-TODO-Mockito测试环境.md) | Mockito 本机偶发初始化失败（byte-buddy 自附着间歇失败，重跑可恢复） | 待办 | 低 |
-| [2026-10-16-TODO-前端测试体系.md](./2026-10-16-TODO-前端测试体系.md) | 前端测试体系（零测试框架，`utils/` 纯口径逻辑裸奔） | 待办 | 中 |
+| [2026-10-16-TODO-前端测试体系.md](./2026-10-16-TODO-前端测试体系.md) | 前端测试体系（上传策略已有 Node 测试，通用计算逻辑与组件测试待评估） | 待办 | 中 |
 | [2026-10-17-TODO-后端真库SQL覆盖.md](./2026-10-17-TODO-后端真库SQL覆盖.md) | 后端真库 SQL 覆盖（零 `*IT`，注解 SQL 从没被 MySQL 执行过） | 待办 | 中 |
 | [2026-10-19-TODO-备份时MySQL被OOM.md](./2026-10-19-TODO-备份时MySQL被OOM.md) | 共用 MySQL 在备份时被 OOM（部署前备份失败、发版中止） | 待办 | 高 |
 | [2026-10-20-TODO-移动端流畅度优化.md](./2026-10-20-TODO-移动端流畅度优化.md) | 移动端流畅度优化（「不流畅」不等于要打原生：已排除后端／压缩／缓存／CSS，锁定 HTML 的 `no-store` 与空 `#app` 骨架） | 待办 | 中 |
@@ -97,57 +99,3 @@
 | [2026-10-24-TODO-服务器SSH端口迁移.md](./archive/2026-10-24-TODO-服务器SSH端口迁移.md) | 服务器 SSH 端口迁移（已解决：sshd 加 39222 给开发机用，22 留着、发版流水线不动；将来关 22 先改流水线） |
 | [2026-10-24-TODO-页面样式收拢.md](./archive/2026-10-24-TODO-页面样式收拢.md) | 页面样式收拢（已解决：各页共用形状抽成 `uni.scss` 的 mixin，`FtCard`／`FtNum` 删除） |
 | [2026-10-23-TODO-设计语言重构.md](./archive/2026-10-23-TODO-设计语言重构.md) | 设计语言重构（已解决：「晴窗」地基＋四批在 0.22.0–0.26.0 落地，`DESIGN.md` 已派生——[ADR 0041](../adr/0041-design-language-qingchuang.md)） |
-
-## 已定，不用再想
-
-这些已经拍板并写进了 ADR，列在这里是为了防止以后重新纠结一遍：
-
-| 决策 | 出处 |
-|------|------|
-| 定位：自用工具、公网部署 | [ADR 0001](../adr/0001-self-use-tool.md) |
-| 客户端形态：Android App＝uni-app＋WebView 壳 | [ADR 0002](../adr/0002-android-app-uni-app-shell.md) |
-| 认证：注册登录（不含找回／风控）；改密已放开 | [ADR 0003](../adr/0003-register-login-auth.md)（改密部分被 [ADR 0050](../adr/0050-account-page-password-rename-and-deletion.md) 取代） |
-| 账号页：昵称、改用户名、改密（其他设备下线）、注销即彻底删除 | [ADR 0050](../adr/0050-account-page-password-rename-and-deletion.md) |
-| 图片上限 50MB（不加堆）；头像存原图＋裁剪结果，历史头像切回重裁 | [ADR 0051](../adr/0051-photo-limit-50mb-and-avatar.md) |
-| 记一餐 AI 识别：饭菜估算／营养成分表换算 → 不进库的临时条目；条目加钠快照 | [ADR 0052](../adr/0052-meal-ai-recognition-temporary-entry.md) |
-| 识别明细可点开：多记服务商、思考参数、失败原因与模型原文；照片仍不留 | [ADR 0053](../adr/0053-recognition-log-detail.md) |
-| 识别详情显示价格：只算 DeepSeek，按峰谷估算；小卡与列表仍不显示费用 | [ADR 0054](../adr/0054-recognition-price-deepseek.md) |
-| 用量统计页：按范围逐条估算后合计金额，非 DeepSeek 不计价；金额统一 ¥ 写法、不说「分」 | [ADR 0054](../adr/0054-recognition-price-deepseek.md) 后续注记 |
-| 预置动作接入开源动作数据集：管理端导入、同名老预置只补资料；动图放上传目录、登录才给、不进仓库 | [ADR 0055](../adr/0055-exercise-dataset-and-media.md) |
-| 训练开始：**先选计划**（周安排退为决定谁置顶）；计划名自定义，「休息」唯一固定词 | [ADR 0004](../adr/0004-week-schedule-driven-start.md)（数据结构与休息语义）／[ADR 0016](../adr/0016-start-training-with-plan-picker.md)（**收窄 0004**） |
-| 部署：独立子域 `fit.11-2.cn` ＋ 复用 quizzy 的 MySQL 与发布链路 | [ADR 0005](../adr/0005-deploy-with-quizzy-infra.md) |
-| 会话页组次流程：按目标预填、点勾仅完成、动作自由切换＋全组完成自动切下一个未完成动作（计划目标＝组/次/重量）；**组内按顺序推进**（越级点勾无反应） | [ADR 0007](../adr/0007-session-set-flow-and-target-weight.md)、[ADR 0010](../adr/0010-session-free-switch-and-early-finish.md)、[ADR 0021](../adr/0021-session-set-order-and-undo.md) |
-| 饮食记录：条目级＋全自建食物库（无预置）；拍照记录（图片存库）；目标手动设 | [ADR 0008](../adr/0008-diet-logging-module.md) |
-| 训练提前结束：任意时刻可结束，0 组确认后不发请求；**返回＝最小化**（会话存本机），不做离页确认，不加页内退出按钮 | [ADR 0011](../adr/0011-session-early-finish-and-leave-guard.md)（离页确认部分被 [ADR 0020](../adr/0020-session-local-persistence-and-wall-clock-timer.md) 取代） |
-| 训练会话：存本机、退到后台／杀进程都不丢；**计时用墙钟净时长**（真实时间 − 暂停合计）；回程入口是底栏中间圆钮（2026-10-24 前是首页横幅，[ADR 0041](../adr/0041-design-language-qingchuang.md)）；重开 App 不自动跳回 | [ADR 0020](../adr/0020-session-local-persistence-and-wall-clock-timer.md) |
-| 组次删除与取消完成：长按组行弹菜单；取消完成二次确认并级联撤回该动作内后面已勾的组；每个动作至少留一行 | [ADR 0021](../adr/0021-session-set-order-and-undo.md) |
-| 训练暂停：冻结计时＋锁住录入区；组次净用时（剔除暂停）落库 `workout_set.duration_sec`，详情页编辑可改 | [ADR 0022](../adr/0022-session-pause-and-set-duration.md) |
-| 食物组合：食物＋固定克数，加入时展开为多条普通条目 | [ADR 0012](../adr/0012-food-combo.md) |
-| 餐照：上传时生成缩略图、可删、20 GB 上限（硬拦但给清理出口） | [ADR 0013](../adr/0013-photo-storage-and-quota.md) |
-| 照片浏览：自写全屏浮层（缩放＋左右翻页）＋ 相册页（网格＋日期分组） | [ADR 0014](../adr/0014-photo-viewer-and-album.md) |
-| 饮食趋势：可缩放时间轴（精确日期为横轴、单屏 3~365 天、数据窗口全部历史） | [ADR 0015](../adr/0015-diet-trend-zoomable-timeline.md) |
-| 身体档案：体重与四围同一行不拆表；可增改删；图表按日取最小、列表逐条到分；体重斤／千克设备偏好与动作库自定义动作多选下架 | [ADR 0017](../adr/0017-body-record-model-and-crud.md)、[ADR 0019](../adr/0019-body-weight-unit-and-exercise-batch-delete.md) |
-| 训练容量：只累计力量动作（有氧不计入）；展示必带对比基准；标签按实际口径命名 | [ADR 0023](../adr/0023-volume-metric-scope-and-display.md) |
-| PR 判定：重量优先（同重量比次数），不再按「单组重量×次数最大」 | [ADR 0024](../adr/0024-pr-definition-heaviest-set.md) |
-| 计划目标：**每组各一份**次数与重量（组数的真相是子表行数），不再是动作级共用三项 | [ADR 0027](../adr/0027-plan-per-set-targets.md) |
-| 计划的循环组：按组号成组、轮数取组内最大、循环组内按序列严格推进、显示仍按动作分段 | [ADR 0028](../adr/0028-plan-circuit-groups.md) |
-| 每日总消耗＝基础代谢×生活活动系数（不含训练）＋手填训练消耗；缺口不带正负号；训练消耗只认手填 | [ADR 0029](../adr/0029-daily-energy-and-calorie-gap.md) |
-| 身体档案：体脂率只记录不参与计算；身高／性别／出生日期／生活活动档另存个人档案 | [ADR 0030](../adr/0030-body-profile-fields-and-body-fat.md) |
-| 取数：客户端按域缓存、写后失效、无 TTL（时间类按自然日分区）；照片走按字节 LRU 的 blob 缓存；四个主 tab 下拉刷新＝清缓存重载 | [ADR 0035](../adr/0035-client-cache-and-invalidation.md) |
-| 冷启动也读缓存：数据快照落 localStorage（白名单小接口）、餐照落 IndexedDB（128MB）、启动不校验；构建版本变则整份丢弃 | [ADR 0036](../adr/0036-cold-start-cache-persistence.md) |
-| 设计语言「晴窗」：冷调浅底＋苹果式玻璃、橙色只给动作、营养素用条形；底栏悬浮胶囊带真凹口，训练入口是中间圆钮（四个主页面通用），进行中横幅取消；token 仍是 SCSS 常量、只做浅色、移除 wot | [ADR 0041](../adr/0041-design-language-qingchuang.md) |
-| 每日总消耗用那天结束前最后一次测得的体重，之前没有就不算 | [ADR 0042](../adr/0042-daily-energy-weight-as-of-date.md) |
-| 外部 agent 取数：只读专用令牌、当前状态与历史两个接口、不做增量、不限时间范围 | [ADR 0043](../adr/0043-external-agent-read-api.md) |
-| 日记：内容不限、一天多篇、Markdown 原文存储；图片插在正文、共用配额；记录引用实时读取；明文、不进外部 agent 接口 | [ADR 0044](../adr/0044-diary-markdown-photos-and-record-refs.md) |
-| 管理端：用户表加管理员标记、独立网页放在 `/admin/`；删除预置就是下架（用过的人仍能看到、可以自己隐藏）；预置数据以数据库为准，迁移脚本不再改预置行 | [ADR 0048](../adr/0048-admin-console-and-preset-archive.md)、[ADR 0049](../adr/0049-preset-data-source-of-truth-is-database.md) |
-| 食物搜索两档排序（完全一样／其余命中，档内收藏 → 近 30 天次数 → 自建）、拼音首字母（多音字都算） | [ADR 0058](../adr/0058-food-search-two-tiers-and-pinyin-initials.md) |
-| 条目和饮水记时刻；饮水改成一笔一笔记，删了不进回收站 | [ADR 0059](../adr/0059-water-per-drink-and-entry-time.md) |
-| 记一餐识别：提示词不记上一次（最近用过的做快捷项）、多轮纠正不限轮数、照片留在手机里每轮重发 | [ADR 0060](../adr/0060-meal-recognition-hint-and-follow-up.md) |
-| 排便记录：入口在身体页最底部，进回收站、外部 agent 可读 | [ADR 0061](../adr/0061-bowel-record.md) |
-| 常用份只存单位（老「1个」迁成「个」）；按份记的条目冻结单位；条目行用食物列表行样式、显示食物图片 | [ADR 0066](../adr/0066-portion-unit-and-entry-row.md) |
-| 边吃边数：开始定餐次、一次一场、任何食物都能数、只存本机、吃完整批记进那一餐 | [ADR 0067](../adr/0067-eat-and-count.md) |
-| App 内更新日志：只读 `CHANGELOG.md`、升级后弹一次、开发字眼只有管理员能看 | [ADR 0068](../adr/0068-in-app-changelog.md) |
-| 首次记录今天的三餐时，按偏离程度选择预填时刻 | [ADR 0069](../adr/0069-main-meal-time-prefill-window.md) |
-| 单个计划的动作预览与添加入口，循环组号统一为 A–I | [需求范围 #63](../requirements/scope.md#已定范围与约束)、[ADR 0028](../adr/0028-plan-circuit-groups.md) |
-| 加餐建议按最近两次有明确批次的保存判断，撤销后按现存条目重算 | [ADR 0070](../adr/0070-repeat-snack-suggestion.md) |
-| 餐照和日记图片的压缩策略、小图直传与相册详情 | [ADR 0071](../adr/0071-photo-upload-details.md) |
