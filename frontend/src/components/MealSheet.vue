@@ -30,7 +30,6 @@ import {
 } from '@/api/nutrition'
 import { choosePhoto, compress, deletePhoto, fetchMealPhoto, pickAndUploadPhotos } from '@/utils/photo'
 import PhotoViewer from '@/components/PhotoViewer.vue'
-import { useDietStore } from '@/stores/diet'
 import ComboEditSheet from '@/components/ComboEditSheet.vue'
 import FoodRow from '@/components/FoodRow.vue'
 import RecognizeHint from '@/components/RecognizeHint.vue'
@@ -63,7 +62,6 @@ const MEAL_LABEL: Record<MealKey, string> = {
   snack: '加餐'
 }
 
-const diet = useDietStore()
 
 // ── 本餐条目 ──
 const items = ref<MealItem[]>([])
@@ -322,8 +320,7 @@ async function loadPhotos() {
 }
 
 async function shoot() {
-  const quality = diet.settings?.photoQuality ?? 'medium'
-  const uploaded = await pickAndUploadPhotos(props.date, props.meal, quality)
+  const uploaded = await pickAndUploadPhotos(props.date, props.meal)
   if (uploaded > 0) {
     await loadPhotos()
     emit('changed')

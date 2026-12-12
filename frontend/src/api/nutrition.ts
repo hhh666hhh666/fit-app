@@ -2,7 +2,7 @@ import request, { unwrap } from './request'
 import { mutating, read } from './cache'
 import { API_BASE } from './base'
 import type { EnergyInfo } from './profile'
-import type { PhotoQuality } from '@/utils/photo'
+import type { UploadSettings, UploadInfo } from '@/utils/photo-upload'
 
 // ── 饮食记录（nutrition）：食物库 / 当日总览 / 条目 / 饮水 / 趋势 / 设置 ──
 //    照片的 multipart 上传与 blob 取图走 utils/photo.ts（不经 request 封装）。
@@ -158,8 +158,18 @@ export interface TrendPoint {
   water: number
 }
 
-export interface DietSetting {
-  photoQuality: PhotoQuality
+export interface PhotoDetails {
+  mime: string
+  sizeBytes: number
+  createdAt: string
+  uploadInfo?: UploadInfo | null
+}
+
+export function getPhotoDetails(kind: 'diet' | 'diary', id: number) {
+  return unwrap(request.get<PhotoDetails>(`/${kind}/photos/${id}/details`))
+}
+
+export interface DietSetting extends UploadSettings {
   waterStepMl: number
   targetKcal?: number | null
   targetProtein?: number | null

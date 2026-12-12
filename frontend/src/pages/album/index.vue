@@ -4,6 +4,7 @@ import { onReachBottom, onShow } from '@dcloudio/uni-app'
 import { listAlbum, type MealKey } from '@/api/nutrition'
 import { listDiaryAlbum } from '@/api/diary'
 import { deleteDiaryPhoto, deletePhoto, fetchDiaryPhoto, fetchMealPhoto } from '@/utils/photo'
+import PhotoDetailsSheet from '@/components/PhotoDetailsSheet.vue'
 import PhotoViewer from '@/components/PhotoViewer.vue'
 import FtEmpty from '@/components/FtEmpty.vue'
 import FtPageHeader from '@/components/FtPageHeader.vue'
@@ -48,7 +49,10 @@ const finished = ref(false)
 const thumbs = ref<Record<string, string>>({})
 
 /** 看大图：urls 与 rows 一一对应，未加载的位置为 null。 */
+const detailsOpen = ref(false)
 const viewer = ref({ show: false, index: 0, urls: [] as (string | null)[] })
+
+const currentPhoto = computed(() => rows.value[viewer.value.index])
 
 onShow(() => {
   if (!ensureLogin()) return
@@ -154,16 +158,19 @@ function openViewer(r: AlbumRow) {
 /** 按需拉当前这张的原图（列表态的 url 为空，取到后填进对应位置）。 */
 async function loadOriginal(i: number) {
   const r = rows.value[i]
-  if (!r || !viewer.value.show || viewer.value.urls[i]) return
+  const current = viewer.value
+  if (!r || !current.show || current.urls[i]) return
   const { url } = r.meal ? await fetchMealPhoto(r.id, false) : await fetchDiaryPhoto(r.id, false)
-  if (viewer.value.show) viewer.value.urls[i] = url
+  if (viewer.value === current && current.show) current.urls[i] = url
 }
 
 function onViewerChange(i: number) {
+  viewer.value.index = i
   void loadOriginal(i)
 }
 
 function closeViewer() {
+  detailsOpen.value = false
   viewer.value.show = false
   viewer.value.urls = []
 }
@@ -258,8 +265,19 @@ function dateText(iso: string): string {
         @close="closeViewer"
         @change="onViewerChange"
       >
-        <view class="vw-del" role="button" @click="removeCurrent">删除</view>
+        <view class="vw-action" role="button" @click="detailsOpen = true">详情</view>
+        <view class="vw-action" role="button" @click="removeCurrent">删除</view>
       </PhotoViewer>
+    </Transition>
+    <Transition name="ft-sheet">
+      <PhotoDetailsSheet
+        v-if="detailsOpen && currentPhoto"
+        :key="keyOf(currentPhoto)"
+        :kind="currentPhoto.meal ? 'diet' : 'diary'"
+        :id="currentPhoto.id"
+        :url="viewer.urls[viewer.index]"
+        @close="detailsOpen = false"
+      />
     </Transition>
   </view>
 </template>
@@ -363,11 +381,11 @@ function dateText(iso: string): string {
   color: $meal-snack-fg;
 }
 
-/* 看图浮层里的「删除」：深底胶囊，和说明胶囊并排 */
-.vw-del {
+/* 看图浮层操作与说明胶囊并排 */
+.vw-action {
   flex-shrink: 0;
   height: 80rpx;
-  padding: 0 32rpx;
+  padding: 0 24rpx;
   display: flex;
   align-items: center;
   border-radius: $radius-pill;
