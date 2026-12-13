@@ -5,6 +5,7 @@
 | 编号 | 方案 | 评审记录 |
 |---|---|---|
 | 0001 | [开发前的技术方案与独立评审](0001-design-review.md) | [PR #9](https://github.com/hhh666hhh666/fit-app/pull/9) |
+| 0002 | [日志系统与请求追踪](0002-logging.md) | [PR #11](https://github.com/hhh666hhh666/fit-app/pull/11) |
 
 ## 查找与登记
 
