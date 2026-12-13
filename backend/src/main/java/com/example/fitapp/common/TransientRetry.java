@@ -1,5 +1,6 @@
 package com.example.fitapp.common;
 
+import com.example.fitapp.diagnostics.Trace;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -56,8 +57,8 @@ public final class TransientRetry {
                     throw e;
                 }
                 long wait = BACKOFF_MS[Math.min(attempt - 1, BACKOFF_MS.length - 1)];
-                log.warn("{}：第 {}/{} 次尝试遇瞬时数据库故障，{}ms 后重试（{}）",
-                        what, attempt, attempts, wait, e.toString());
+                Trace.retried();
+                log.warn("DATABASE_RETRY", attempt);
                 sleepQuietly(wait);
             }
         }

@@ -1,5 +1,6 @@
 package com.example.fitapp.module.trash.service;
 
+import com.example.fitapp.diagnostics.SafeLog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,9 +16,9 @@ public class TrashCleaner {
 
     @Scheduled(cron = "0 10 4 * * *", zone = "Asia/Shanghai")
     public void clean() {
-        int cleaned = trashService.purgeExpired();
-        if (cleaned > 0) {
-            log.info("清理了 {} 条到期的回收站条目", cleaned);
+        try (var job = SafeLog.job()) {
+            int cleaned = trashService.purgeExpired();
+            log.info("TRASH_CLEANED", cleaned);
         }
     }
 }

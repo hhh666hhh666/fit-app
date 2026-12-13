@@ -1,5 +1,6 @@
 package com.example.fitapp.security;
 
+import com.example.fitapp.diagnostics.Trace;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.example.fitapp.common.Result;
 import com.example.fitapp.common.ResultCode;
@@ -12,7 +13,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
-import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -20,7 +21,7 @@ import java.nio.charset.StandardCharsets;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class JwtInterceptor implements HandlerInterceptor {
+public class JwtInterceptor implements AsyncHandlerInterceptor {
 
     private static final String AUTHORIZATION = "Authorization";
     private static final String BEARER = "Bearer ";
@@ -36,15 +37,18 @@ public class JwtInterceptor implements HandlerInterceptor {
         }
         String header = request.getHeader(AUTHORIZATION);
         if (!StringUtils.hasText(header) || !header.startsWith(BEARER)) {
+            Trace.result(request, 401, response);
             writeUnauthorized(response);
             return false;
         }
         JwtUtil.TokenClaims claims = jwtUtil.parseToken(header.substring(BEARER.length()));
         if (claims == null || !isCurrent(claims)) {
+            Trace.result(request, 401, response);
             writeUnauthorized(response);
             return false;
         }
         UserContext.setUserId(claims.userId());
+        Trace.authenticated(request);
         return true;
     }
 
@@ -62,6 +66,11 @@ public class JwtInterceptor implements HandlerInterceptor {
         }
         int current = user.getTokenVersion() == null ? 0 : user.getTokenVersion();
         return current == claims.tokenVersion();
+    }
+
+    @Override
+    public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        UserContext.clear();
     }
 
     @Override

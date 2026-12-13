@@ -1,0 +1,6 @@
+<configuration>
+    <appender name="SAFE" class="com.example.fitapp.diagnostics.SafeLog"/>
+    <root level="INFO">
+        <appender-ref ref="SAFE"/>
+    </root>
+</configuration>

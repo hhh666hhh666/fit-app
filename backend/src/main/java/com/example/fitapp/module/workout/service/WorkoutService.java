@@ -438,7 +438,7 @@ public class WorkoutService {
         if (p != null && userId.equals(p.getUserId())) {
             return planId;
         }
-        log.warn("忽略非法的来源计划 planId={}（user={}）", planId, userId);
+        log.warn("INVALID_PLAN");
         return null;
     }
 

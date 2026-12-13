@@ -34,7 +34,7 @@ public class FoodInitialsBackfill implements ApplicationRunner {
                     .select(Food::getId, Food::getName, Food::getAliases)
                     .isNull(Food::getInitials));
         } catch (Exception e) {
-            log.warn("查询待补拼音首字母的食物失败，跳过：{}", e.toString());
+            log.warn("FOOD_SCAN_FAILED");
             return;
         }
         if (pending.isEmpty()) {
@@ -49,9 +49,9 @@ public class FoodInitialsBackfill implements ApplicationRunner {
                         .set(Food::getInitials, FoodInitials.of(f.getName(), f.getAliases())));
                 done++;
             } catch (Exception e) {
-                log.warn("食物 {} 补拼音首字母失败：{}", f.getId(), e.toString());
+                log.warn("FOOD_INDEX_FAILED");
             }
         }
-        log.info("补算拼音首字母：{} / {} 条食物", done, pending.size());
+        log.info("FOOD_INDEXED", done);
     }
 }

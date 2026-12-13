@@ -46,23 +46,20 @@ public class MealPhotoFileMigrator implements ApplicationRunner {
             pending = mealPhotoMapper.selectPendingMigration();
         } catch (Exception e) {
             // 表还没建好（首次部署 Flyway 刚建库）等情况：跳过，不影响启动
-            log.warn("查询待搬运餐照失败，跳过本次搬迁：{}", e.toString());
+            log.warn("PHOTO_SCAN_FAILED");
             return;
         }
         if (pending.isEmpty()) {
             return;   // 常态——绝大多数启动都走到这里，不做任何额外动作
         }
 
-        log.info("发现 {} 张餐照仍存在库中，开始搬迁到文件系统：{}", pending.size(), storage.root());
+        log.info("PHOTO_MOVE_STARTED", pending.size());
 
         // ⚠️ 最关键的一道闸：如果存储目录其实没有挂载宿主机卷，落盘会写进容器可写层，
         //    容器一重建就没了——而那时库里的 BLOB 已被清空，图片将永久丢失。
         //    所以宁可这次不搬（图片原样留在库中），也不要搬到一个会消失的地方。
         if (!isMountPoint(storage.root())) {
-            log.error("已中止餐照搬迁：存储目录 {} 不是挂载点，极可能容器没挂载宿主机目录。"
-                            + "此时落盘会写进容器可写层、容器重建即丢，而库中的原图已被清空。"
-                            + "图片原样保留在库中；挂好卷后重启即会自动继续。",
-                    storage.root());
+            log.error("PHOTO_MOUNT_MISSING");
             return;
         }
 
@@ -77,10 +74,10 @@ public class MealPhotoFileMigrator implements ApplicationRunner {
                 ok++;
             } catch (Exception e) {
                 failed++;
-                log.error("餐照搬运失败 id={}（原图仍留在库中，下次启动会重试）", p.getId(), e);
+                log.error("PHOTO_MOVE_FAILED");
             }
         }
-        log.info("餐照搬迁结束：成功 {} 张、失败 {} 张（失败的仍保留在库中）", ok, failed);
+        log.info("PHOTO_MOVED", ok, failed);
     }
 
     /**
@@ -91,8 +88,7 @@ public class MealPhotoFileMigrator implements ApplicationRunner {
     private boolean isMountPoint(Path target) {
         Path proc = Paths.get("/proc/mounts");
         if (!Files.isReadable(proc)) {
-            log.warn("读不到 /proc/mounts（非 Linux？），跳过挂载自检；请自行确认 {} 已挂载宿主机目录",
-                    target);
+            log.warn("MOUNT_UNKNOWN");
             return true;
         }
         String want = target.toAbsolutePath().normalize().toString();
@@ -104,7 +100,7 @@ public class MealPhotoFileMigrator implements ApplicationRunner {
                 }
             }
         } catch (IOException e) {
-            log.warn("解析 /proc/mounts 失败，跳过挂载自检：{}", e.toString());
+            log.warn("MOUNT_CHECK_FAILED");
             return true;
         }
         return false;

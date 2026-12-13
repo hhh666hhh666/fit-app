@@ -10,6 +10,12 @@
 
 启动后端后打开接口文档页（路径见 `backend/src/main/resources/application.yml` 的 `springdoc` 段），或用 `/v3/api-docs` 拿原始 JSON。
 
+## 请求诊断
+
+启用[日志开关](../operations/configuration.md#请求诊断开关)后，API 可接收单值的 `X-Operation-Id`、`X-Client-Type` 和 `X-Client-Version`。平台取 H5、ANDROID 或 ADMIN。操作编号和请求编号均为 32 位小写十六进制。编号仅用于排查，不提供鉴权、授权或幂等保证。
+
+受控入口替换公网请求编号。应用仅信任配置的直连代理，其他情况自行生成。允许的来源可读 `X-Request-Id`，可写的系统错误响应还可携带 `X-Error-Id`。代理拒绝、断流、外部 Agent 和旧服务端可能没有这些字段。业务信封、直接鉴权拒绝和二进制响应保持原协议。详见 [RFC 0002](../rfc/0002-logging.md)。
+
 ## 通用响应信封
 
 所有接口统一返回同一个信封：`{ code, message, data, timestamp }`。

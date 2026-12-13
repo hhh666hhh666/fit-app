@@ -133,7 +133,7 @@ public class AccountService {
             deletionMapper.deleteUser(userId);
         });
         photoStorage.deleteUserDir(userId);
-        log.info("账号已注销：userId={}", userId);
+        log.info("ACCOUNT_CLOSED");
     }
 
     private User requireUser(Long userId) {

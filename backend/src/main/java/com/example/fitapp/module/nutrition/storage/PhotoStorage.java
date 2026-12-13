@@ -142,7 +142,7 @@ public class PhotoStorage {
         try (var walk = Files.walk(dir)) {
             walk.sorted(java.util.Comparator.reverseOrder()).forEach(this::deleteQuietly);
         } catch (IOException e) {
-            log.warn("删除用户图片目录失败（留下孤儿文件，无害）：{}", dir, e);
+            log.warn("PHOTO_DIRECTORY_FAILED");
         }
     }
 
@@ -159,7 +159,7 @@ public class PhotoStorage {
         try {
             return Files.isReadable(p) ? Files.readAllBytes(p) : null;
         } catch (IOException e) {
-            log.warn("读取餐照文件失败：{}", p, e);
+            log.warn("PHOTO_READ_FAILED");
             return null;
         }
     }
@@ -169,7 +169,7 @@ public class PhotoStorage {
             Files.deleteIfExists(p);
         } catch (IOException e) {
             // 删不掉只意味着留下一个孤儿文件，不该让业务失败
-            log.warn("删除餐照文件失败（留下孤儿文件，无害）：{}", p, e);
+            log.warn("PHOTO_DELETE_FAILED");
         }
     }
 }
