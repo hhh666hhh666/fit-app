@@ -30,7 +30,7 @@ QUIZZY_ENV="${QUIZZY_ENV:-/srv/quizzy/.env}"
 BEGIN="# >>> fit-app backup (managed by server-install-cron.sh)"
 END="# <<< fit-app backup (managed)"
 
-for f in backup-mysql.sh backup-system-mysql.sh backup-uploads.sh backup-to-oss.sh; do
+for f in server-log-clean.sh server-logs.py backup-mysql.sh backup-system-mysql.sh backup-uploads.sh backup-to-oss.sh; do
   if [ ! -x "$SCRIPTS_DIR/$f" ]; then
     echo "❌ $SCRIPTS_DIR/$f 不存在或不可执行——先发一次版本，脚本会随部署送上来" >&2
     exit 1
@@ -40,14 +40,24 @@ done
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT
 
-# 先摘掉旧的受管段（幂等的关键）
-# ⚠️ 首次安装时 root 还没有 crontab，`crontab -l` 会返回非零（no crontab for root）；
-#    在 `set -o pipefail` 之下，这会让整条管道判失败、脚本**静默退出 1**——
-#    而「首次安装」恰恰是必经场景。所以必须显式把这个非零吃掉。
-(crontab -l 2>/dev/null || true) | awk -v b="$BEGIN" -v e="$END" '
-    $0 == b { skip = 1; next }
-    $0 == e { skip = 0; next }
-    !skip   { print }
+# 首次安装没有 crontab 属于正常情况。其他读取异常或残缺受管段不能覆盖现有任务。
+if ! existing=$(LC_ALL=C crontab -l 2>&1); then
+  [[ "$existing" == "no crontab for "* ]] || { echo "读取 crontab 失败" >&2; exit 1; }
+  existing=""
+fi
+printf '%s' "$existing" | awk -v b="$BEGIN" -v e="$END" '
+    $0 == "# >>> fit-app log cleanup" || $0 == b {
+        if (skip) exit 1
+        skip = ($0 == b ? e : "# <<< fit-app log cleanup")
+        next
+    }
+    $0 == "# <<< fit-app log cleanup" || $0 == e {
+        if (skip != $0) exit 1
+        skip = ""
+        next
+    }
+    !skip { print }
+    END { if (skip) exit 1 }
 ' > "$TMP"
 
 {
@@ -62,8 +72,11 @@ trap 'rm -f "$TMP"' EXIT
   # 最后推异地
   echo "50 3 * * * cd $SCRIPTS_DIR && ./backup-to-oss.sh >> $LOG 2>&1"
   echo "$END"
+  echo "# >>> fit-app log cleanup"
+  echo "0 * * * * $SCRIPTS_DIR/server-log-clean.sh"
+  echo "# <<< fit-app log cleanup"
 } | crontab -
 
 echo "✅ 已安装每日备份计划（quizzy / 系统库 / 图片 / fit_app 库 / 异地）："
 crontab -l | sed -n "/>>> fit-app backup/,/<<< fit-app backup/p" | sed 's/^/  /'
-echo "   日志：$LOG"
+echo "   日志：$LOG，已安装每小时技术日志清理"

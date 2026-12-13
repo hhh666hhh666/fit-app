@@ -125,3 +125,16 @@ mvn -B -ntp spring-boot:run
 这条链上任何一环丢了这个头（宿主反代没设、web 容器 nginx 没透传），网页版的 POST 就会
 `403 Invalid CORS request`。自查：`curl -X POST https://<域名>/api/auth/login -H 'Origin: https://<域名>'`
 不应返回 403。
+
+## 请求诊断开关
+
+[生产编排](../../docker-compose.prod.yml)指定 `logback-safe.xml` 与 INFO，控制台只输出受控运行摘要。生产启动必须保留该配置，禁止把凭据放入 JVM 命令行或 `JAVA_TOOL_OPTIONS`。本地默认日志配置只用于合成数据。
+
+| 配置 | 默认值 | 启用条件 |
+|---|---|---|
+| `FITAPP_DIAGNOSTICS_ENABLED` | false | 后端请求追踪和结构化文件。先通过[宿主检查](../../deploy/README.md#技术日志) |
+| `FITAPP_DIAGNOSTICS_PEER` | 空 | 只填写隔离网络中 Web 容器的实际 TCP 对端 IP。留空或地址变化时后端生成新编号 |
+| `FITAPP_DIAGNOSTICS_IDENTITY` | false | 依赖追踪开关。完成告知、清理与旧客户端验证后才允许开启 |
+| `VITE_DIAGNOSTICS_ENABLED` | false | 构建 H5、内置端和管理端时设为 true。发布流水线通过同名仓库变量传给 Web 构建，先部署兼容服务端 |
+
+开关变更需要重建对应容器或客户端。关闭采集不会删除既有文件，保留宿主清理。严禁向代理、备份、对象存储或其他采集器复制请求记录。

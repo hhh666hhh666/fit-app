@@ -3,3 +3,5 @@
 *.sh text eol=lf
 # 同一类问题：nginx / 各种 conf 里有 CR 会导致配置解析异常
 *.conf text eol=lf
+# 宿主直接执行的 Python 脚本也要求 LF。
+scripts/server-logs.py text eol=lf

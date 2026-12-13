@@ -120,6 +120,23 @@ fi
 
 # ---- 4. 拉取新镜像并替换业务容器 ----
 # 先 pull 再 up：把「拉不到镜像」这类失败挡在替换之前。
+# 有留存文件时，即使关闭采集，回退部署仍需清理。
+LOG_ROOT="$SERVER_ROOT/logs"
+[[ ! -L "$LOG_ROOT" && ! -L "$LOG_ROOT/current" ]] || { echo "拒绝日志目录软链接"; exit 1; }
+install -d -m 700 "$LOG_ROOT" "$LOG_ROOT/current"
+if compose config --format json | python3 -c 'import sys,json
+env=json.load(sys.stdin)["services"]["fit-app-server"]["environment"]
+sys.exit(0 if str(env["FITAPP_DIAGNOSTICS_ENABLED"]).lower()=="false" else 1)' &&
+   [ -z "$(find "$LOG_ROOT" -type f -print -quit)" ]; then
+  echo "日志采集关闭，目录为空"
+else
+  [ -x ./server-log-clean.sh ] && [ -x ./server-logs.py ] || { echo "缺少日志脚本"; exit 1; }
+  ./server-log-clean.sh --check || { echo "日志清理未通过，停止部署"; exit 1; }
+  python3 -c 'import shutil,sys
+if shutil.disk_usage(sys.argv[1]).free < 100 * 1024**2:
+    sys.exit("日志目录可用空间低于 100 MiB")' "$LOG_ROOT/current"
+fi
+
 echo "==> 拉取镜像 $APP_VERSION"
 compose pull "${SERVICES[@]}" || fail "拉取镜像失败（仓库上有 $APP_VERSION 这个 tag 吗？）" "${SERVICES[@]}"
 
