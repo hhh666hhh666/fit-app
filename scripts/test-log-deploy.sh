@@ -12,7 +12,47 @@ cp "$source_dir"/{server-deploy,server-rollback,server-log-clean}.sh "$SCRIPTS_D
 cd "$SCRIPTS_DIR"
 # 重定向锁位置，避免接触宿主 /run。实际清理另由 test-server-logs.py 在临时目录验证。
 sed -i "s|/run/fit-app-log-clean.lock|$tmp/test.lock|g" server-log-clean.sh
-printf '%s\n' '#!/usr/bin/env bash' 'exit "${CLEAN_EXIT:-0}"' > server-logs.py
+# 测试入口使用隔离的项目目录。--help 只加载模块和校验版本，不读写日志。
+cp "$source_dir"/{server-logs.sh,server-logs.py,server-install-cron.sh} .
+sed -i "s|^runtime=.*|runtime=$tmp/runtime|" server-logs.sh
+chmod +x server-logs.sh server-logs.py server-log-clean.sh
+./server-logs.sh --help >/dev/null
+mkdir -p "$tmp/runtime/python/bin"
+if ./server-logs.sh --help >"$tmp/check" 2>&1; then exit 1; fi
+for name in backup-mysql backup-system-mysql backup-uploads backup-to-oss; do
+  touch "$name.sh"
+  chmod +x "$name.sh"
+done
+printf '%s\n' '#!/usr/bin/env bash' 'touch "$SCRIPTS_DIR/crontab-called"' > "$tmp/bin/crontab"
+chmod +x "$tmp/bin/crontab"
+if PATH="$tmp/bin:$PATH" bash ./server-install-cron.sh >"$tmp/log" 2>&1; then exit 1; fi
+grep -q '日志运行时不可用' "$tmp/log"
+[[ ! -e crontab-called ]]
+ln -s "$(command -v python3)" "$tmp/runtime/python/bin/python3"
+# 模拟 cron 找不到合格的系统 Python，项目副本仍须能启动。
+printf '%s\n' '#!/usr/bin/env bash' 'exit 42' > "$tmp/bin/python3"
+chmod +x "$tmp/bin/python3"
+PATH="$tmp/bin:$PATH" ./server-logs.sh --help >/dev/null
+# 正常安装和重复安装均写入临时文件，保留其他计划和五条备份。
+cat > "$tmp/bin/crontab" <<'CRON'
+#!/usr/bin/env bash
+set -eu
+case "$1" in
+  -l) cat "$SCRIPTS_DIR/tasks" ;;
+  -) cat > "$SCRIPTS_DIR/tasks" ;;
+  *) exit 1 ;;
+esac
+CRON
+echo '15 2 * * * /opt/other' > tasks
+PATH="$tmp/bin:$PATH" bash ./server-install-cron.sh >/dev/null
+grep -Fxq '15 2 * * * /opt/other' tasks
+[[ $(grep -c 'backup-.*\.sh' tasks) == 5 ]]
+[[ $(grep -Fxc "0 * * * * $SCRIPTS_DIR/server-log-clean.sh" tasks) == 1 ]]
+cp tasks first-install
+PATH="$tmp/bin:$PATH" bash ./server-install-cron.sh >/dev/null
+cmp first-install tasks
+rm "$tmp/bin/python3" backup-{mysql,system-mysql,uploads,to-oss}.sh
+printf '%s\n' 'import os,sys' 'assert sys.flags.isolated and sys.dont_write_bytecode' 'sys.exit(int(os.getenv("CLEAN_EXIT","0")))' > server-logs.py
 printf '%s\n' '#!/usr/bin/env bash' 'echo "0 * * * * $SCRIPTS_DIR/server-log-clean.sh"' > "$tmp/bin/crontab"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$tmp/bin/systemctl"
 cat > "$tmp/bin/docker" <<'MOCK'
@@ -105,4 +145,4 @@ rc=0
 CLEAN_EXIT=1 ./server-log-clean.sh --check 2>"$tmp/log" || rc=$?
 [[ "$rc" == 1 ]]
 grep -q '清理试跑失败' "$tmp/log"
-echo '通过：回退脚本、代理地址核对、锁等待和失败分类'
+echo '通过：独立运行时、安装前检查、回退脚本、代理地址核对、锁等待和失败分类'

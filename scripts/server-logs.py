@@ -317,6 +317,8 @@ def scan(args, start, end, user):
 
 
 def main():
+    if sys.version_info < (3, 11):
+        sys.exit("技术日志需要 Python 3.11 或以上版本")
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("action", choices=["query", "clean"])
     parser.add_argument("--category", choices=["access", "error", "running", "perf"], default="access")

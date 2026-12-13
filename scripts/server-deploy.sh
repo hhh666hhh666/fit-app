@@ -128,7 +128,7 @@ if [[ $capture == false ]] &&
    [ -z "$(find "$LOG_ROOT" -type f -print -quit)" ]; then
   echo "日志采集关闭，目录为空"
 else
-  [ -x ./server-log-clean.sh ] && [ -x ./server-logs.py ] || { echo "缺少日志脚本"; exit 1; }
+  [ -x ./server-log-clean.sh ] && [ -x ./server-logs.sh ] && [ -r ./server-logs.py ] || { echo "缺少日志脚本"; exit 1; }
   ./server-log-clean.sh --check || { echo "日志清理检查未通过，停止部署"; exit 1; }
   python3 -c 'import shutil,sys
 if shutil.disk_usage(sys.argv[1]).free < 100 * 1024**2:
