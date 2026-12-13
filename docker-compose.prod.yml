@@ -58,6 +58,7 @@ services:
     #    （宁可图片留在库里，也不搬进一个容器重建即消失的可写层）。
     volumes:
       - /srv/fit-app/uploads:/data/uploads
+      - /srv/fit-app/logs/current:/data/logs
     networks:
       default:
         # ⚠️ `server` 是**兼容层别名**：web 镜像内的 nginx 用它找后端（frontend/nginx.conf 的
@@ -90,6 +91,11 @@ services:
       FITAPP_RECOGNITION_REASONING_EFFORT: ${FITAPP_RECOGNITION_REASONING_EFFORT:-}
       TZ: ${TZ:-Asia/Shanghai}
       SERVER_PORT: 8080
+      FITAPP_SAFE_LOG: "true"
+      LOGGING_LEVEL_COM_EXAMPLE_FITAPP: INFO
+      FITAPP_DIAGNOSTICS_ENABLED: ${FITAPP_DIAGNOSTICS_ENABLED:-false}
+      FITAPP_DIAGNOSTICS_IDENTITY: ${FITAPP_DIAGNOSTICS_IDENTITY:-false}
+      FITAPP_DIAGNOSTICS_PEER: ${FITAPP_DIAGNOSTICS_PEER:-}
       # 小机器硬约束：钉死堆与元空间，避免 JVM 按宿主机内存自动放大。
       # 用 JAVA_TOOL_OPTIONS 而不是覆盖 entrypoint：① 不动镜像；② 不会把
       # `java -jar /app/app.jar` 抄进 compose 变成第二份会漂的真相源。

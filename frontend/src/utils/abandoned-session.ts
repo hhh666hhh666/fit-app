@@ -1,3 +1,4 @@
+import { begin } from '@/api/diagnosis'
 // ── 「开新的」丢掉的训练（ADR 0047）──
 //    会话只在本机（ADR 0020），回收站在服务器，所以丢掉时要传上去。断网也不该拦住开新训练：
 //    先存进本机队列，有网再补传。服务端按开始时刻去重，传两次也只留一条。
@@ -57,7 +58,7 @@ async function doFlush(): Promise<void> {
     try {
       const res = await fetch(`${API_BASE}/trash/sessions`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: { ...begin('补传').headers, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(item)
       })
       body = await res.json()

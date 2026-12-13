@@ -5,6 +5,9 @@
 
 server {
     listen 80;
+    # 请求行可能带路径参数或查询串。本站关闭逐次记录，包括原生错误输出。
+    access_log off;
+    error_log /dev/null;
     server_name <你的域名>;
 
     # 证书由宿主上的证书工具申请与续期（certbot / 面板），这里只认 443。
@@ -17,6 +20,7 @@ server {
 
     location / {
         proxy_pass http://127.0.0.1:8082;
+        proxy_set_header X-Request-Id $request_id;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

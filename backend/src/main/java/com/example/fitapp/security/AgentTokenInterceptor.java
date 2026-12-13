@@ -1,5 +1,6 @@
 package com.example.fitapp.security;
 
+import com.example.fitapp.diagnostics.Trace;
 import com.example.fitapp.common.Result;
 import com.example.fitapp.common.ResultCode;
 import com.example.fitapp.module.agent.service.AgentTokenService;
@@ -8,7 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -21,7 +22,7 @@ import java.nio.charset.StandardCharsets;
  */
 @Component
 @RequiredArgsConstructor
-public class AgentTokenInterceptor implements HandlerInterceptor {
+public class AgentTokenInterceptor implements AsyncHandlerInterceptor {
 
     private static final String AUTHORIZATION = "Authorization";
     private static final String BEARER = "Bearer ";
@@ -39,6 +40,7 @@ public class AgentTokenInterceptor implements HandlerInterceptor {
                 ? agentTokenService.authenticate(header.substring(BEARER.length()))
                 : null;
         if (userId == null) {
+            Trace.result(request, 401, response);
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
             response.setContentType("application/json;charset=UTF-8");
@@ -48,6 +50,11 @@ public class AgentTokenInterceptor implements HandlerInterceptor {
         }
         UserContext.setUserId(userId);
         return true;
+    }
+
+    @Override
+    public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        UserContext.clear();
     }
 
     @Override

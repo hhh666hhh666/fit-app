@@ -111,7 +111,7 @@ public class TrashService {
                 purgeOne(item);
                 cleaned++;
             } catch (RuntimeException e) {
-                log.warn("清理回收站条目失败：{}", item.getId(), e);
+                log.warn("TRASH_CLEAN_FAILED");
             }
         }
         return cleaned;
@@ -147,7 +147,7 @@ public class TrashService {
         try {
             mapper.insert(item);
         } catch (DuplicateKeyException e) {
-            log.debug("丢掉的训练已经传过：{}", dedupeKey);
+            log.debug("TRASH_DUPLICATE");
         }
     }
 

@@ -46,6 +46,49 @@ onShow(() => void flushAbandoned())
 </script>
 
 <style lang="scss">
+.diagnostic-copy {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  box-sizing: border-box;
+  margin: auto;
+  width: min(92vw, 660rpx);
+  max-height: 90vh;
+  overflow: auto;
+  padding: $diagnostic-padding;
+  border: none;
+  border-radius: $radius-md;
+  background: $app-surface;
+  color: $app-ink;
+  box-shadow: $shadow-md;
+  font: $text-md $font-text;
+}
+.diagnostic-copy::backdrop { background: $app-mask; }
+.diagnostic-copy textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin-block: $diagnostic-gap;
+  padding: $diagnostic-gap;
+  border: 1px solid $app-line;
+  border-radius: $radius-xs;
+  color: $app-ink;
+  background: $app-surface-2;
+  font-size: $text-base;
+  line-height: 1.45;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.diagnostic-copy button {
+  width: 100%;
+  min-height: 88rpx;
+  border: none;
+  border-radius: $radius-sm;
+  background: $accent-bg;
+  color: $accent-strong;
+  font: inherit;
+}
+
 /* ── 数字字体：Nunito 700 / 800，自托管、只含拉丁子集（ADR 0041）──
    0–9 在这套字里本来就等宽（同一个前进宽度），计时器每秒跳也不会左右抖，
    所以不依赖 `tnum` 特性（它不带）。swap：字体没到之前先用系统字，不白屏。 */

@@ -120,6 +120,23 @@ fi
 
 # ---- 4. 拉取新镜像并替换业务容器 ----
 # 先 pull 再 up：把「拉不到镜像」这类失败挡在替换之前。
+# 有留存文件时，即使关闭采集，回退部署仍需清理。
+LOG_ROOT="$SERVER_ROOT/logs"
+[[ ! -L "$LOG_ROOT" && ! -L "$LOG_ROOT/current" ]] || { echo "拒绝日志目录软链接"; exit 1; }
+install -d -m 700 "$LOG_ROOT" "$LOG_ROOT/current"
+if compose config --format json | python3 -c 'import sys,json
+env=json.load(sys.stdin)["services"]["fit-app-server"]["environment"]
+sys.exit(0 if str(env["FITAPP_DIAGNOSTICS_ENABLED"]).lower()=="false" else 1)' &&
+   [ -z "$(find "$LOG_ROOT" -type f -print -quit)" ]; then
+  echo "日志采集关闭，目录为空"
+else
+  [ -x ./server-log-clean.sh ] && [ -x ./server-logs.py ] || { echo "缺少日志脚本"; exit 1; }
+  ./server-log-clean.sh --check || { echo "日志清理检查未通过，停止部署"; exit 1; }
+  python3 -c 'import shutil,sys
+if shutil.disk_usage(sys.argv[1]).free < 100 * 1024**2:
+    sys.exit("日志目录可用空间低于 100 MiB")' "$LOG_ROOT/current"
+fi
+
 echo "==> 拉取镜像 $APP_VERSION"
 compose pull "${SERVICES[@]}" || fail "拉取镜像失败（仓库上有 $APP_VERSION 这个 tag 吗？）" "${SERVICES[@]}"
 
@@ -136,6 +153,23 @@ esac
 case "$SCOPE" in
   web|all)    wait_ready "fit-app-web" 60    || fail "前端容器没起来" web ;;
 esac
+
+# 重建后检查实际运行的后端和 Web，即使只部署其中一端也检查。
+# 仅提取代理配置，不打印容器环境，不自动修改信任范围。
+check_log_peer() {
+  local setting expected actual
+  setting=$(docker inspect --format '{{range .Config.Env}}{{if eq (index (split . "=") 0) "FITAPP_DIAGNOSTICS_PEER"}}{{println .}}{{end}}{{end}}' fit-app-server) || {
+    echo "⚠️ 无法读取后端诊断代理配置，请人工核对" >&2
+    return
+  }
+  expected=${setting#FITAPP_DIAGNOSTICS_PEER=}
+  [[ -n "$expected" ]] || return 0
+  actual=$(docker inspect --format '{{with index .NetworkSettings.Networks "fit-app_default"}}{{.IPAddress}}{{end}}' fit-app-web) || actual=""
+  if [[ -z "$actual" || "$expected" != "$actual" ]]; then
+    echo "⚠️ 诊断代理地址失配或无法核验。请核对 FITAPP_DIAGNOSTICS_PEER 并重建后端，未匹配请求由后端重新编号。" >&2
+  fi
+}
+check_log_peer
 
 # ---- 6. 探一下真实端口（只告警，不中断）----
 if command -v curl >/dev/null 2>&1; then

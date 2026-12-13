@@ -20,6 +20,7 @@ COPY . .
 # ⚠️ 声明在 npm ci **之后**、build **之前**：ARG 一变它之后的层缓存全失效，
 #    放到前面会让每次发版都白重装一遍依赖。
 ARG APP_VERSION=dev
+ARG VITE_DIAGNOSTICS_ENABLED=false
 ARG APP_COMMIT=unknown
 # apk 内置版的 API 基址来源（见下面第二、三次构建）。换环境时改这个 build-arg。
 ARG SITE_ROOT=https://fit.11-2.cn
@@ -65,7 +66,10 @@ COPY --from=admin package.json package-lock.json ./
 RUN npm ci --registry="$NPM_REGISTRY" --no-audit --no-fund
 COPY --from=admin . .
 COPY src/utils/food-fields.ts /build/frontend/src/utils/food-fields.ts
-RUN npm run build
+COPY src/utils/diagnostics.ts /build/frontend/src/utils/diagnostics.ts
+ARG APP_VERSION=dev
+ARG VITE_DIAGNOSTICS_ENABLED=false
+RUN VITE_APP_VERSION="$APP_VERSION" npm run build
 
 FROM nginx:alpine
 COPY --from=build /app/web-site /usr/share/nginx/html

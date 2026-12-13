@@ -41,13 +41,7 @@ public class JwtUtil {
             return secret;
         }
         String random = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID();
-        log.warn("\n" +
-                "****************************************************************************\n" +
-                "* 正在使用 JWT 默认密钥，该值已随仓库公开，任何人都能伪造 token。\n" +
-                "* 本次启动已改用随机密钥代替（重启后已登录用户需重新登录）。\n" +
-                "* 正式环境请在 .env 里设置 FITAPP_JWT_SECRET：\n" +
-                "*   python -c \"import secrets;print(secrets.token_hex(32))\"\n" +
-                "****************************************************************************");
+        log.warn("JWT_DEFAULT_SECRET");
         return random;
     }
 
@@ -86,7 +80,7 @@ public class JwtUtil {
             Number tv = claims.get(CLAIM_TOKEN_VERSION, Number.class);
             return new TokenClaims(Long.valueOf(claims.getSubject()), tv == null ? 0 : tv.intValue());
         } catch (JwtException | IllegalArgumentException e) {
-            log.debug("invalid jwt token: {}", e.getMessage());
+            log.debug("JWT_REJECTED");
             return null;
         }
     }

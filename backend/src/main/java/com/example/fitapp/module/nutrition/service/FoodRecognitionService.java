@@ -337,6 +337,7 @@ public class FoodRecognitionService {
             trace.success = true;
             return vo;
         } catch (UpstreamFailure e) {
+            com.example.fitapp.diagnostics.Trace.upstream();
             trace.errorMessage = e.getMessage();
             trace.requestJson = e.requestJson;
             trace.responseJson = e.body;
@@ -345,7 +346,8 @@ public class FoodRecognitionService {
             trace.errorMessage = e.getMessage();
             throw e;
         } catch (Exception e) {
-            log.warn("识别失败（{}）：{}", kind, e.toString());
+            if (e instanceof org.springframework.web.client.RestClientException) com.example.fitapp.diagnostics.Trace.upstream();
+            log.warn("RECOGNITION_FAILED");
             trace.errorMessage = genericError + "（" + e.getClass().getSimpleName() + "）";
             throw new BusinessException(ResultCode.BUSINESS_ERROR, genericError);
         } finally {
@@ -547,7 +549,7 @@ public class FoodRecognitionService {
                     .retrieve()
                     .body(JsonNode.class);
         } catch (RestClientResponseException e) {
-            log.warn("DashScope 调用失败：{} {}", e.getStatusCode(), e.getResponseBodyAsString());
+            log.warn("UPSTREAM_FAILED");
             throw new UpstreamFailure("识别服务暂时不可用，请稍后重试或手动录入", requestJson,
                     "HTTP " + e.getStatusCode().value() + "\n" + e.getResponseBodyAsString());
         }

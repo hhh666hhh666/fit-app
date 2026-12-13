@@ -1,8 +1,10 @@
 package com.example.fitapp.common;
 
+import com.example.fitapp.diagnostics.Trace;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
-import lombok.extern.slf4j.Slf4j;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.RecoverableDataAccessException;
@@ -17,13 +19,12 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.stream.Collectors;
 
-@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public Result<Void> handleBusinessException(BusinessException e) {
-        log.warn("business error: {}", e.getMessage());
+        Trace.failure(e);
         return Result.fail(e.getCode(), e.getMessage());
     }
 
@@ -68,20 +69,23 @@ public class GlobalExceptionHandler {
             DataAccessResourceFailureException.class
     })
     public Result<Void> handleTransientDatabaseFailure(DataAccessException e) {
-        log.warn("transient database failure: {}", e.getMessage());
+        Trace.failure(e);
         return Result.fail(ResultCode.SERVICE_UNAVAILABLE);
     }
 
     /** 超过 multipart 限制（比图片上限宽一点，见 MultipartConfig）：给句人话，别落成「系统错误」。 */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public Result<Void> handleMaxUpload(MaxUploadSizeExceededException e) {
-        log.warn("upload too large: {}", e.getMessage());
+        Trace.failure(e);
         return Result.fail(ResultCode.BAD_REQUEST, "文件太大了");
     }
 
     @ExceptionHandler(Exception.class)
-    public Result<Void> handleUnexpected(Exception e) {
-        log.error("unexpected error", e);
+    public Result<Void> handleUnexpected(Exception e, HttpServletResponse response) {
+        Trace.failure(e);
+        if (response.isCommitted() || Trace.disconnected(e) || e instanceof AsyncRequestNotUsableException) {
+            return null;
+        }
         return Result.fail(ResultCode.SYSTEM_ERROR, ResultCode.SYSTEM_ERROR.getMessage());
     }
 
