@@ -53,6 +53,46 @@ class LogTests(unittest.TestCase):
         self.second.write_bytes(self.row("2026-12-14T00:00Z", 7) * 100)
         self.assertIn("截断", self.scan()[1])
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux /proc")
+    def test_restore_isolates_reused_user_and_keeps_original_expiry(self):
+        # 恢复前后复用账号编号和操作编号，只有请求编号能区分两次访问。
+        with gzip.open(self.first, "wb") as out:
+            out.write(self.row("2026-12-13T23:55Z", 7))
+        self.second.write_bytes(self.row("2026-12-14T00:00Z", 7))
+        self.assertEqual(2, len(self.scan()[0]))
+        temp = self.folder / "error-2026-12-13.0.log.42.tmp"
+        temp.write_bytes(b"partial")
+        old = self.folder.rename(logs.ROOT / "isolated-20261214000100")
+        self.assertEqual([], self.scan()[0])
+        self.folder.mkdir(mode=0o700)
+        self.assertEqual(([], "无匹配"), self.scan())
+
+        restored = json.loads(self.row("2026-12-14T00:02Z", 7))
+        restored["traceId"] = "c" * 32
+        self.second.write_text(json.dumps(restored) + "\n", encoding="utf-8")
+        for operation, user in ((self.args.operation, None), (None, 7)):
+            with patch.object(self.args, "operation", operation):
+                hits, status = logs.scan(self.args, *self.window, user)
+                self.assertFalse(status)
+                self.assertEqual([restored["traceId"]], [hit["traceId"] for hit in hits])
+                self.assertNotIn("userId", hits[0])
+        with patch.object(self.args, "operation", None), patch.object(self.args, "trace", "b" * 32):
+            self.assertEqual(([], "无匹配"), self.scan())
+
+        # 隔离不重置留期。写入日相同的两份记录一起到期。
+        logs.now = lambda: logs.instant("2026-12-25T23:59:59Z")
+        logs.clean()
+        self.assertEqual({self.first.name, self.second.name, temp.name}, {f.name for f in old.iterdir()})
+        logs.now = lambda: logs.instant("2026-12-26T00:00Z")
+        logs.clean()
+        self.assertEqual([old / self.second.name], list(old.iterdir()))
+        self.assertEqual(1, len(self.scan()[0]))
+        logs.now = lambda: logs.instant("2026-12-27T00:00Z")
+        self.assertEqual(([], "已过期"), self.scan())
+        logs.clean()
+        self.assertEqual([], list(old.iterdir()))
+        self.assertEqual([], list(self.folder.iterdir()))
+
     def test_old_runtime_stops_before_clean(self):
         with patch.object(sys, "version_info", (3, 6, 8)), patch.object(sys, "argv", ["logs", "clean"]), \
                 patch.object(logs, "clean") as clean:
