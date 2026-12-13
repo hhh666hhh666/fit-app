@@ -208,6 +208,30 @@ for peer in '' 172.19.0.3 172.19.0.9; do
   [[ $(cat "$VERSION_FILE") == 1.0.0 ]]
 done
 
+# 只核实备份脚本选择的源目录，禁止把技术日志随快照或异地备份留存。
+(
+  export SERVER_ROOT="$tmp/backup-site" OSS_BUCKET=fixture OSS_PREFIX=fixture OSSUTIL="$tmp/bin/ossutil"
+  unset UPLOADS_DIR UPLOADS_BACKUP_DIR UPLOADS_BACKUP_KEEP
+  mkdir -p "$SERVER_ROOT"/{uploads,backups/db,logs/current,logs/isolated-20261214000100}
+  touch "$SERVER_ROOT"/logs/{current,isolated-20261214000100}/access-2026-12-14.0.log
+  cat > "$tmp/bin/rsync" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+[[ $# == 3 && $1 == -a && $2 == "$SERVER_ROOT/uploads/" && $3 == "$SERVER_ROOT/backups/uploads/"* ]]
+echo "$2" >> "$SERVER_ROOT/sources"
+MOCK
+  cat > "$OSSUTIL" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+[[ $# == 5 && $1 == cp && $2 == -r && $3 == -u ]]
+echo "$4" >> "$SERVER_ROOT/sources"
+MOCK
+  chmod +x "$tmp/bin/rsync" "$OSSUTIL"
+  bash "$source_dir/backup-uploads.sh" >/dev/null
+  bash "$source_dir/backup-to-oss.sh" >/dev/null
+  printf '%s\n' "$SERVER_ROOT"/{uploads/,backups/db,uploads} | diff -u - "$SERVER_ROOT/sources"
+)
+
 exec 9>"$tmp/test.lock"
 flock -n 9
 (sleep 1; flock -u 9) &
@@ -223,4 +247,4 @@ rc=0
 CLEAN_EXIT=1 ./server-log-clean.sh --check 2>"$tmp/log" || rc=$?
 [[ "$rc" == 1 ]]
 grep -q '清理试跑失败' "$tmp/log"
-echo '通过：部署前备份、独立运行时、安装前检查、回退脚本、代理地址核对、锁等待和失败分类'
+echo '通过：备份目录隔离、部署前备份、独立运行时、安装前检查、回退脚本、代理地址核对、锁等待和失败分类'

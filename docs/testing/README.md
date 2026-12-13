@@ -47,7 +47,15 @@ npm run build
 
 在仓库根目录执行 `node --experimental-strip-types --test frontend/diagnostics.test.mjs` 和 `python3 -B scripts/test-server-logs.py`。句柄测试需要 Linux 的 /proc。CI 使用无网络的 Python 容器运行，避免依赖宿主进程权限。另运行 `bash scripts/test-log-deploy.sh`，用模拟 Docker、cron 和真实文件锁核对独立 Python 的选择、无效运行时阻止调度安装、镜像标记、单端留用、回退开关、版本记录、代理匹配、锁释放及超时分类。部署回归还通过真实的 `gzip` 和模拟的 `mysqldump` 检查备份脚本缺失、权限异常、未交付文件、部分导出失败及空导出。失败时断言没有拉取和重建，版本及历史记录不变。成功时核对备份、拉取、重建的顺序。模拟 SSH 退出码 0、3、1 和 255，核对恢复演练摘要、警告和退出码。
 
-后端 `StartupDiagnosticsTest` 在独立 JVM 中触发两种启动故障，检查安全原因码、失败退出和合成标记排除。部署前按 [RFC 0002 第 7 节](../rfc/0002-logging.md) 分别记录容器、双层代理、真实浏览器、Android WebView 和同规格负载的结果。进度见[验收记录](../todo/2026-12-13-TODO-日志首期验收.md)。
+后端 `StreamTrackingTest` 通过 Spring MVC 的资源响应验证图片传输中断。覆盖完整传输、直接及包装后的服务端读取错误、已确认的客户端断开和无法确认原因的异步中断，核对已提交的响应内容、状态和唯一终态。可在 `backend` 下运行 `mvn -Dtest=StreamTrackingTest test`。
+
+[清理和查询测试](../../scripts/test-server-logs.py)还模拟恢复后账号编号和操作编号同时复用，核对隔离目录不可查询、两天的文件按各自写入日到期。[部署测试](../../scripts/test-log-deploy.sh)用模拟的 rsync 和 ossutil 检查默认备份来源，避免纳入技术日志。
+
+要单独复测双层代理，在已缓存 `python:3.12-slim` 和 `nginx:1.30-alpine` 的本机 Docker 环境运行 [`python3 -B scripts/test-log-proxy.py`](../../scripts/test-log-proxy.py)。脚本使用三个共享回环的断网容器，不发布端口。测试会缩小两层请求体限额及超时，用模拟后端产生 502 和 504，并用对照站点验证容器输出和 syslog 接收正常。该测试不读取宿主站点配置。
+
+后端 `StartupDiagnosticsTest` 在独立 JVM 中触发两种启动故障，检查安全原因码、失败退出和合成标记排除。部署前按 [RFC 0002 第 7 节](../rfc/0002-logging.md) 分别记录容器、双层代理、真实浏览器、Android WebView 和资源对照测试的结果。
+
+本次日志首期发布采用 MuMu 模拟器中独立 APK 的 Android WebView 测试结果，实体手机差异留待日常使用观察。A7 采用 Docker 限额下的三轮开关对照，保留原性能预算。复审时注明同规格整机未实测，启用后观察内存和磁盘竞争。详见[验收记录](../todo/2026-12-13-TODO-日志首期验收.md)。
 
 ## 文档检查脚本
 

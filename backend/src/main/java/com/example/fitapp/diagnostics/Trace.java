@@ -151,6 +151,8 @@ public final class Trace {
         else if (e instanceof HttpMessageNotReadableException
                 || e instanceof ErrorResponse er && er.getStatusCode().is4xxClientError()) evidence = REJECTED;
         else if (e instanceof BusinessException) knownBusiness = true;
+        // 图片已开始传输时响应可能仍为 200，读取失败也不会再写入业务码。
+        else if (binary && evidence == null && e != null) evidence = SYSTEM;
         if (!external && e != null && !(e instanceof BusinessException)) {
             frames = SafeLog.frames(e);
             reason = SafeLog.databaseReason(e);
