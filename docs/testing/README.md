@@ -45,7 +45,9 @@ npm run build
 
 ## 技术日志
 
-在仓库根目录执行 `node --experimental-strip-types --test frontend/diagnostics.test.mjs` 和 `python3 -B scripts/test-server-logs.py`。句柄测试需要 Linux 的 /proc。CI 使用无网络的 Python 容器运行，避免依赖宿主进程权限。另运行 `bash scripts/test-log-deploy.sh`，用模拟 Docker、cron 和真实文件锁核对独立 Python 的选择、无效运行时阻止调度安装、镜像标记、单端留用、回退开关、版本记录、代理匹配、锁释放及超时分类。后端 `StartupDiagnosticsTest` 在独立 JVM 中触发两种启动故障，检查安全原因码、失败退出和合成标记排除。部署前按 [RFC 0002 第 7 节](../rfc/0002-logging.md) 分别记录容器、双层代理、真实浏览器、Android WebView 和同规格负载的结果。进度见[验收记录](../todo/2026-12-13-TODO-日志首期验收.md)。
+在仓库根目录执行 `node --experimental-strip-types --test frontend/diagnostics.test.mjs` 和 `python3 -B scripts/test-server-logs.py`。句柄测试需要 Linux 的 /proc。CI 使用无网络的 Python 容器运行，避免依赖宿主进程权限。另运行 `bash scripts/test-log-deploy.sh`，用模拟 Docker、cron 和真实文件锁核对独立 Python 的选择、无效运行时阻止调度安装、镜像标记、单端留用、回退开关、版本记录、代理匹配、锁释放及超时分类。部署回归还通过真实的 `gzip` 和模拟的 `mysqldump` 检查备份脚本缺失、权限异常、未交付文件、部分导出失败及空导出。失败时断言没有拉取和重建，版本及历史记录不变。成功时核对备份、拉取、重建的顺序。模拟 SSH 退出码 0、3、1 和 255，核对恢复演练摘要、警告和退出码。
+
+后端 `StartupDiagnosticsTest` 在独立 JVM 中触发两种启动故障，检查安全原因码、失败退出和合成标记排除。部署前按 [RFC 0002 第 7 节](../rfc/0002-logging.md) 分别记录容器、双层代理、真实浏览器、Android WebView 和同规格负载的结果。进度见[验收记录](../todo/2026-12-13-TODO-日志首期验收.md)。
 
 ## 文档检查脚本
 

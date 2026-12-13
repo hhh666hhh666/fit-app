@@ -63,7 +63,10 @@ case "$1" in
   compose)
     if [[ "$*" == *"config --format json"* ]]; then
       printf '{"services":{"fit-app-server":{"image":"server:%s","environment":{"FITAPP_DIAGNOSTICS_ENABLED":"false","FITAPP_SAFE_LOG":"true"}},"web":{"image":"web:%s"}}}\n' "$APP_VERSION" "$APP_VERSION"
+    elif [[ "$*" == *" pull "* ]]; then
+      echo pull >> "$EVENTS"
     elif [[ "$*" == *" up "* ]]; then
+      echo up >> "$EVENTS"
       echo "$APP_VERSION ${FITAPP_DIAGNOSTICS_ENABLED:-} ${FITAPP_DIAGNOSTICS_IDENTITY:-} ${*: -2}" >> "$ACTIONS"
     fi ;;
   container)
@@ -74,12 +77,22 @@ case "$1" in
     if [[ "$ref" != *:0.46.0 && "${ref%:*}" != "${BAD_IMAGE:-}" ]]; then echo "${ref%:*}-v1"; fi ;;
   inspect)
     case "$3" in
+      *State.Running*) echo true ;;
+      *'.Id'*) echo fixture-db ;;
       *Config.Env*) echo "FITAPP_DIAGNOSTICS_PEER=${TEST_PEER:-}" ;;
       *NetworkSettings*) echo "172.19.0.3" ;;
       *State.Health*) echo healthy ;;
       *) exit 2 ;;
     esac ;;
-  exec) exit 0 ;;
+  exec)
+    if [[ "$*" == *" mysqldump "* ]]; then
+      echo dump >> "$EVENTS"
+      case "${DUMP_RESULT:-ok}" in
+        failed) echo 'partial'; exit 7 ;;
+        empty) exit 0 ;;
+        ok) echo 'SELECT 1;' ;;
+      esac
+    fi ;;
   *) exit 2 ;;
 esac
 MOCK
@@ -99,6 +112,71 @@ expect_block() {
   cmp "$HISTORY_FILE" "$tmp/history-before"
 }
 echo 1.0.0 > "$VERSION_FILE"
+echo 1.0.0 > "$HISTORY_FILE"
+# 在发布 runner 上区分通过、超限跳过、恢复失败和连接失败，保留退出码。
+printf '%s\n' '#!/usr/bin/env bash' 'exit "$SSH_RC"' > "$tmp/bin/ssh"
+chmod +x "$tmp/bin/ssh"
+for code in 0 3 1 255; do
+  : > "$tmp/summary"
+  rc=0
+  GITHUB_STEP_SUMMARY="$tmp/summary" SSH_RC="$code" \
+    bash "$source_dir/ci-verify-restore.sh" fixture > "$tmp/report" || rc=$?
+  [[ $rc == "$code" ]]
+  case "$code" in
+    0) grep -q '恢复演练通过' "$tmp/summary"; [[ ! -s $tmp/report ]] ;;
+    3) grep -q '已跳过恢复演练' "$tmp/summary" ;;
+    *) grep -q "恢复演练未通过（退出码 $code）" "$tmp/summary" ;;
+  esac
+  if (( code != 0 )); then grep -q '^::warning::' "$tmp/report"; fi
+done
+
+# 临时备份目录中使用真实备份脚本和 gzip，模拟 Docker 的导出结果。
+export BACKUP_DIR="$tmp/db" DB_NAME=fit_app BACKUP_KEEP=30 EVENTS="$tmp/events"
+printf 'MYSQL_ROOT_PASSWORD=fixture\n' > "$ENV_FILE"
+expect_backup_block() {
+  : > "$EVENTS"
+  expect_block "$@"
+  grep -Eq '部署前备份(脚本|失败|未返回)' "$tmp/blocked"
+  if grep -q '^pull$' "$EVENTS"; then echo '备份失败后仍拉取了镜像' >&2; exit 1; fi
+}
+expect_backup_block bash ./server-deploy.sh 1.1.0
+mkdir backup-mysql.sh
+expect_backup_block bash ./server-deploy.sh 1.1.0
+rmdir backup-mysql.sh
+touch backup-mysql.sh
+chmod +x backup-mysql.sh
+expect_backup_block bash ./server-deploy.sh 1.1.0
+printf 'exit 0\n' > backup-mysql.sh
+expect_backup_block bash ./server-deploy.sh 1.1.0
+printf '%s\n' 'echo "$BACKUP_DIR/missing.sql.gz"' > backup-mysql.sh
+expect_backup_block bash ./server-deploy.sh 1.1.0
+mkdir -p "$BACKUP_DIR"
+touch "$BACKUP_DIR/missing.sql.gz"
+expect_backup_block bash ./server-deploy.sh 1.1.0
+rm "$BACKUP_DIR/missing.sql.gz"
+cp "$source_dir/backup-mysql.sh" .
+chmod -x backup-mysql.sh
+expect_backup_block bash ./server-deploy.sh 1.1.0 web
+chmod +x backup-mysql.sh
+for result in failed empty; do
+  expect_backup_block env DUMP_RESULT="$result" bash ./server-deploy.sh 1.1.0 fit-app-server
+  grep -Fxq dump "$EVENTS"
+  expect_backup_block env DUMP_RESULT="$result" bash ./server-rollback.sh 1.1.0
+  grep -Fxq dump "$EVENTS"
+  [[ -z $(find "$BACKUP_DIR" -type f -print -quit) ]]
+done
+
+# 成功时备份先于拉取及重建，保留原有的整套、单端和回退版本语义。
+: > "$EVENTS"
+bash ./server-deploy.sh 1.1.0 > "$tmp/log"
+printf 'dump\npull\nup\n' | cmp - "$EVENTS"
+[[ $(gzip -dc "$BACKUP_DIR"/fit_app-*.sql.gz) == 'SELECT 1;' ]]
+[[ $(cat "$VERSION_FILE") == 1.1.0 && $(tail -1 "$HISTORY_FILE") == 1.1.0 ]]
+: > "$EVENTS"
+bash ./server-rollback.sh > "$tmp/log"
+printf 'dump\npull\nup\n' | cmp - "$EVENTS"
+[[ $(cat "$VERSION_FILE") == 1.0.0 ]]
+
 echo 1.0.0 > "$HISTORY_FILE"
 expect_block bash ./server-rollback.sh
 printf '0.46.0\n1.0.0\n1.0.0\n' > "$HISTORY_FILE"
@@ -145,4 +223,4 @@ rc=0
 CLEAN_EXIT=1 ./server-log-clean.sh --check 2>"$tmp/log" || rc=$?
 [[ "$rc" == 1 ]]
 grep -q '清理试跑失败' "$tmp/log"
-echo '通过：独立运行时、安装前检查、回退脚本、代理地址核对、锁等待和失败分类'
+echo '通过：部署前备份、独立运行时、安装前检查、回退脚本、代理地址核对、锁等待和失败分类'

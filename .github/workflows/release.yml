@@ -253,7 +253,7 @@ jobs:
           ssh "${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }}" \
             "bash /srv/fit-app/compose/scripts/server-deploy.sh '${{ needs.version.outputs.image_tag }}'"
 
-      # 部署脚本在 up -d 之前已经强制备份过一次；这里顺手把那份**验一遍**——
+      # 部署前已强制备份，部署后用最新备份做恢复演练。
       # 「dump 导出成功」不等于「能恢复」，只有真灌进临时库跑通才算数（ADR 0026）。
       #
       # ⚠️ continue-on-error：这一步是**体检**，不是发布的成败判据——走到这里部署已经完成了，
@@ -261,9 +261,7 @@ jobs:
       #    于是整个 run 标红，而部署其实完全成功）。脚本里另有体积闸，过大的 dump 会跳过演练。
       - name: 验证备份可恢复
         continue-on-error: true
-        run: |
-          ssh "${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }}" \
-            "bash /srv/fit-app/compose/scripts/restore-verify.sh"
+        run: bash scripts/ci-verify-restore.sh "${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }}"
 
       - name: 清理私钥
         if: always()
