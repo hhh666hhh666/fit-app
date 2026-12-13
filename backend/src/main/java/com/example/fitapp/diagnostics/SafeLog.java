@@ -7,6 +7,9 @@ import ch.qos.logback.classic.spi.ThrowableProxy;
 import java.sql.SQLException;
 import ch.qos.logback.core.AppenderBase;
 import org.slf4j.MDC;
+import org.springframework.boot.context.config.ConfigDataNotFoundException;
+import org.springframework.boot.context.properties.ConfigurationPropertiesBindException;
+import org.springframework.boot.context.properties.bind.BindException;
 
 import java.io.OutputStream;
 import java.io.PrintStream;
@@ -48,7 +51,20 @@ public final class SafeLog extends AppenderBase<ILoggingEvent> {
                 ready ? "runtime" : "startup", reason, count);
     }
 
-    public static void failed() { summary("START_FAILED", 0); }
+    // ConfigData 可能在 Logback 接管前失败。只检查异常类型，不读取属性名、值或路径。
+    public static void failed(Throwable failure) {
+        String config = null;
+        for (int i = 0; i < 24 && failure != null; i++, failure = failure.getCause()) {
+            if (failure instanceof ConfigDataNotFoundException) {
+                config = "CONFIG_MISSING";
+                break;
+            }
+            if (failure instanceof BindException || failure instanceof ConfigurationPropertiesBindException)
+                config = "CONFIG_BIND";
+        }
+        if (config != null) summary(config, 0);
+        summary("START_FAILED", 0);
+    }
 
     public static MDC.MDCCloseable job() { return MDC.putCloseable("jobRunId", Trace.random()); }
 

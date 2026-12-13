@@ -22,7 +22,7 @@ public class FitAppApplication {
             SpringApplication.run(FitAppApplication.class, args);
             if (safe) SafeLog.started();
         } catch (RuntimeException | Error failure) {
-            if (safe) SafeLog.failed();
+            if (safe) SafeLog.failed(failure);
             throw failure;
         }
     }
