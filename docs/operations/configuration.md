@@ -130,6 +130,8 @@ mvn -B -ntp spring-boot:run
 
 [生产编排](../../docker-compose.prod.yml)通过 `FITAPP_SAFE_LOG=true` 启用新版镜像内的 `logback-safe.xml` 与 INFO，控制台只输出受控运行摘要。请勿在共享编排中设置 `LOGGING_CONFIG` 指向新版专有资源，旧镜像回退时没有该文件。生产启动必须保留该配置，禁止把凭据放入 JVM 命令行或 `JAVA_TOOL_OPTIONS`。本地默认日志配置只用于合成数据。
 
+启动期间出现 `CONFIG_BIND` 时检查配置类型和格式，出现 `CONFIG_MISSING` 时检查必需文件及挂载位置。两者均只报告固定原因码，不回显原值。回退时按[部署手册](../../deploy/README.md#回滚)核验镜像能力和开关。
+
 | 配置 | 默认值 | 启用条件 |
 |---|---|---|
 | `FITAPP_DIAGNOSTICS_ENABLED` | false | 后端请求追踪和结构化文件。先通过[宿主检查](../../deploy/README.md#技术日志) |

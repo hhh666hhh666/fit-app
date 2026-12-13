@@ -75,5 +75,9 @@ FROM nginx:alpine
 COPY --from=build /app/web-site /usr/share/nginx/html
 COPY --from=admin-build /build/admin/dist /usr/share/nginx/html/admin
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+# 未关闭逐次访问及错误明细的 Web 镜像不得标记为可回退版本。
+RUN grep -Eq '^[[:space:]]*access_log off;' /etc/nginx/conf.d/default.conf \
+    && grep -Eq '^[[:space:]]*error_log /dev/null;' /etc/nginx/conf.d/default.conf
+LABEL io.fit-app.logging="web-v1"
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]

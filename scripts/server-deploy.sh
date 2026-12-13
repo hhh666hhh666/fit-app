@@ -8,7 +8,7 @@
 #   * 数据库是**别人的容器**（quizzy-mysql，见 ADR 0005）：只检查它在跑，绝不 up / 重建 / 停止；
 #   * up -d 之前先强制备份一次（第一道保险，备份脚本由你自己补，备份对象是 fit_app 库）；
 #   * 等 healthcheck（无 healthcheck 的容器退回看 State.Status）；
-#   * 失败时打印日志尾部与回滚命令。
+#   * 失败时提示核对受控摘要与兼容回滚版本。
 #
 # ⚠️ 服务器上没有 git，版本号一律从参数拿。
 # ⚠️ 必须显式 --env-file：云端 .env 不在 compose 所在目录，而 compose 默认只找自己所在的目录。
@@ -53,19 +53,8 @@ fail() {
   echo "" >&2
   echo "部署失败：$reason" >&2
   echo "" >&2
-  echo "=== 容器日志尾部 ===" >&2
-  compose logs --tail=100 "$@" >&2 || true
-  echo "" >&2
-  echo "=== 怎么回滚 ===" >&2
-  local prev=""
-  [ -f "$VERSION_FILE" ] && prev="$(cat "$VERSION_FILE")"
-  if [ -n "$prev" ]; then
-    echo "  回到上一个已上线版本（镜像仍在仓库里，不需要重新构建）：" >&2
-    echo "    bash $0 $prev" >&2
-  else
-    echo "  没有记录到上一个版本（可能是首次部署）。手动给一个仓库里存在的 tag：" >&2
-    echo "    bash $0 <旧版本号>" >&2
-  fi
+  # 失败时可能仍运行着旧镜像，避免把旧容器的原始输出带到发布流水线。
+  echo "请在宿主核对受控摘要和实际镜像。回退前隔离流量，执行 bash server-rollback.sh <已验证的兼容版本>。" >&2
   echo "  数据在 quizzy 的 MySQL 实例里（$MYSQL_CONTAINER 的 fit_app 库），不在容器里，不会被卷走。" >&2
   exit 1
 }
@@ -124,9 +113,18 @@ fi
 LOG_ROOT="$SERVER_ROOT/logs"
 [[ ! -L "$LOG_ROOT" && ! -L "$LOG_ROOT/current" ]] || { echo "拒绝日志目录软链接"; exit 1; }
 install -d -m 700 "$LOG_ROOT" "$LOG_ROOT/current"
-if compose config --format json | python3 -c 'import sys,json
-env=json.load(sys.stdin)["services"]["fit-app-server"]["environment"]
-sys.exit(0 if str(env["FITAPP_DIAGNOSTICS_ENABLED"]).lower()=="false" else 1)' &&
+# 完整配置仅进入解析器，只返回镜像名与开关。
+settings=$(compose config --format json | python3 -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+backend = services["fit-app-server"]
+env = backend["environment"]
+if str(env.get("FITAPP_SAFE_LOG")).lower() != "true":
+    sys.exit("后端必须启用受控日志输出")
+print(backend["image"], services["web"]["image"], str(env["FITAPP_DIAGNOSTICS_ENABLED"]).lower())
+')
+read -r server_image web_image capture <<< "$settings"
+if [[ $capture == false ]] &&
    [ -z "$(find "$LOG_ROOT" -type f -print -quit)" ]; then
   echo "日志采集关闭，目录为空"
 else
@@ -140,9 +138,24 @@ fi
 echo "==> 拉取镜像 $APP_VERSION"
 compose pull "${SERVICES[@]}" || fail "拉取镜像失败（仓库上有 $APP_VERSION 这个 tag 吗？）" "${SERVICES[@]}"
 
+# 同时检查将要部署的镜像和单端部署时保留的另一端。未通过时绝不重建。
+check_log_image() {
+  local service=$1 ref=$2 container=$3 expected=$4 actual
+  if [[ $SCOPE != all && $SCOPE != "$service" ]]; then
+    ref=$(docker container inspect --format '{{.Image}}' "$container") || return 1
+  fi
+  actual=$(docker image inspect --format '{{index .Config.Labels "io.fit-app.logging"}}' "$ref") || return 1
+  if [[ $actual != "$expected" ]]; then
+    echo "$service 镜像缺少日志兼容标记 $expected，拒绝部署。请使用已验证的兼容版本。" >&2
+    return 1
+  fi
+}
+check_log_image fit-app-server "$server_image" fit-app-server server-v1
+check_log_image web "$web_image" fit-app-web web-v1
+
 # --no-deps：不动依赖链（fit-app-server/web 都在 SERVICES 里显式给出，不需要额外拉起谁）
 echo "==> 重建并启动：${SERVICES[*]}"
-compose up -d --no-deps "${SERVICES[@]}" || fail "compose up 失败" "${SERVICES[@]}"
+compose up -d --pull never --no-deps "${SERVICES[@]}" || fail "compose up 失败" "${SERVICES[@]}"
 
 # ---- 5. 等健康检查 ----
 echo "==> 等待容器就绪"
@@ -182,12 +195,17 @@ if command -v curl >/dev/null 2>&1; then
 fi
 
 # ---- 7. 记下已上线版本，供回滚读取 ----
-# .current-version 是「现在跑的是谁」；.version-history 是追加的历史，回滚靠它推断「上一个」。
-mkdir -p "$(dirname "$VERSION_FILE")"
-echo "$APP_VERSION" > "$VERSION_FILE"
-echo "$APP_VERSION" >> "${HISTORY_FILE:-$(dirname "$VERSION_FILE")/.version-history}"
+# 历史只记录完整的版本对。单端操作不应让后续回退把两个镜像误当成同一版本。
+if [[ $SCOPE == all ]]; then
+  mkdir -p "$(dirname "$VERSION_FILE")"
+  echo "$APP_VERSION" > "$VERSION_FILE"
+  echo "$APP_VERSION" >> "${HISTORY_FILE:-$(dirname "$VERSION_FILE")/.version-history}"
+else
+  mkdir -p "$(dirname "$VERSION_FILE")"
+  : > "$VERSION_FILE"
+  echo "单端部署，已清空当前整套版本号。回退时请显式指定兼容版本。"
+fi
 
-echo ""
 echo "==> 部署完成，当前状态"
 compose ps
-echo "已上线版本：$APP_VERSION（记录在 $VERSION_FILE）"
+echo "已上线：$APP_VERSION（范围：$SCOPE）"
