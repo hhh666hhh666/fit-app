@@ -8,6 +8,7 @@
 |---|---|---|---|
 | 启动项目 | [项目首页](../README.md)介绍环境、启动与验证 | 开发者 | [开发数据库](../docker-compose.dev.yml)、[配置说明](./operations/configuration.md)、[示例变量](../.env.example) |
 | 确认产品边界 | [产品定位](../PRODUCT.md)、[现行范围](./requirements/scope.md)、[领域术语](../CONTEXT.md) | 维护者、开发者 | 范围按编号维护。[原始设计稿](./requirements/产品设计稿.md)仅供追溯 |
+| 开发前评审 | [RFC 索引](./rfc/README.md)查方案与讨论，[设计评审手册](./ai-workflow/handbook/design-review.md)说明何时询问和开工 | 维护者、开发者、审阅者 | 对应方案 PR、受审提交与评审评论 |
 | 追溯取舍 | [架构决策索引](./adr/README.md)列出原记录及后续修订 | 维护者、审阅者 | 各条决策原文和补记 |
 | 查看进度 | [待办与归档](./todo/README.md)记录问题、验收和结案结果 | 维护者 | 事项正文及[登记规则](../.agents/rules/unresolved-items.md) |
 | 查版本变化 | [更新日志](../CHANGELOG.md)记录用户可见变化 | 用户、维护者 | 版本条目与应用构建时的解析规则 |
