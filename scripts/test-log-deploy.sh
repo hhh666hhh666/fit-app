@@ -22,8 +22,16 @@ case "$1" in
   ps) echo fixture-db ;;
   compose)
     if [[ "$*" == *"config --format json"* ]]; then
-      echo '{"services":{"fit-app-server":{"environment":{"FITAPP_DIAGNOSTICS_ENABLED":"false"}}}}'
+      printf '{"services":{"fit-app-server":{"image":"server:%s","environment":{"FITAPP_DIAGNOSTICS_ENABLED":"false","FITAPP_SAFE_LOG":"true"}},"web":{"image":"web:%s"}}}\n' "$APP_VERSION" "$APP_VERSION"
+    elif [[ "$*" == *" up "* ]]; then
+      echo "$APP_VERSION ${FITAPP_DIAGNOSTICS_ENABLED:-} ${FITAPP_DIAGNOSTICS_IDENTITY:-} ${*: -2}" >> "$ACTIONS"
     fi ;;
+  container)
+    case "${!#}" in fit-app-web) echo web:retained ;; fit-app-server) echo server:retained ;; *) exit 2 ;; esac ;;
+  image)
+    [[ "$*" == *'io.fit-app.logging'* && ${BAD_IMAGE:-} != inspect ]] || exit 2
+    ref=${!#}
+    if [[ "$ref" != *:0.46.0 && "${ref%:*}" != "${BAD_IMAGE:-}" ]]; then echo "${ref%:*}-v1"; fi ;;
   inspect)
     case "$3" in
       *Config.Env*) echo "FITAPP_DIAGNOSTICS_PEER=${TEST_PEER:-}" ;;
@@ -39,15 +47,47 @@ chmod +x "$tmp/bin/"* server-logs.py server-log-clean.sh
 export PATH="$tmp/bin:$PATH"
 for file in *.sh; do bash -n "$file"; done
 
+# 不兼容镜像、检查异常和留用的旧容器均须在 up 之前阻止，保留版本记录。
+export ACTIONS="$tmp/actions"
+expect_block() {
+  : > "$ACTIONS"
+  cp "$VERSION_FILE" "$tmp/current-before"
+  cp "$HISTORY_FILE" "$tmp/history-before"
+  if "$@" > "$tmp/blocked" 2>&1; then echo "应被阻止的操作成功了" >&2; exit 1; fi
+  [[ ! -s $ACTIONS ]]
+  cmp "$VERSION_FILE" "$tmp/current-before"
+  cmp "$HISTORY_FILE" "$tmp/history-before"
+}
+echo 1.0.0 > "$VERSION_FILE"
+echo 1.0.0 > "$HISTORY_FILE"
+expect_block bash ./server-rollback.sh
+printf '0.46.0\n1.0.0\n1.0.0\n' > "$HISTORY_FILE"
+expect_block bash ./server-rollback.sh
+expect_block bash ./server-rollback.sh v0.46.0
+expect_block bash ./server-deploy.sh 0.46.0
+expect_block env BAD_IMAGE=web bash ./server-rollback.sh 1.1.0
+expect_block env BAD_IMAGE=server bash ./server-rollback.sh 1.1.0
+expect_block env BAD_IMAGE=inspect bash ./server-rollback.sh 1.1.0
+expect_block env BAD_IMAGE=web bash ./server-deploy.sh 1.1.0 fit-app-server
+expect_block env BAD_IMAGE=server bash ./server-deploy.sh 1.1.0 web
+printf '1.0.0\n1.1.0\n1.1.0\n' > "$HISTORY_FILE"
+echo 1.1.0 > "$VERSION_FILE"
+FITAPP_DIAGNOSTICS_ENABLED=true FITAPP_DIAGNOSTICS_IDENTITY=true bash ./server-rollback.sh > "$tmp/log"
+grep -Fxq '1.0.0 false false fit-app-server web' "$ACTIONS"
+[[ $(tail -1 "$HISTORY_FILE") == 1.0.0 ]]
+bash ./server-deploy.sh 1.2.0 fit-app-server > "$tmp/log"
+[[ ! -s $VERSION_FILE && $(tail -1 "$HISTORY_FILE") == 1.0.0 ]]
+expect_block bash ./server-rollback.sh
+
 # 发布与回退都会在容器重建后检查，失配时告警并保留原有严格校验。
 for peer in '' 172.19.0.3 172.19.0.9; do
-  TEST_PEER="$peer" bash ./server-rollback.sh 0.46.0 > "$tmp/log" 2>&1
+  TEST_PEER="$peer" bash ./server-rollback.sh 1.0.0 > "$tmp/log" 2>&1
   if [[ "$peer" == 172.19.0.9 ]]; then
     grep -q '诊断代理地址失配' "$tmp/log"
   elif grep -q '诊断代理地址失配' "$tmp/log"; then
     exit 1
   fi
-  [[ $(cat "$VERSION_FILE") == 0.46.0 ]]
+  [[ $(cat "$VERSION_FILE") == 1.0.0 ]]
 done
 
 exec 9>"$tmp/test.lock"

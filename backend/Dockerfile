@@ -16,6 +16,8 @@ COPY src ./src
 RUN mvn -B -ntp -DskipTests package
 
 FROM eclipse-temurin:21-jre
+# 仅供具备受控启动与运行输出的后端使用，部署前按角色核对。
+LABEL io.fit-app.logging="server-v1"
 WORKDIR /app
 
 # 版本号在构建期注入（docker build --build-arg，由发布流水线从 git tag 算出）。
