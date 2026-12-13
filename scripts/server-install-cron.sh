@@ -30,12 +30,15 @@ QUIZZY_ENV="${QUIZZY_ENV:-/srv/quizzy/.env}"
 BEGIN="# >>> fit-app backup (managed by server-install-cron.sh)"
 END="# <<< fit-app backup (managed)"
 
-for f in server-log-clean.sh server-logs.py backup-mysql.sh backup-system-mysql.sh backup-uploads.sh backup-to-oss.sh; do
+for f in server-log-clean.sh server-logs.sh server-logs.py backup-mysql.sh backup-system-mysql.sh backup-uploads.sh backup-to-oss.sh; do
   if [ ! -x "$SCRIPTS_DIR/$f" ]; then
     echo "❌ $SCRIPTS_DIR/$f 不存在或不可执行——先发一次版本，脚本会随部署送上来" >&2
     exit 1
   fi
 done
+
+# 修改计划前先验证与定时清理相同的入口。此检查不执行清理。
+env -i PATH=/usr/bin:/bin "$SCRIPTS_DIR/server-logs.sh" --help >/dev/null || { echo "日志运行时不可用，保留原计划" >&2; exit 1; }
 
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT

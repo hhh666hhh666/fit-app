@@ -53,6 +53,13 @@ class LogTests(unittest.TestCase):
         self.second.write_bytes(self.row("2026-12-14T00:00Z", 7) * 100)
         self.assertIn("截断", self.scan()[1])
 
+    def test_old_runtime_stops_before_clean(self):
+        with patch.object(sys, "version_info", (3, 6, 8)), patch.object(sys, "argv", ["logs", "clean"]), \
+                patch.object(logs, "clean") as clean:
+            with self.assertRaisesRegex(SystemExit, "Python 3.11"):
+                logs.main()
+            clean.assert_not_called()
+
     def test_limits(self):
         with self.assertRaises(ValueError):
             logs.window("2026-12-13T07:55", "2026-12-14T08:05")
