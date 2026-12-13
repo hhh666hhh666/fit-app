@@ -1,3 +1,4 @@
+import { operation, failed } from '@shared/diagnostics'
 import { ElMessage } from 'element-plus'
 import { router } from './router'
 import type { Result } from './types'
@@ -31,6 +32,17 @@ export class ApiError extends Error {
   }
 }
 
+function diagnose(url: string) {
+  return operation('管理', 'ADMIN', import.meta.env.VITE_APP_VERSION || 'dev',
+    import.meta.env.VITE_DIAGNOSTICS_ENABLED === 'true' && !url.startsWith('/auth/'))
+}
+
+function offerCopy(report: string) {
+  if (!report) return
+  const text = window.prompt('请求失败，可选中复制诊断信息，确认后尝试复制', report)
+  if (text !== null) void navigator.clipboard?.writeText(report).catch(() => window.prompt('请手动复制', report))
+}
+
 type Query = Record<string, string | number | boolean | null | undefined>
 
 async function send<T>(method: string, url: string, body?: unknown, query?: Query): Promise<T> {
@@ -40,28 +52,34 @@ async function send<T>(method: string, url: string, body?: unknown, query?: Quer
         .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
         .join('&')
     : ''
+  const op = diagnose(url)
   const token = getToken()
   let res: Response
   try {
     res = await fetch(`/api${url}${qs ? `?${qs}` : ''}`, {
       method,
       headers: {
+        ...op.headers,
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {})
       },
       body: body === undefined ? undefined : JSON.stringify(body)
     })
   } catch {
+    offerCopy(op.report())
     ElMessage.error('网络异常，请稍后重试')
     throw new ApiError(-1, 'network')
   }
   let result: Result<T>
   try {
     result = (await res.json()) as Result<T>
+    if (!res.ok || !Number.isInteger(result?.code)) throw new Error('bad response')
   } catch {
+    offerCopy(op.report(res.status, res.headers))
     ElMessage.error(res.ok ? '服务器返回了看不懂的内容' : `请求失败（HTTP ${res.status}）`)
     throw new ApiError(-1, 'bad response')
   }
+  if (failed(res.status, result.code)) offerCopy(op.report(res.status, res.headers, result.code))
   if (result.code === 0) return result.data
   if (result.code === 401 || result.code === 403) {
     // 登录过期，或这个账号不是管理员：一律回登录页（ADR 0048）
@@ -78,25 +96,30 @@ async function send<T>(method: string, url: string, body?: unknown, query?: Quer
 
 /** multipart 上传（食物图片）：不能带 JSON 的 Content-Type，由浏览器自己写边界。 */
 async function sendForm<T>(url: string, form: FormData): Promise<T> {
+  const op = diagnose(url)
   const token = getToken()
   let res: Response
   try {
     res = await fetch(`/api${url}`, {
       method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      headers: { ...op.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: form
     })
   } catch {
+    offerCopy(op.report())
     ElMessage.error('网络异常，请稍后重试')
     throw new ApiError(-1, 'network')
   }
   let result: Result<T>
   try {
     result = (await res.json()) as Result<T>
+    if (!res.ok || !Number.isInteger(result?.code)) throw new Error('bad response')
   } catch {
+    offerCopy(op.report(res.status, res.headers))
     ElMessage.error(res.ok ? '服务器返回了看不懂的内容' : `请求失败（HTTP ${res.status}）`)
     throw new ApiError(-1, 'bad response')
   }
+  if (failed(res.status, result.code)) offerCopy(op.report(res.status, res.headers, result.code))
   if (result.code === 0) return result.data
   ElMessage.error(result.message || '上传失败')
   throw new ApiError(result.code, result.message)
@@ -104,9 +127,10 @@ async function sendForm<T>(url: string, form: FormData): Promise<T> {
 
 /** 取一张要登录才给的图，返回 object URL（调用方用完自己 revoke）；没有图返回 null。 */
 async function blobUrl(url: string): Promise<string | null> {
+  const op = diagnose(url)
   const token = getToken()
   try {
-    const res = await fetch(`/api${url}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+    const res = await fetch(`/api${url}`, { headers: { ...op.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
     if (!res.ok) return null
     return URL.createObjectURL(await res.blob())
   } catch {

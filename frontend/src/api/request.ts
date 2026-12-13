@@ -1,3 +1,5 @@
+import { begin, offerCopy } from './diagnosis'
+import { failed } from '@/utils/diagnostics'
 import type { Result } from '@/types'
 import { API_BASE } from './base'
 
@@ -24,16 +26,35 @@ function send<T>(
 ): Promise<{ data: Result<T> }> {
   return new Promise((resolve, reject) => {
     const token = (uni.getStorageSync('fitapp_token') as string) || ''
+    const training = method === 'POST' && url === '/workouts'
+    const op = begin(training ? '保存训练' : '请求', !['/auth/login', '/auth/register', '/agent/docs'].includes(url))
     uni.request({
       url: buildUrl(url, params),
       method,
       data: data as Record<string, unknown> | undefined,
       timeout: 30000,
-      header: token ? { Authorization: `Bearer ${token}` } : {},
-      success: (res) => resolve({ data: res.data as Result<T> }),
-      fail: () => {
-        uni.showToast({ title: '网络异常，请稍后重试', icon: 'none' })
-        reject(new Error('network error'))
+      header: { ...op.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      success: res => {
+        const status = res.statusCode
+        const body = res.data as Result<T> | null
+        if (failed(status, body?.code)) {
+          const text = op.report(status, res.header, body?.code)
+          offerCopy('请求失败', text)
+          if (status < 200 || status >= 300 || !Number.isInteger(body?.code)) {
+            if (!text) uni.showToast({ title: '请求失败，请稍后重试', icon: 'none' })
+            reject(new Error('bad response'))
+            return
+          }
+        }
+        resolve({ data: body as Result<T> })
+      },
+      fail: error => {
+        const timeout = /timeout|超时/i.test(error.errMsg || '')
+        const title = training && timeout ? '结果未确认，请先查看训练日志' : timeout ? '请求超时' : '网络异常，请稍后重试'
+        const text = op.report()
+        if (text) offerCopy(title, text)
+        else uni.showToast({ title, icon: 'none' })
+        reject(new Error(title))
       }
     })
   })

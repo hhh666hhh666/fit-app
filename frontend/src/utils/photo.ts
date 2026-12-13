@@ -1,3 +1,4 @@
+import { apiFetch, begin, readResult } from '@/api/diagnosis'
 // ── 餐照：选择 / 压缩（四档）/ 上传 / 取图（H5 原生通道；<img> 带不了鉴权头，一律 fetch→blob）──
 //    取图结果进 blob 缓存（ADR 0035）：页面卸载不释放，重复打开同一张不发请求。
 
@@ -120,7 +121,7 @@ function choosePhotos(count: number): Promise<PickedPhoto[]> {
       fail: (err) => {
         const msg = String((err as { errMsg?: string } | undefined)?.errMsg || '')
         if (!msg.includes('cancel')) {
-          console.warn('[photo] 打开相机/相册失败：', msg)
+          console.warn('[photo] 打开相机/相册失败')
           uni.showToast({ title: '没能打开相机或相册，请检查权限设置', icon: 'none' })
         }
         resolve([])
@@ -136,20 +137,22 @@ function choosePhotos(count: number): Promise<PickedPhoto[]> {
 export async function pickAndUploadPhotos(date: string, meal: string): Promise<number> {
   const paths = await choosePhotos(MAX_PICK)
   if (paths.length === 0) return 0
+  const op = begin('上传照片')
+  const owner = uni.getStorageSync(TOKEN_KEY)
   let uploaded = 0
   uni.showLoading({ title: '上传中…' })
   try {
     const settings = await getSettings()
     for (const picked of paths) {
       const fd = await photoForm(picked, settings)
-      if (!fd) return uploaded
-      const res = await fetch(
+      if (!fd || owner !== uni.getStorageSync(TOKEN_KEY)) return uploaded
+      const res = await apiFetch(
         `${API_BASE}/diet/photos?date=${encodeURIComponent(date)}&meal=${encodeURIComponent(meal)}`,
-        { method: 'POST', headers: authHeader(), body: fd }
+        { method: 'POST', headers: authHeader(), body: fd }, op
       )
       let body: { code?: number; message?: string } | null = null
       try {
-        body = await res.json()
+        body = await readResult(res)
       } catch {
         /* 非 JSON（如 nginx 错误页） */
       }
@@ -183,7 +186,7 @@ async function fetchCached(url: string, key: string): Promise<string | null> {
   const fromDisk = await readPhotoFromDisk(key)
   if (fromDisk && fromDisk.size) return cachePhoto(key, fromDisk)
   try {
-    const res = await fetch(url, { headers: authHeader() })
+    const res = await apiFetch(url, { headers: authHeader() })
     if (res.status === 404) {
       markPhotoEmpty(key)
       return null
@@ -226,7 +229,7 @@ export async function pickAndUploadDiaryPhoto(): Promise<number | null> {
   const picked = await choosePhoto()
   if (picked.cancelled) return null
   if (!picked.path) {
-    console.warn('[photo] 打开相机/相册失败：', picked.error)
+    console.warn('[photo] 打开相机/相册失败')
     uni.showToast({ title: '没能打开相机或相册，请检查权限设置', icon: 'none' })
     return null
   }
@@ -234,10 +237,10 @@ export async function pickAndUploadDiaryPhoto(): Promise<number | null> {
   try {
     const fd = await photoForm({ path: picked.path, fileName: picked.fileName }, await getSettings())
     if (!fd) return null
-    const res = await fetch(`${API_BASE}/diary/photos`, { method: 'POST', headers: authHeader(), body: fd })
+    const res = await apiFetch(`${API_BASE}/diary/photos`, { method: 'POST', headers: authHeader(), body: fd })
     let body: { code?: number; message?: string; data?: number } | null = null
     try {
-      body = await res.json()
+      body = await readResult(res)
     } catch {
       /* 非 JSON（如 nginx 错误页） */
     }
@@ -269,10 +272,10 @@ export async function fetchDiaryPhoto(id: number, thumb: boolean): Promise<{ url
 /** 把一张日记图片移到回收站。成功返回 true；失败已 toast。 */
 export async function deleteDiaryPhoto(id: number): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/diary/photos/${id}`, { method: 'DELETE', headers: authHeader() })
+    const res = await apiFetch(`${API_BASE}/diary/photos/${id}`, { method: 'DELETE', headers: authHeader() })
     let body: { code?: number; message?: string } | null = null
     try {
-      body = await res.json()
+      body = await readResult(res)
     } catch {
       /* 非 JSON（如 nginx 错误页） */
     }
@@ -292,10 +295,10 @@ export async function deleteDiaryPhoto(id: number): Promise<boolean> {
 /** 把一张餐照移到回收站。成功返回 true；失败已 toast。 */
 export async function deletePhoto(id: number): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/diet/photos/${id}`, { method: 'DELETE', headers: authHeader() })
+    const res = await apiFetch(`${API_BASE}/diet/photos/${id}`, { method: 'DELETE', headers: authHeader() })
     let body: { code?: number; message?: string } | null = null
     try {
-      body = await res.json()
+      body = await readResult(res)
     } catch {
       /* 非 JSON（如 nginx 错误页） */
     }
@@ -333,7 +336,7 @@ export async function pickCropOriginal(label: string): Promise<Blob | null> {
   const picked = await choosePhoto()
   if (picked.cancelled) return null
   if (!picked.path) {
-    console.warn('[photo] 打开相机/相册失败：', picked.error)
+    console.warn('[photo] 打开相机/相册失败')
     uni.showToast({ title: '没能打开相机或相册，请检查权限设置', icon: 'none' })
     return null
   }
@@ -363,10 +366,10 @@ export async function uploadAvatar(blob: Blob, crop: CropBox): Promise<boolean> 
     fd.append('x', String(crop.x))
     fd.append('y', String(crop.y))
     fd.append('size', String(crop.size))
-    const res = await fetch(`${API_BASE}/account/avatars`, { method: 'POST', headers: authHeader(), body: fd })
+    const res = await apiFetch(`${API_BASE}/account/avatars`, { method: 'POST', headers: authHeader(), body: fd })
     let body: { code?: number; message?: string } | null = null
     try {
-      body = await res.json()
+      body = await readResult(res)
     } catch {
       /* 非 JSON（如 nginx 错误页） */
     }
@@ -408,10 +411,10 @@ export async function uploadFoodImage(foodId: number, blob: Blob, crop: CropBox)
     fd.append('x', String(crop.x))
     fd.append('y', String(crop.y))
     fd.append('size', String(crop.size))
-    const res = await fetch(`${API_BASE}/foods/${foodId}/image`, { method: 'POST', headers: authHeader(), body: fd })
+    const res = await apiFetch(`${API_BASE}/foods/${foodId}/image`, { method: 'POST', headers: authHeader(), body: fd })
     let body: { code?: number; message?: string; data?: { imageKey?: string | null } } | null = null
     try {
-      body = await res.json()
+      body = await readResult(res)
     } catch {
       /* 非 JSON（如 nginx 错误页） */
     }
@@ -433,8 +436,8 @@ export async function uploadFoodImage(foodId: number, blob: Blob, crop: CropBox)
 /** 去掉自建食物的图片（旧图直接删，不进回收站）。成功返回 true；失败已 toast。 */
 export async function removeFoodImage(foodId: number): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/foods/${foodId}/image`, { method: 'DELETE', headers: authHeader() })
-    const body = (await res.json().catch(() => null)) as { code?: number; message?: string } | null
+    const res = await apiFetch(`${API_BASE}/foods/${foodId}/image`, { method: 'DELETE', headers: authHeader() })
+    const body = (await readResult(res).catch(() => null)) as { code?: number; message?: string } | null
     if (res.ok && body && body.code === 0) {
       invalidate('food', 'diet')
       return true

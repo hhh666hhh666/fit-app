@@ -1,0 +1,51 @@
+import { operation, failed, type Action } from '@/utils/diagnostics'
+
+export function begin(action: Action, allowed = true) {
+  return operation(action, location.hostname === 'appassets.androidplatform.net' ? 'ANDROID' : 'H5',
+    typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev',
+    allowed && import.meta.env.VITE_DIAGNOSTICS_ENABLED === 'true')
+}
+
+let visible = false
+export function offerCopy(title: string, text: string) {
+  if (!text || visible) return
+  visible = true
+  const fallback = () => window.prompt('请选中并复制诊断信息', text)
+  try {
+    uni.showModal({
+      title, content: text, confirmText: '复制诊断', cancelText: '关闭',
+      success: result => {
+        if (!result.confirm) return
+        try { uni.setClipboardData({ data: text, fail: fallback }) } catch { fallback() }
+      },
+      complete: () => { visible = false }
+    })
+  } catch { visible = false }
+}
+
+// 只包装本站接口。正文仍由调用方读取一次，图片保持流式传输。
+const pending = new WeakMap<Response, ReturnType<typeof begin>>()
+export async function apiFetch(url: string, init: RequestInit, op = begin('图片')) {
+  const headers = new Headers(init.headers)
+  for (const [key, value] of Object.entries(op.headers)) headers.set(key, value)
+  try {
+    const res = await fetch(url, { ...init, headers })
+    if (!res.ok && res.status !== 404) offerCopy('请求失败', op.report(res.status, res.headers))
+    if (res.ok) pending.set(res, op)
+    return res
+  } catch (error) {
+    offerCopy('网络异常', op.report())
+    throw error
+  }
+}
+
+export async function readResult(res: Response) {
+  const op = pending.get(res)
+  pending.delete(res)
+  let body
+  try { body = await res.json() } catch { /* 网关可能返回 HTML */ }
+  const code = body?.code
+  if (op && failed(res.status, code)) offerCopy('请求失败', op.report(res.status, res.headers, code))
+  if (!res.ok || !Number.isInteger(code)) return null
+  return body
+}

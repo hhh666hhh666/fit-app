@@ -1,0 +1,104 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { operation, failed } from './src/utils/diagnostics.ts'
+
+test('同次操作复用编号，复制内容只接收完整诊断头和状态码', () => {
+  const op = operation('上传照片', 'H5', '1.2.3', true)
+  const id = op.headers['X-Operation-Id']
+  assert.match(id, /^[a-f0-9]{32}$/)
+  assert.notEqual(id, operation('上传照片', 'H5', 'dev', true).headers['X-Operation-Id'])
+  const first = op.report(200, new Headers({ 'X-Request-Id': 'a'.repeat(32) }), 0)
+  const second = op.report(502, { 'X-Request-ID': 'b'.repeat(32), 'X-Error-Id': 'canary', userId: 123456789 })
+  assert.ok(first.includes(id) && second.includes(id))
+  assert.ok(first.includes('a'.repeat(32)) && second.includes('b'.repeat(32)))
+  assert.doesNotMatch(second, /canary|123456789|业务码/)
+  assert.doesNotMatch(op.report(), /HTTP|业务码/)
+})
+
+test('旧协议与错误页', () => {
+  const op = operation('请求', 'ANDROID', 'dev', false)
+  assert.deepEqual(op.headers, {})
+  assert.equal(op.report(500), '')
+  for (const status of [413, 502, 504]) assert.ok(failed(status, 0))
+  assert.ok(failed(200, undefined))
+  assert.ok(failed(200, 503))
+  for (const code of [0, 400, 401, 403, 404, 409, 1000]) assert.ok(!failed(200, code))
+})
+
+// 用项目现有编译器加载真实请求层，只替换平台 API 和图片压缩依赖。
+import ts from 'typescript'
+import { readFileSync } from 'node:fs'
+import * as diagnostics from './src/utils/diagnostics.ts'
+
+function moduleUnderTest(path, modules, uni, fetch, window = {}) {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8')
+    .replaceAll('import.meta.env.VITE_DIAGNOSTICS_ENABLED', "'true'")
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  })
+  const exports = {}
+  const run = new Function('exports', 'require', 'uni', 'fetch', 'location', 'window', outputText)
+  run(exports, name => modules[name] ?? {}, uni, fetch, { hostname: 'appassets.androidplatform.net' }, window)
+  return exports
+}
+
+test('三张餐照第二次失败，已上传一张，停止并释放三个临时地址', async t => {
+  const urls = ['blob:1', 'blob:2', 'blob:3']
+  const released = [], uploaded = [], dialogs = [], invalidated = []
+  t.mock.method(URL, 'revokeObjectURL', url => released.push(url))
+  const uni = {
+    chooseImage: o => o.success({ tempFilePaths: urls }),
+    getStorageSync: () => 'synthetic',
+    showLoading() {}, hideLoading() {}, showToast() {},
+    showModal: o => { dialogs.push(o.content); o.complete() }
+  }
+  const fetch = async (url, init) => {
+    if (url.startsWith('blob:')) return new Response(new Blob(['photo'], { type: 'image/jpeg' }))
+    uploaded.push(init.headers.get('X-Operation-Id'))
+    return uploaded.length === 1 ? Response.json({ code: 0 })
+      : new Response('<html>CANARY</html>', { status: 502, headers: { 'X-Request-Id': 'd'.repeat(32) } })
+  }
+  const diagnosis = moduleUnderTest('./src/api/diagnosis.ts', { '@/utils/diagnostics': diagnostics }, uni, fetch)
+  const photo = moduleUnderTest('./src/utils/photo.ts', {
+    '@/api/diagnosis': diagnosis, '@/api/nutrition': { getSettings: async () => ({}) },
+    '@/api/base': { API_BASE: '/api' }, '@/api/cache': { invalidate: x => invalidated.push(x) },
+    './photo-upload': { prepareUpload: async blob => ({ blob, info: { action: 'original' } }) }
+  }, uni, fetch)
+  assert.equal(await photo.pickAndUploadPhotos('2026-12-13', 'breakfast'), 1)
+  assert.equal(uploaded.length, 2)
+  assert.match(uploaded[0], /^[a-f0-9]{32}$/)
+  assert.equal(uploaded[0], uploaded[1])
+  assert.deepEqual(released, urls)
+  assert.deepEqual(invalidated, ['diet'])
+  assert.equal(dialogs.length, 1)
+  assert.match(dialogs[0], /HTTP 502/)
+  assert.doesNotMatch(dialogs[0], /CANARY|synthetic|breakfast/)
+})
+
+test('训练超时只发一次，复制失败可选中。普通业务拒绝和登录不弹诊断', async () => {
+  const calls = [], prompts = [], dialogs = []
+  const uni = {
+    getStorageSync: () => 'synthetic',
+    request(o) {
+      calls.push(o)
+      if (o.url.endsWith('/workouts')) o.fail({ errMsg: 'request:fail timeout' })
+      else o.success({ statusCode: 200, data: { code: 400, message: '输入有误' } })
+    },
+    showToast() {},
+    showModal(o) { dialogs.push(o); o.success({ confirm: true }); o.complete() },
+    setClipboardData(o) { o.fail() }
+  }
+  const diagnosis = moduleUnderTest('./src/api/diagnosis.ts', { '@/utils/diagnostics': diagnostics },
+    uni, null, { prompt: (_, text) => prompts.push(text) })
+  const { default: request, unwrap } = moduleUnderTest('./src/api/request.ts', {
+    './diagnosis': diagnosis, '@/utils/diagnostics': diagnostics, './base': { API_BASE: '/api' }
+  }, uni)
+  await assert.rejects(unwrap(request.post('/workouts')), /结果未确认，请先查看训练日志/)
+  assert.equal(calls.length, 1)
+  assert.equal(prompts[0], dialogs[0].content)
+  assert.doesNotMatch(prompts[0], /synthetic|HTTP|业务码/)
+  await assert.rejects(unwrap(request.post('/auth/login')), /输入有误/)
+  assert.equal(calls[1].header['X-Operation-Id'], undefined)
+  await assert.rejects(unwrap(request.get('/account')), /输入有误/)
+  assert.equal(dialogs.length, 1)
+})

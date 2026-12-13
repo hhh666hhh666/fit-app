@@ -1,3 +1,4 @@
+import { apiFetch, begin, readResult } from './diagnosis'
 import request, { unwrap } from './request'
 import { mutating, read } from './cache'
 import { API_BASE } from './base'
@@ -273,14 +274,14 @@ export async function recognizeFood(blob: Blob, hint?: string | null): Promise<F
   const fd = new FormData()
   fd.append('file', blob, blob.type === 'image/png' ? 'label.png' : 'label.jpg')
   if (hint) fd.append('hint', hint)
-  const res = await fetch(`${API_BASE}/food-recognition`, {
+  const res = await apiFetch(`${API_BASE}/food-recognition`, {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: fd
-  })
+  }, begin('识别'))
   let body: { code?: number; message?: string; data?: FoodDraft } | null = null
   try {
-    body = await res.json()
+    body = await readResult(res)
   } catch {
     /* 非 JSON（如 nginx 错误页） */
   }
@@ -338,14 +339,14 @@ export async function recognizeMeal(
   if (opts?.hint) fd.append('hint', opts.hint)
   if (opts?.history?.length) fd.append('history', JSON.stringify(opts.history))
   if (opts?.reply) fd.append('reply', opts.reply)
-  const res = await fetch(`${API_BASE}/food-recognition/meal`, {
+  const res = await apiFetch(`${API_BASE}/food-recognition/meal`, {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: fd
-  })
+  }, begin('识别'))
   let body: { code?: number; message?: string; data?: MealDraft } | null = null
   try {
-    body = await res.json()
+    body = await readResult(res)
   } catch {
     /* 非 JSON（如 nginx 错误页） */
   }

@@ -248,7 +248,7 @@ function confirmDelete() {
   void run(async () => {
     const ok = await ask({
       title: '确定注销？',
-      content: '全部训练、饮食、身体、日记和照片会立刻彻底删除，无法恢复。',
+      content: '账号、在线业务数据和图片会立即删除，无法恢复。已有备份最多保留 30 天，含内部账号编号的技术日志最多保留 14 天。',
       confirmText: '注销',
       danger: true
     })
@@ -330,7 +330,7 @@ function logout() {
 
       <view class="glass danger">
         <text class="card-title">注销账号</text>
-        <text class="danger__hint">立刻彻底删除这个账号的全部数据和图片，不进回收站，无法恢复。服务器备份里最多还会留 30 天。</text>
+        <text class="danger__hint">账号、在线业务数据和图片立即删除，不进回收站，无法恢复。已有备份最多保留 30 天，含内部账号编号的技术日志最多保留 14 天。</text>
         <FtButton variant="danger" size="sm" class="danger__btn" @click="open('delete')">注销账号</FtButton>
       </view>
     </view>
