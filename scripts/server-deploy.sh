@@ -6,7 +6,7 @@
 #
 # 从部署脚本继承下来的设计（要改这里之前先读这几条）：
 #   * 数据库是**别人的容器**（quizzy-mysql，见 ADR 0005）：只检查它在跑，绝不 up / 重建 / 停止；
-#   * up -d 之前先强制备份一次（第一道保险，备份脚本由你自己补，备份对象是 fit_app 库）；
+#   * 拉取镜像前必须完成业务库备份，失败时保留现有容器和版本记录。
 #   * 等 healthcheck（无 healthcheck 的容器退回看 State.Status）；
 #   * 失败时提示核对受控摘要与兼容回滚版本。
 #
@@ -96,16 +96,21 @@ else
   exit 1
 fi
 
-# ---- 3. up -d 之前先备份一次（脚本由你自己补；没有就删掉这一步，但要知道代价）----
-# ⚠️ 补写时注意：库在**外部容器**里，得 docker exec 进 $MYSQL_CONTAINER 跑 mysqldump fit_app，
-#    而不是连 localhost:3306（宿主上 3306 只绑回环、且那是 quizzy 的映射）。
-if [ -x ./backup-mysql.sh ]; then
-  echo "==> 部署前备份"
-  ENV_FILE="$ENV_FILE" MYSQL_CONTAINER="$MYSQL_CONTAINER" bash ./backup-mysql.sh \
-    || fail "备份失败，中止部署（不带着没备份的库去跑迁移）"
-else
-  echo "==> ⚠️ 没有 backup-mysql.sh，跳过部署前备份（建议补上）"
+# ---- 3. 所有部署路径共用这一步，包括单端发布和回退 ----
+if [[ ! -f ./backup-mysql.sh || ! -s ./backup-mysql.sh || ! -x ./backup-mysql.sh ]]; then
+  echo "部署前备份脚本 backup-mysql.sh 缺失、为空或不可执行，请检查脚本和权限" >&2
+  exit 1
 fi
+echo "==> 部署前备份"
+dump=$(ENV_FILE="$ENV_FILE" MYSQL_CONTAINER="$MYSQL_CONTAINER" bash ./backup-mysql.sh --print-path) || {
+  echo "部署前备份失败，中止部署" >&2
+  exit 1
+}
+if [[ $dump != *.sql.gz || ! -f $dump || ! -s $dump ]]; then
+  echo "部署前备份未返回有效文件，中止部署" >&2
+  exit 1
+fi
+echo "部署前备份完成：$dump"
 
 # ---- 4. 拉取新镜像并替换业务容器 ----
 # 先 pull 再 up：把「拉不到镜像」这类失败挡在替换之前。

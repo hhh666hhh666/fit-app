@@ -4,9 +4,8 @@
 # 用法：
 #   bash backup-mysql.sh        # 手工跑；每日定时与「部署前钩子」调的都是它
 #
-# ⚠️ 由 server-deploy.sh 在 up -d 之前调用，那行是
-#      `bash ./backup-mysql.sh || fail "备份失败，中止部署"`
-#    —— 退出码就是「部署能不能继续」的开关，所以任何异常都必须非零退出。
+#   bash backup-mysql.sh --print-path   # 部署时仅向标准输出写入成功落盘的文件路径
+# 备份失败必须返回非零，部署脚本还会核对返回的文件。
 #
 # ⚠️ 两道保险（2026-10-19 加，起因是容器被 OOM 时留下 2.8K 的半截备份）：
 #   ① 内存闸：备份前看 quizzy-mysql 的 cgroup 余量，低于阈值就明确失败，不去撞墙；
@@ -46,7 +45,7 @@ if [ -r "$CGROUP/memory.usage_in_bytes" ] && [ -r "$CGROUP/memory.limit_in_bytes
   USAGE=$(cat "$CGROUP/memory.usage_in_bytes")
   LIMIT=$(cat "$CGROUP/memory.limit_in_bytes")
   HEADROOM=$(((LIMIT - USAGE) / 1048576))
-  echo "ℹ️ 容器 $MYSQL_CONTAINER 内存余量 ${HEADROOM}MB（阈值 ${MIN_HEADROOM_MB}MB）"
+  echo "ℹ️ 容器 $MYSQL_CONTAINER 内存余量 ${HEADROOM}MB（阈值 ${MIN_HEADROOM_MB}MB）" >&2
   if [ "$HEADROOM" -lt "$MIN_HEADROOM_MB" ]; then
     echo "❌ 余量不足 ${MIN_HEADROOM_MB}MB（$((USAGE / 1048576))MB / $((LIMIT / 1048576))MB），" \
       "跳过备份以免把共用 MySQL 顶到 OOM" >&2
@@ -65,10 +64,9 @@ docker exec -e MYSQL_PWD="$ROOT_PW" "$MYSQL_CONTAINER" \
   mysqldump -uroot --single-transaction --default-character-set=utf8mb4 "$DB" \
   | gzip > "$TMP"
 
-# 两道校验。别省：管道里的失败很容易被「命令返回 0」骗过去，
-# 而一个 0 字节的「备份」比没有备份更危险——它看起来是成功的。
-gzip -t "$TMP"
-if [ ! -s "$TMP" ]; then
+# 空输入也会生成非空 gzip。完整解压校验 CRC，pipefail 保留解压错误。
+bytes=$(gzip -dc -- "$TMP" | wc -c)
+if (( bytes == 0 )); then
   echo "❌ 备份文件为空：$TMP" >&2
   exit 1
 fi
@@ -78,4 +76,8 @@ trap - EXIT
 # 保留最近 $KEEP 份
 ls -1t "$BACKUP_DIR"/${DB}-*.sql.gz 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
 
-echo "✅ 库备份完成：$OUT（$(du -h "$OUT" | cut -f1)）"
+if [[ ${1:-} == --print-path ]]; then
+  printf '%s\n' "$OUT"
+else
+  echo "✅ 库备份完成：$OUT（$(du -h "$OUT" | cut -f1)）"
+fi
