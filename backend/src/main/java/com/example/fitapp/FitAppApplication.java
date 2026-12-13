@@ -12,8 +12,12 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class FitAppApplication {
 
     public static void main(String[] args) {
-        boolean safe = "classpath:logback-safe.xml".equals(System.getenv("LOGGING_CONFIG"));
-        if (safe) SafeLog.bootstrap();
+        // 新版自行加载随 JAR 交付的配置。旧镜像忽略专用开关，仍能用当前编排启动。
+        boolean safe = Boolean.parseBoolean(System.getenv("FITAPP_SAFE_LOG"));
+        if (safe) {
+            SafeLog.bootstrap();
+            System.setProperty("logging.config", "classpath:logback-safe.xml");
+        }
         try {
             SpringApplication.run(FitAppApplication.class, args);
             if (safe) SafeLog.started();

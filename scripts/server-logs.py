@@ -52,12 +52,17 @@ def directory(path):
         raise OSError("invalid directory")
 
 
-def inventory(path):
+def inventory(path, window=None):
     directory(path)
     for entry in sorted(path.iterdir()):
         match = NAME.fullmatch(entry.name)
         if not match and re.fullmatch(r"probe-\d+\.tmp", entry.name):
             continue
+        if match and window is not None:
+            start, end = window
+            date = bucket(match)
+            if date >= end or date + DAY <= start:
+                continue
         info = entry.lstat()
         if not match or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise OSError("unmanaged file")
@@ -88,6 +93,49 @@ def check_handles(expired):
             continue
 
 
+def sync_directory(folder):
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def unlink_checked(path, key):
+    # 只核验目标 inode。活跃文件与探针的增删不影响结论。
+    with open_regular(path) as stream:
+        info = os.fstat(stream.fileno())
+        if (info.st_dev, info.st_ino) != key or not os.path.samestat(info, path.lstat()):
+            raise OSError("changed")
+        path.unlink()
+        if os.fstat(stream.fileno()).st_nlink != 0:
+            raise OSError("linked")
+        sync_directory(path.parent)
+    if os.path.lexists(path):
+        raise OSError("reappeared")
+
+
+def discard_temp(path, info):
+    key = info.st_dev, info.st_ino
+    check_handles({key})
+    unlink_checked(path, key)
+    check_handles({key})
+
+
+def reap_probes(folder):
+    for path in folder.glob("probe-*.tmp"):
+        if not re.fullmatch(r"probe-\d+\.tmp", path.name):
+            continue
+        try:
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size:
+                raise OSError("invalid probe")
+            if time.time() - info.st_mtime >= 300:
+                discard_temp(path, info)
+        except FileNotFoundError:
+            continue  # 应用已在本轮巡检结束时移除
+
+
 def archive_idle(folder):
     # 写线程已经关掉旧桶，停机后也可能遗留未压缩的最后一片。
     # 只处理未到期且已过日切的普通文件。原件被占用或压缩未完成则留待复核。
@@ -98,25 +146,46 @@ def archive_idle(folder):
         check_handles({key})
         target = path.with_suffix(".log.gz")
         temp = path.with_suffix(".log.0.tmp")
-        if target.exists():
-            raise OSError("duplicate")
-        with open_regular(path) as source, temp.open("xb") as output:
-            with gzip.GzipFile(filename="", mode="wb", fileobj=output) as archive:
-                shutil.copyfileobj(source, archive)
-            output.flush()
-            os.fsync(output.fileno())
-        latest = path.lstat()
-        if (latest.st_dev, latest.st_ino, latest.st_size) != (*key, info.st_size):
-            raise OSError("changed")
-        temp.rename(target)
-        path.unlink()
+        # 仅清理本脚本生成的 .0.tmp，要求原件仍在且没有其他进程占用。
+        if os.path.lexists(temp):
+            discard_temp(temp, temp.lstat())
+        if os.path.lexists(target):
+            # 上一轮在发布归档与删除原件之间中断。内容完全一致才完成切换。
+            with open_regular(path) as source, open_regular(target) as raw, gzip.GzipFile(fileobj=raw) as archive:
+                while True:
+                    part = source.read(65536)
+                    if archive.read(65536) != part:
+                        raise OSError("conflicting archive")
+                    if not part:
+                        break
+        else:
+            created = None
+            try:
+                with open_regular(path) as source, temp.open("xb") as output:
+                    created = os.fstat(output.fileno())
+                    with gzip.GzipFile(filename="", mode="wb", fileobj=output) as archive:
+                        shutil.copyfileobj(source, archive)
+                    output.flush()
+                    os.fsync(output.fileno())
+                latest = path.lstat()
+                if not os.path.samestat(latest, info) or latest.st_size != info.st_size:
+                    raise OSError("changed")
+                temp.rename(target)
+                created = None
+            finally:
+                if created is not None:
+                    discard_temp(temp, created)
+        sync_directory(folder)
+        check_handles({key})
+        unlink_checked(path, key)
 
 
 def clean():
     directory(ROOT)
     directory(ROOT / "current")
     expired = {}
-    for folder in ROOT.iterdir():
+    folders = list(ROOT.iterdir())
+    for folder in folders:
         if folder.name != "current" and not re.fullmatch(r"isolated-\d{14}", folder.name):
             raise OSError("unexpected directory")
         for path, match, info in inventory(folder):
@@ -125,26 +194,11 @@ def clean():
             if bucket(match) + 13 * DAY <= now():
                 expired[info.st_dev, info.st_ino] = path
     check_handles(expired)
-    remaining = {}
     for key, path in expired.items():
-        remaining[path.parent] = remaining.get(path.parent, 0) + path.stat().st_blocks
-    baseline = {folder: sum(entry.lstat().st_blocks for entry in folder.iterdir()) for folder in remaining}
-    for key, path in expired.items():
-        with open_regular(path) as stream:
-            info = os.fstat(stream.fileno())
-            if (info.st_dev, info.st_ino) != key:
-                raise OSError("changed")
-            path.unlink()
-            if os.fstat(stream.fileno()).st_nlink != 0:
-                raise OSError("linked")
-            os.fsync(stream.fileno())
-        if path.exists():
-            raise OSError("reappeared")
+        unlink_checked(path, key)
     check_handles(expired)
-    for folder, released in remaining.items():
-        after = sum(entry.lstat().st_blocks for entry in folder.iterdir())
-        if baseline[folder] - after < released:
-            raise OSError("space reclamation unconfirmed")
+    for folder in folders:
+        reap_probes(folder)
     archive_idle(ROOT / "current")
     print("已核验到期文件与打开句柄，清理", len(expired), "份")
 
@@ -158,6 +212,11 @@ def open_regular(path):
     return stream
 
 
+def access_snapshot(files):
+    return {path: (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+            for path, match, info in files if match[1] == "access"}
+
+
 def scan(args, start, end, user):
     deadline = time.monotonic() + 5
     remaining = 64 * 1024 * 1024
@@ -166,12 +225,14 @@ def scan(args, start, end, user):
     resume = start
     link = user is not None or args.operation is not None
     directory(ROOT)
-    files = list(inventory(ROOT / "current"))
+    folder = ROOT / "current"
+    try:
+        files = list(inventory(folder, (start, end)))
+    except FileNotFoundError:
+        return [], "扫描时文件发生变化，请重查"
     # 先扫描所有相交的访问桶，完成主体核验后才能拼接错误详情。
     for path, match, _ in files:
         kind, date = match[1], bucket(match)
-        if date >= end or date + DAY <= start:
-            continue
         if kind != args.category and not (link and kind == "access"):
             continue
         if (match[4] or "").endswith(".tmp"):
@@ -179,7 +240,12 @@ def scan(args, start, end, user):
             continue
         if date + 13 * DAY <= now():
             return [], "已过期"
-        with open_regular(path) as raw:
+        try:
+            raw = open_regular(path)
+        except FileNotFoundError:
+            interrupted = "扫描时文件发生变化"
+            continue
+        with raw:
             with (gzip.GzipFile(fileobj=raw) if match[4] else raw) as stream:
                 while True:
                     if date + 13 * DAY <= now():
@@ -187,7 +253,11 @@ def scan(args, start, end, user):
                     if time.monotonic() >= deadline or remaining <= 0 or len(hits) >= 100:
                         interrupted = "扫描截断"
                         break
-                    line = stream.readline(min(remaining, 32769))
+                    try:
+                        line = stream.readline(min(remaining, 32769))
+                    except (EOFError, gzip.BadGzipFile, zlib.error):
+                        interrupted = "压缩文件损坏或截断"
+                        break
                     if not line:
                         break
                     remaining -= len(line)
@@ -230,9 +300,13 @@ def scan(args, start, end, user):
                                   isinstance(v, str) and re.fullmatch(r"[\w.,:+-]{1,160}", v, re.ASCII))})
         if interrupted == "扫描截断":
             break
-    if args.operation and any(path.stat().st_size != info.st_size
-                              for path, match, info in files if match[1] == "access"):
-        interrupted = "扫描时文件发生变化"
+    if args.operation:
+        try:
+            latest = access_snapshot(inventory(folder, (start, end)))
+            if latest != access_snapshot(files):
+                interrupted = "扫描时文件发生变化"
+        except FileNotFoundError:
+            interrupted = "扫描时文件发生变化"
     if args.operation and len(subjects - {None}) > 1:
         return [], "多主体冲突"
     if args.operation and (interrupted or None in subjects):

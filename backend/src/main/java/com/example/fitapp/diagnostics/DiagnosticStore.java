@@ -27,7 +27,7 @@ final class DiagnosticStore {
     private final Thread writer = Thread.ofPlatform().daemon().name("diagnostic-writer").unstarted(this::drain);
     private final String version;
     private final boolean identity;
-    private final long baseMillis = System.currentTimeMillis(), baseNanos = System.nanoTime();
+    private final ClockGuard clock = new ClockGuard(System::currentTimeMillis, System::nanoTime);
     private volatile long checked;
     private volatile boolean stopping;
     private int bytes;
@@ -121,11 +121,6 @@ final class DiagnosticStore {
         return last != 0 && System.nanoTime() - last < MINUTES.toNanos(5);
     }
 
-    private boolean clockSane() {
-        return Math.abs(System.currentTimeMillis() - baseMillis
-                - NANOSECONDS.toMillis(System.nanoTime() - baseNanos)) < 2000;
-    }
-
     private synchronized void suspend() {
         checked = 0;
         generation++;
@@ -139,7 +134,8 @@ final class DiagnosticStore {
     private void inspect() {
         long start = System.nanoTime();
         try {
-            if (clockSane() && files.inspect(LocalDate.now(ZoneOffset.UTC))) checked = start;
+            if (clock.check(true) && files.inspect(LocalDate.now(ZoneOffset.UTC))
+                    && clock.check(false)) checked = start;
             else suspend();
         } catch (Exception failure) {
             suspend();
@@ -167,7 +163,7 @@ final class DiagnosticStore {
                     entry = queue.poll(1, SECONDS);
                     Instant now = Instant.now();
                     LocalDate today = LocalDate.ofInstant(now, ZoneOffset.UTC);
-                    if (!healthy() || !clockSane()) {
+                    if (!healthy() || !clock.check(false)) {
                         files.close();
                         if (entry != null) dropped.get(entry.channel).increment();
                         if (checked != 0) {
@@ -183,12 +179,12 @@ final class DiagnosticStore {
                         continue;
                     }
                     Entry current = entry;
-                    files.write(entry.channel, today, () -> {
-                        Instant written = Instant.now();
-                        if (!healthy() || current.generation != generation || !clockSane()
+                    boolean saved = files.write(entry.channel, today, written -> {
+                        if (!healthy() || current.generation != generation || !clock.check(false)
                                 || !withinWindow(current.start, written)) return null;
                         return "{\"time\":\"" + written + "\"," + current.json.substring(1);
                     });
+                    if (!saved) dropped.get(entry.channel).increment();
                 } catch (InterruptedException done) {
                     Thread.currentThread().interrupt();
                     break;

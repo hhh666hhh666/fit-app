@@ -128,12 +128,12 @@ mvn -B -ntp spring-boot:run
 
 ## 请求诊断开关
 
-[生产编排](../../docker-compose.prod.yml)指定 `logback-safe.xml` 与 INFO，控制台只输出受控运行摘要。生产启动必须保留该配置，禁止把凭据放入 JVM 命令行或 `JAVA_TOOL_OPTIONS`。本地默认日志配置只用于合成数据。
+[生产编排](../../docker-compose.prod.yml)通过 `FITAPP_SAFE_LOG=true` 启用新版镜像内的 `logback-safe.xml` 与 INFO，控制台只输出受控运行摘要。请勿在共享编排中设置 `LOGGING_CONFIG` 指向新版专有资源，旧镜像回退时没有该文件。生产启动必须保留该配置，禁止把凭据放入 JVM 命令行或 `JAVA_TOOL_OPTIONS`。本地默认日志配置只用于合成数据。
 
 | 配置 | 默认值 | 启用条件 |
 |---|---|---|
 | `FITAPP_DIAGNOSTICS_ENABLED` | false | 后端请求追踪和结构化文件。先通过[宿主检查](../../deploy/README.md#技术日志) |
-| `FITAPP_DIAGNOSTICS_PEER` | 空 | 只填写隔离网络中 Web 容器的实际 TCP 对端 IP。留空或地址变化时后端生成新编号 |
+| `FITAPP_DIAGNOSTICS_PEER` | 空 | 只填写隔离网络中 Web 容器的实际 TCP 对端 IP。留空或地址变化时后端生成新编号。部署后检查运行中的 Web 地址，失配时告警，不自动信任新地址 |
 | `FITAPP_DIAGNOSTICS_IDENTITY` | false | 依赖追踪开关。完成告知、清理与旧客户端验证后才允许开启 |
 | `VITE_DIAGNOSTICS_ENABLED` | false | 构建 H5、内置端和管理端时设为 true。发布流水线通过同名仓库变量传给 Web 构建，先部署兼容服务端 |
 

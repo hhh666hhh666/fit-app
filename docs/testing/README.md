@@ -45,7 +45,7 @@ npm run build
 
 ## 技术日志
 
-在仓库根目录执行 `node --experimental-strip-types --test frontend/diagnostics.test.mjs` 和 `python3 -B scripts/test-server-logs.py`。句柄测试需要 Linux 的 /proc。部署前按 [RFC 0002 第 7 节](../rfc/0002-logging.md) 分别记录容器、双层代理、真实浏览器、Android WebView 和同规格负载的结果。进度见[验收记录](../todo/2026-12-13-TODO-日志首期验收.md)。
+在仓库根目录执行 `node --experimental-strip-types --test frontend/diagnostics.test.mjs` 和 `python3 -B scripts/test-server-logs.py`。句柄测试需要 Linux 的 /proc。CI 使用无网络的 Python 容器运行，避免依赖宿主进程权限。另运行 `bash scripts/test-log-deploy.sh`，用模拟 Docker、cron 和真实文件锁核对回退调用、代理匹配、锁释放及超时分类。部署前按 [RFC 0002 第 7 节](../rfc/0002-logging.md) 分别记录容器、双层代理、真实浏览器、Android WebView 和同规格负载的结果。进度见[验收记录](../todo/2026-12-13-TODO-日志首期验收.md)。
 
 ## 文档检查脚本
 

@@ -69,7 +69,7 @@ public final class SafeLog extends AppenderBase<ILoggingEvent> {
         if (app && event.getMessage() != null && EVENTS.contains(event.getMessage())) {
             reason = event.getMessage();
             Object[] args = event.getArgumentArray();
-            if (args != null && args.length > 0 && args[0] instanceof Integer value) count = value;
+            if (args != null && args.length > 0 && args[0] instanceof Number value) count = value.longValue();
             if (reason.equals("PHOTO_MOUNT_MISSING") || reason.equals("JWT_DEFAULT_SECRET")) summary(reason, 0);
         } else {
             if (!event.getLevel().isGreaterOrEqual(Level.WARN)) return;

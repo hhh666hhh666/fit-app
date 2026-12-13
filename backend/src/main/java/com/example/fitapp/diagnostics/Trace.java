@@ -126,7 +126,8 @@ public final class Trace {
             route = switch (path) {
                 case "/api/account/delete" -> "closeAccount";
                 case "/api/workouts" -> method.equals("POST") ? "saveWorkout" : "workouts";
-                default -> path.contains("photo") || path.contains("avatar") || path.endsWith("/image") || path.endsWith("/media") ? "image" : group;
+                default -> path.contains("photo") || path.contains("avatar") || path.endsWith("/image")
+                        || path.endsWith("/media") || path.endsWith("/thumb") ? "image" : group;
             };
         }
     }

@@ -1,3 +1,4 @@
+import { pushBack } from '@/utils/backStack'
 import { operation, failed, type Action } from '@/utils/diagnostics'
 
 export function begin(action: Action, allowed = true) {
@@ -6,11 +7,45 @@ export function begin(action: Action, allowed = true) {
     allowed && import.meta.env.VITE_DIAGNOSTICS_ENABLED === 'true')
 }
 
+// APK 不依赖 WebChromeClient 的 JS 对话框。只读文本域保留换行，长按也能选取。
+function manualCopy(text: string) {
+  const doc = window.document
+  if (doc.querySelector('.diagnostic-copy')) return
+  const dialog = doc.createElement('dialog')
+  dialog.className = 'diagnostic-copy'
+  dialog.setAttribute('aria-label', '手动复制诊断信息')
+  const label = doc.createElement('label')
+  label.textContent = '请长按或选中下方诊断信息复制'
+  const area = doc.createElement('textarea')
+  area.readOnly = true
+  area.rows = 10
+  area.value = text
+  label.append(area)
+  const button = doc.createElement('button')
+  button.type = 'button'
+  button.textContent = '关闭'
+  dialog.append(label, button)
+  const previous = doc.activeElement
+  const close = () => {
+    unregister()
+    dialog.remove()
+    if (previous && previous instanceof HTMLElement) previous.focus()
+  }
+  const unregister = pushBack(close)
+  button.onclick = close
+  dialog.oncancel = event => { event.preventDefault(); close() }
+  doc.body.append(dialog)
+  if (typeof dialog.showModal === 'function') dialog.showModal()
+  else dialog.setAttribute('open', '')
+  area.focus()
+  area.select()
+}
+
 let visible = false
 export function offerCopy(title: string, text: string) {
   if (!text || visible) return
   visible = true
-  const fallback = () => window.prompt('请选中并复制诊断信息', text)
+  const fallback = () => manualCopy(text)
   try {
     uni.showModal({
       title, content: text, confirmText: '复制诊断', cancelText: '关闭',
@@ -20,7 +55,10 @@ export function offerCopy(title: string, text: string) {
       },
       complete: () => { visible = false }
     })
-  } catch { visible = false }
+  } catch {
+    visible = false
+    fallback()
+  }
 }
 
 // 只包装本站接口。正文仍由调用方读取一次，图片保持流式传输。

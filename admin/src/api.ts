@@ -1,5 +1,6 @@
 import { operation, failed } from '@shared/diagnostics'
-import { ElMessage } from 'element-plus'
+import { h } from 'vue'
+import { ElInput, ElMessage, ElMessageBox } from 'element-plus'
 import { router } from './router'
 import type { Result } from './types'
 
@@ -37,10 +38,29 @@ function diagnose(url: string) {
     import.meta.env.VITE_DIAGNOSTICS_ENABLED === 'true' && !url.startsWith('/auth/'))
 }
 
+let showingReport = false
 function offerCopy(report: string) {
-  if (!report) return
-  const text = window.prompt('请求失败，可选中复制诊断信息，确认后尝试复制', report)
-  if (text !== null) void navigator.clipboard?.writeText(report).catch(() => window.prompt('请手动复制', report))
+  if (!report || showingReport) return
+  showingReport = true
+  void ElMessageBox({
+    title: '请求失败，可选中诊断信息复制',
+    message: h(ElInput, {
+      type: 'textarea', modelValue: report, readonly: true, rows: 10,
+      'aria-label': '诊断信息', onFocus: (event: FocusEvent) => (event.target as HTMLTextAreaElement).select()
+    }),
+    showCancelButton: true,
+    confirmButtonText: '复制诊断',
+    cancelButtonText: '关闭',
+    beforeClose: async (action, instance, done) => {
+      if (action !== 'confirm') return done()
+      try {
+        await navigator.clipboard.writeText(report)
+        done()
+      } catch {
+        instance.title = '复制失败，请手动选中下方文本复制'
+      }
+    }
+  }).catch(() => {}).finally(() => { showingReport = false })
 }
 
 type Query = Record<string, string | number | boolean | null | undefined>

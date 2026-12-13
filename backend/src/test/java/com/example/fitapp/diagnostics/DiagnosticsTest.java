@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -21,13 +22,98 @@ class DiagnosticsTest {
     @Test
     void independentLoggerWritesOnlyControlledLines(@TempDir Path dir) throws Exception {
         try (DailyFiles files = new DailyFiles(dir)) {
-            files.write(DailyFiles.Channel.access, LocalDate.now(ZoneOffset.UTC), () -> "{\"ok\":1}");
+            files.write(DailyFiles.Channel.access, LocalDate.now(ZoneOffset.UTC), written -> "{\"ok\":1}");
         }
         try (var list = Files.list(dir)) {
             Path path = list.findFirst().orElseThrow();
             assertTrue(DailyFiles.current(path.getFileName().toString(), LocalDate.now(ZoneOffset.UTC)));
             assertEquals("{\"ok\":1}\n", Files.readString(path));
         }
+    }
+
+    @Test
+    void driftIsBoundedAndClockStepsRequireTwoStableInspections() {
+        AtomicLong wall = new AtomicLong(1_000_000);
+        AtomicLong nanos = new AtomicLong();
+        var clock = new ClockGuard(wall::get, nanos::get);
+        for (int i = 0; i < 1440; i++) {
+            wall.addAndGet(60_006);
+            nanos.addAndGet(60_000_000_000L);
+            assertTrue(clock.check(true));
+        }
+        for (int jump : new int[]{3000, -3000}) {
+            wall.addAndGet(jump);
+            assertFalse(clock.check(false));
+            assertFalse(clock.check(true));
+            for (int i = 1; i <= 2; i++) {
+                wall.addAndGet(60_000);
+                nanos.addAndGet(60_000_000_000L);
+                assertFalse(clock.check(false));
+                assertEquals(i == 2, clock.check(true));
+            }
+            assertTrue(clock.check(false));
+        }
+    }
+
+    @Test
+    void lateEntryAndMidnightDoNotAbortFollowingWrites(@TempDir Path dir) throws Exception {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        try (DailyFiles files = new DailyFiles(dir)) {
+            assertTrue(files.write(DailyFiles.Channel.access, today.minusDays(1), now -> "first"));
+            assertFalse(files.write(DailyFiles.Channel.access, today, now -> null));
+            assertTrue(files.write(DailyFiles.Channel.access, today, now -> "next"));
+        }
+        assertEquals(java.util.List.of("first", "next"), Files.readAllLines(dir.resolve("access-" + today + ".0.log")));
+        assertFalse(Files.exists(dir.resolve("access-" + today.minusDays(1) + ".0.log")));
+    }
+
+    @Test
+    void emptyCrashProbeDoesNotBlockRecoveryButUnsafeFilesDo(@TempDir Path dir) throws Exception {
+        var today = LocalDate.now(ZoneOffset.UTC);
+        try (DailyFiles files = new DailyFiles(dir)) {
+            Path probe = Files.createFile(dir.resolve("probe-1.tmp"));
+            assertTrue(files.checkDirectory(today));
+            Files.writeString(probe, "unexpected");
+            assertFalse(files.checkDirectory(today));
+            Files.delete(probe);
+            for (LocalDate date : java.util.List.of(today.plusDays(1), today.minusDays(13))) {
+                Path invalid = Files.createFile(dir.resolve("access-" + date + ".0.log"));
+                assertFalse(files.checkDirectory(today));
+                Files.delete(invalid);
+            }
+            assertTrue(files.checkDirectory(today));
+        }
+    }
+
+    @Test
+    void eventCountsAcceptLongButNeverParseFreeText() {
+        var store = org.mockito.Mockito.mock(DiagnosticStore.class);
+        var event = new ch.qos.logback.classic.spi.LoggingEvent();
+        event.setLoggerName("com.example.fitapp.module.trash.service.TrashCleaner");
+        event.setLevel(ch.qos.logback.classic.Level.INFO);
+        event.setMessage("TRASH_CLEANED");
+        Object[] values = {3_000_000_000L};
+        event.setArgumentArray(values);
+        DiagnosticStore previous = SafeLog.store;
+        SafeLog.store = store;
+        try {
+            var appender = new SafeLog();
+            appender.append(event);
+            org.mockito.Mockito.verify(store).running("APP", "TRASH_CLEANED", "INFO", 3_000_000_000L, null);
+            values[0] = "synthetic-only";
+            appender.append(event);
+            org.mockito.Mockito.verify(store).running("APP", "TRASH_CLEANED", "INFO", 0L, null);
+        } finally {
+            SafeLog.store = previous;
+        }
+    }
+
+    @Test
+    void thumbsUseImageRoute() {
+        var req = new MockHttpServletRequest("GET", "/api/trash/12/thumb");
+        var trace = new Trace(req, false);
+        match(trace, req, "/api/trash/{id}/thumb");
+        assertEquals("image", trace.route);
     }
 
     @Test

@@ -76,7 +76,18 @@ test('三张餐照第二次失败，已上传一张，停止并释放三个临�
 })
 
 test('训练超时只发一次，复制失败可选中。普通业务拒绝和登录不弹诊断', async () => {
-  const calls = [], prompts = [], dialogs = []
+  const calls = [], dialogs = []
+  const elements = {}
+  let dismissed = false
+  const document = {
+    querySelector: () => null, body: { append() {} },
+    createElement(tag) {
+      return (elements[tag] = {
+        append() {}, setAttribute(name, value) { this[name] = value },
+        focus() {}, select() { this.selected = true }, remove() { this.removed = true }
+      })
+    }
+  }
   const uni = {
     getStorageSync: () => 'synthetic',
     request(o) {
@@ -88,15 +99,22 @@ test('训练超时只发一次，复制失败可选中。普通业务拒绝和�
     showModal(o) { dialogs.push(o); o.success({ confirm: true }); o.complete() },
     setClipboardData(o) { o.fail() }
   }
-  const diagnosis = moduleUnderTest('./src/api/diagnosis.ts', { '@/utils/diagnostics': diagnostics },
-    uni, null, { prompt: (_, text) => prompts.push(text) })
+  const diagnosis = moduleUnderTest('./src/api/diagnosis.ts', {
+    '@/utils/diagnostics': diagnostics,
+    '@/utils/backStack': { pushBack: () => () => { dismissed = true } }
+  }, uni, null, { document })
   const { default: request, unwrap } = moduleUnderTest('./src/api/request.ts', {
     './diagnosis': diagnosis, '@/utils/diagnostics': diagnostics, './base': { API_BASE: '/api' }
   }, uni)
   await assert.rejects(unwrap(request.post('/workouts')), /结果未确认，请先查看训练日志/)
   assert.equal(calls.length, 1)
-  assert.equal(prompts[0], dialogs[0].content)
-  assert.doesNotMatch(prompts[0], /synthetic|HTTP|业务码/)
+  assert.equal(elements.textarea.value, dialogs[0].content)
+  assert.ok(elements.textarea.readOnly && elements.textarea.selected)
+  assert.equal(elements.dialog.open, '')
+  assert.match(elements.textarea.value, /\nANDROID\n/)
+  assert.doesNotMatch(elements.textarea.value, /synthetic|HTTP|业务码/)
+  elements.button.onclick()
+  assert.ok(dismissed && elements.dialog.removed)
   await assert.rejects(unwrap(request.post('/auth/login')), /输入有误/)
   assert.equal(calls[1].header['X-Operation-Id'], undefined)
   await assert.rejects(unwrap(request.get('/account')), /输入有误/)

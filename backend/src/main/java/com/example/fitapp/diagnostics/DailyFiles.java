@@ -16,6 +16,7 @@ import java.time.*;
 import java.util.EnumMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+import java.util.function.Function;
 
 /** 只由写线程使用。独立上下文防止 appender 故障回流到业务日志。 */
 final class DailyFiles implements AutoCloseable {
@@ -27,6 +28,7 @@ final class DailyFiles implements AutoCloseable {
 
     private static final Pattern NAME = Pattern.compile(
             "(?:access|running|error|perf)-([0-9]{4}-[0-9]{2}-[0-9]{2})[.][0-9]+[.]log(?:[.]gz|[.][0-9]+[.]tmp)?");
+    private static final Pattern PROBE = Pattern.compile("probe-[0-9]+[.]tmp");
     final Path root;
     private final EnumMap<Channel, Logger> outputs = new EnumMap<>(Channel.class);
     private final AtomicBoolean broken = new AtomicBoolean();
@@ -48,10 +50,25 @@ final class DailyFiles implements AutoCloseable {
         }
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !Files.isWritable(root)
                 || Files.getFileStore(root).getUsableSpace() < 100L * 1024 * 1024) return false;
+        return checkDirectory(today);
+    }
+
+    boolean checkDirectory(LocalDate today) throws IOException {
         try (var files = Files.newDirectoryStream(root)) {
             for (Path file : files) {
-                if (!current(file.getFileName().toString(), today)
-                        || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return false;
+                String name = file.getFileName().toString();
+                if (PROBE.matcher(name).matches()) {
+                    // 仅允许巡检自身创建的空文件。宿主负责清除意外中断的旧探针。
+                    try {
+                        var attrs = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class,
+                                LinkOption.NOFOLLOW_LINKS);
+                        if (!attrs.isRegularFile() || attrs.size() != 0) return false;
+                    } catch (NoSuchFileException removed) {
+                        // 与宿主清理并发。
+                    }
+                } else if (!current(name, today) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                    return false;
+                }
             }
         }
         Path probe = Files.createTempFile(root, "probe-", ".tmp");
@@ -63,7 +80,33 @@ final class DailyFiles implements AutoCloseable {
         if (!today.equals(day) || broken.get()) close();
     }
 
-    void write(Channel channel, LocalDate today, java.util.function.Supplier<String> record) throws IOException {
+    /** false 仅丢弃当前条目。日期切换关闭旧输出并用新日重试一次。 */
+    boolean write(Channel channel, LocalDate today, Function<Instant, String> record) throws IOException {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Logger logger = output(channel, today);
+            Instant written = Instant.now();
+            LocalDate actual = LocalDate.ofInstant(written, ZoneOffset.UTC);
+            if (!today.equals(actual)) {
+                close();
+                today = actual;
+                continue;
+            }
+            String json = record.apply(written);
+            if (json == null) return false;
+            LocalDate finalDay = LocalDate.now(ZoneOffset.UTC);
+            if (!today.equals(finalDay)) {
+                close();
+                today = finalDay;
+                continue;
+            }
+            logger.info(json);
+            if (broken.get()) throw new IOException();
+            return true;
+        }
+        return false;
+    }
+
+    private Logger output(Channel channel, LocalDate today) throws IOException {
         idle(today);
         if (context == null) {
             day = today;
@@ -76,11 +119,8 @@ final class DailyFiles implements AutoCloseable {
             context.start();
         }
         Logger logger = outputs.computeIfAbsent(channel, this::open);
-        if (broken.get() || !today.equals(LocalDate.now(ZoneOffset.UTC))) throw new IOException();
-        String json = record.get();
-        if (json == null) throw new IOException();
-        logger.info(json);
         if (broken.get()) throw new IOException();
+        return logger;
     }
 
     private Logger open(Channel channel) {
