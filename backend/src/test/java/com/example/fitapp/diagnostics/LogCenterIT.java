@@ -27,7 +27,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class LogCenterIT {
     @Container
-    static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8").withDatabaseName("fit_app");
+    static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8").withDatabaseName("fit_app")
+            .withCommand("--log-bin=mysql-bin", "--server-id=1", "--binlog-format=ROW",
+                    "--binlog-expire-logs-seconds=2592000");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -71,6 +73,43 @@ class LogCenterIT {
     }
 
     @Test
+    void legacyProofOnlyAllowsZeroOnIsolatedServerWithoutBinlog() throws Exception {
+        try (var isolated = new MySQLContainer<>("mysql:8").withCommand("--skip-log-bin")) {
+            isolated.start();
+            var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                    isolated.getJdbcUrl(), isolated.getUsername(), isolated.getPassword());
+            long now = System.currentTimeMillis() / 1000;
+            var status = new LogStatus(root);
+            Files.writeString(root.resolve("retention"), now + " " + (now+3600) + " 0 0 0 0 0 0 0");
+            assertThat(status.migrate(source)).isFalse();
+            Files.writeString(root.resolve("file"), "file " + (now - now%3600) + " " + now + " " + now + " OK 0");
+            Files.writeString(root.resolve("db"), "db " + (now - (now-300)%3600) + " " + now + " 0 DISABLED 0");
+            assertThat(status.migrate(source)).isTrue();
+        }
+    }
+
+    private static void setGlobal(String setting) throws Exception {
+        var result = mysql.execInContainer("bash", "-c",
+                "MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\" mysql -uroot -e 'SET GLOBAL " + setting + "'");
+        assertThat(result.getExitCode()).isZero();
+    }
+
+    private void drift(LogStatus status, String change, String restore) throws Exception {
+        var guard = new LogIndex(status, index, true);
+        try {
+            guard.inspect();
+            assertThat(guard.ready()).isTrue();
+            setGlobal(change);
+            assertThat(status.migrate(db.getDataSource())).isFalse();
+            guard.inspect();
+            assertThat(guard.ready()).isFalse();
+        } finally {
+            setGlobal(restore);
+            guard.close();
+        }
+    }
+
+    @Test
     void migrationQueueTransitionsAndCapacity() throws Exception {
         var status = new LogStatus(root);
         assertThat(status.migrate(db.getDataSource())).isFalse();
@@ -79,13 +118,24 @@ class LogCenterIT {
         assertThat(status.migrate(db.getDataSource())).isFalse();
         assertThat(db.queryForList("SHOW TABLES LIKE 'log_error_%'")).isEmpty();
         Files.writeString(root.resolve("retention"), at + " " + (at+3600) + " 0 0 0 0 0 0 0");
+        Files.writeString(root.resolve("file"), "file " + (at - at%3600) + " " + at + " " + at + " OK 0");
+        Files.writeString(root.resolve("db"), "db " + (at - (at-300)%3600) + " " + at + " 0 DISABLED 0");
+        assertThat(status.migrate(db.getDataSource())).isFalse();
+        Files.writeString(root.resolve("retention"), "recovery-v1 " + at + " " + (at+3600) + " 2592000 0 0 0 0 0 0");
         assertThat(status.migrate(db.getDataSource())).isTrue();
+        assertThat(status.migrate(db.getDataSource())).isFalse();
         Files.createFile(root.resolve("db-required"));
         Files.writeString(root.resolve("db"), "db " + (at - (at-300)%3600) + " " + at + " " + at + " OK 0");
+        assertThat(status.migrate(db.getDataSource())).isTrue();
+        drift(status, "binlog_expire_logs_seconds=2591999", "binlog_expire_logs_seconds=2592000");
+        drift(status, "binlog_expire_logs_auto_purge=OFF", "binlog_expire_logs_auto_purge=ON");
+        drift(status, "general_log=ON", "general_log=OFF");
+        drift(status, "slow_query_log=ON", "slow_query_log=OFF");
         var guard = new LogIndex(status, index, true);
         try {
             guard.inspect();
             assertThat(guard.ready()).isTrue();
+            var lease = guard.requireReady();
             var first = event("get.account","1.0.0",now);
             try (var requests = Executors.newFixedThreadPool(10)) {
                 requests.submit(() -> guard.offer(first));
@@ -93,22 +143,22 @@ class LogCenterIT {
             }
             org.awaitility.Awaitility.await().atMost(30,TimeUnit.SECONDS).until(() ->
                     db.queryForObject("SELECT COUNT(*) FROM log_error_event",Integer.class) == 100);
-            assertThat(index.append(first,guard)).isEqualTo(ErrorIndex.Saved.DUPLICATE);
+            assertThat(index.append(first,lease)).isEqualTo(ErrorIndex.Saved.DUPLICATE);
             String group = first.fingerprint();
             var resolve = new ErrorIndex.Change(group,ErrorIndex.State.RESOLVED,100L);
             try (var updates = Executors.newFixedThreadPool(2)) {
-                var one = updates.submit(() -> index.change(resolve,guard));
-                var two = updates.submit(() -> index.change(resolve,guard));
+                var one = updates.submit(() -> index.change(resolve,lease));
+                var two = updates.submit(() -> index.change(resolve,lease));
                 assertThat(one.get()).isNotEqualTo(two.get());
             }
-            index.append(event("get.account","1.0.0",now),guard);
+            index.append(event("get.account","1.0.0",now),lease);
             var filter = new ErrorIndex.Filter(now-1,now+1,"SERVER","1.0.0","dev","IO",
                     "get.account",ErrorIndex.State.PENDING,1,1,null);
             var summary = (ErrorIndex.Summary) index.search(filter,System.currentTimeMillis()).rows().getFirst();
             assertThat(summary.total()).isEqualTo(101);
             assertThat(summary.matches()).isEqualTo(2);
-            assertThat(index.change(new ErrorIndex.Change(group, ErrorIndex.State.IGNORED,102L),guard)).isTrue();
-            index.append(event("get.account","1.0.0",now),guard);
+            assertThat(index.change(new ErrorIndex.Change(group, ErrorIndex.State.IGNORED,102L),lease)).isTrue();
+            index.append(event("get.account","1.0.0",now),lease);
             assertThat(db.queryForObject("SELECT state FROM log_error_group",String.class)).isEqualTo("IGNORED");
             var details = new ErrorIndex.Filter(now-1,now+1,null,null,null,null,null,null,2,50,group);
             assertThat(index.search(details,System.currentTimeMillis()).more()).isTrue();
@@ -116,15 +166,15 @@ class LogCenterIT {
                     INSERT INTO log_error_group(fingerprint,first_ms,last_ms)
                     WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<999)
                     SELECT SHA2(i,256),1,1 FROM seq""");
-            assertThat(index.append(event("private","dev",now),guard)).isEqualTo(ErrorIndex.Saved.FULL);
+            assertThat(index.append(event("private","dev",now),lease)).isEqualTo(ErrorIndex.Saved.FULL);
             db.update("UPDATE log_error_group SET empty_ms=1 WHERE occurrences=0 LIMIT 1");
-            assertThat(index.append(event("private","dev",now),guard)).isEqualTo(ErrorIndex.Saved.OK);
+            assertThat(index.append(event("private","dev",now),lease)).isEqualTo(ErrorIndex.Saved.OK);
             db.update("""
                     INSERT INTO log_error_event(event_key,fingerprint,started_ms,terminal_ms,written_ms,expires_ms,
                     source,route_key,site_key,error_type,reason_code)
                     SELECT MD5(CONCAT(a.fingerprint,b.fingerprint)),?,1,1,1,?,'SERVER','get.account','','IO','UNKNOWN'
                     FROM log_error_group a CROSS JOIN log_error_group b LIMIT 19897""",group,now+3600000);
-            assertThat(index.append(event("get.account","dev",now),guard)).isEqualTo(ErrorIndex.Saved.EVICTED);
+            assertThat(index.append(event("get.account","dev",now),lease)).isEqualTo(ErrorIndex.Saved.EVICTED);
             assertThat(db.queryForObject("SELECT COUNT(*) FROM log_error_event",Integer.class)).isEqualTo(20000);
             // 只重置自增值时必须先撤销证明，旧索引仍有数据也不可访问。
             Files.delete(root.resolve("retention"));
@@ -137,7 +187,7 @@ class LogCenterIT {
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.search(details))
                     .isInstanceOf(IllegalStateException.class);
             org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                    index.change(new ErrorIndex.Change(group,ErrorIndex.State.RESOLVED,105L),guard))
+                    index.change(new ErrorIndex.Change(group,ErrorIndex.State.RESOLVED,105L),lease))
                     .isInstanceOf(IllegalStateException.class);
             assertThat(db.queryForObject("SELECT state FROM log_error_group WHERE fingerprint=?",
                     String.class,group)).isEqualTo("IGNORED");

@@ -194,6 +194,19 @@ expect_block env DUMP_RESULT=schema bash ./server-rollback.sh 1.1.0
 grep -q '数据库清理检查失败' "$tmp/blocked"
 rm "$SERVER_ROOT/log-status/db-required"
 cp first-install tasks
+# 即使不采集且目录为空，首次迁移也必须同时试跑两项清理。
+grep -v 'server-log-clean.sh' first-install > tasks
+expect_block env FITAPP_LOGS_MIGRATE=true bash ./server-deploy.sh 1.1.0
+grep -q '日志清理检查未通过' "$tmp/blocked"
+cp first-install tasks
+expect_block env FITAPP_LOGS_MIGRATE=true CLEAN_EXIT=1 bash ./server-deploy.sh 1.1.0
+grep -q '日志清理检查未通过' "$tmp/blocked"
+(
+  export VERSION_FILE="$tmp/version-probe" HISTORY_FILE="$tmp/history-probe"
+  FITAPP_LOGS_MIGRATE=true bash ./server-deploy.sh 1.1.0 > "$tmp/log"
+  grep -q ' DISABLED ' "$SERVER_ROOT/log-status/db"
+  grep -q ' OK ' "$SERVER_ROOT/log-status/file"
+)
 
 echo 1.0.0 > "$HISTORY_FILE"
 expect_block bash ./server-rollback.sh

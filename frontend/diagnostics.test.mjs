@@ -120,3 +120,14 @@ test('训练超时只发一次，复制失败可选中。普通业务拒绝和�
   await assert.rejects(unwrap(request.get('/account')), /输入有误/)
   assert.equal(dialogs.length, 1)
 })
+
+test('账号页常驻提示和注销确认共用完整的删除及恢复日志告知', () => {
+  const page = readFileSync(new URL('./src/pages/account/index.vue', import.meta.url), 'utf8')
+  assert.match(page, /class="danger__hint">{{ deletionNotice }}<\/text>/)
+  assert.match(page, /title: '确定注销？',\s+content: deletionNotice,/)
+  const notice = page.match(/const deletionNotice = '([^']+)'/)[1]
+  for (const phrase of ['账号、在线业务数据和图片立即删除，不进回收站，无法恢复', '业务备份最多保留 30 天',
+    '含内部账号编号的应用访问日志最多保留 14 天', '异常明细不含账号编号，也最多保留 14 天',
+    '写入和删除异常明细', '可关联的记录', '恢复日志按 30 天配置过期', '日志轮转或数据库重启',
+    '没有确定的最长期限', '日志中心无法读取']) assert.ok(notice.includes(phrase), phrase)
+})
