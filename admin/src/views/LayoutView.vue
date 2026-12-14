@@ -31,6 +31,7 @@ const active = () => '/' + String(route.path.split('/')[1] || 'foods')
         <el-menu-item index="/foods">预置食物</el-menu-item>
         <el-menu-item index="/exercises">预置动作</el-menu-item>
         <el-menu-item index="/users">用户</el-menu-item>
+        <el-menu-item index="/logs">日志中心</el-menu-item>
       </el-menu>
       <div class="shell__me">
         <span class="shell__name">{{ username }}</span>
@@ -97,6 +98,7 @@ const active = () => '/' + String(route.path.split('/')[1] || 'foods')
 
   .shell__menu {
     display: flex;
+    overflow-x: auto;
   }
 }
 </style>

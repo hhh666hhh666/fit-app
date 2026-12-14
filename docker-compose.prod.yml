@@ -59,6 +59,7 @@ services:
     volumes:
       - /srv/fit-app/uploads:/data/uploads
       - /srv/fit-app/logs/current:/data/logs
+      - /srv/fit-app/log-status:/data/log-status:ro
     networks:
       default:
         # ⚠️ `server` 是**兼容层别名**：web 镜像内的 nginx 用它找后端（frontend/nginx.conf 的
@@ -91,6 +92,11 @@ services:
       FITAPP_RECOGNITION_REASONING_EFFORT: ${FITAPP_RECOGNITION_REASONING_EFFORT:-}
       TZ: ${TZ:-Asia/Shanghai}
       SERVER_PORT: 8080
+      FITAPP_LOGS_QUERY: ${FITAPP_LOGS_QUERY:-false}
+      FITAPP_LOGS_MIGRATE: ${FITAPP_LOGS_MIGRATE:-false}
+      FITAPP_LOGS_INDEX: ${FITAPP_LOGS_INDEX:-false}
+      FITAPP_LOGS_CHANGE: ${FITAPP_LOGS_CHANGE:-false}
+      FITAPP_LOGS_ORIGIN: ${FITAPP_LOGS_ORIGIN:-}
       FITAPP_SAFE_LOG: "true"
       LOGGING_LEVEL_COM_EXAMPLE_FITAPP: INFO
       FITAPP_DIAGNOSTICS_ENABLED: ${FITAPP_DIAGNOSTICS_ENABLED:-false}

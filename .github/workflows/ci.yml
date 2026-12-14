@@ -76,6 +76,7 @@ jobs:
           # 隔离 /proc，避免读取宿主进程或依赖 runner 的 root 权限。
           docker run --rm --network none -v "$PWD/scripts:/scripts:ro" python:3.12-slim python3 -B /scripts/test-server-logs.py
           bash scripts/test-log-deploy.sh
+          bash scripts/test-log-mysql.sh
 
   backend:
     name: 后端 · Maven 单测

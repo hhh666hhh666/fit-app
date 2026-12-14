@@ -26,7 +26,7 @@ import static com.example.fitapp.diagnostics.Trace.Outcome.*;
 public final class Trace {
     enum Outcome { SUCCESS, REJECTED, NOT_FOUND, UPSTREAM, SYSTEM, CANCELLED, INTERRUPTED, UNKNOWN }
     private static final String KEY = Trace.class.getName();
-    private static final Set<String> ROUTES = Set.of("account", "admin", "auth", "combos", "diet",
+    static final Set<String> ROUTES = Set.of("account", "admin", "auth", "combos", "diet",
             "exercises", "food-recognition", "foods", "plans", "schedule", "settings", "stats",
             "trash", "workouts");
     final Instant start = Instant.now();
@@ -35,14 +35,27 @@ public final class Trace {
     final AtomicInteger retries = new AtomicInteger();
     final String traceId, operationId, clientType, clientVersion, method;
     volatile String route = "unknown";
-    volatile String errorId, frames;
+    volatile String errorId, frames, template;
+    volatile String errorType = "UNKNOWN";
     volatile String reason = "UNKNOWN";
     volatile Integer code;
     volatile Long subject;
     volatile boolean external, knownBusiness, binary, upstream;
     volatile Outcome evidence;
 
+    static String normalized(HttpServletRequest req) {
+        // 与 MVC 使用同一个解析器，去掉路径参数，解码后保守排除整个外部 Agent 分支。
+        String path = ServletRequestPathUtils.parseAndCache(req).pathWithinApplication().elements().stream()
+                .map(e -> e instanceof org.springframework.http.server.PathContainer.PathSegment s
+                        ? s.valueToMatch() : e.value()).collect(java.util.stream.Collectors.joining());
+        return path.replaceAll("/{2,}", "/");
+    }
+
     Trace(HttpServletRequest req, boolean trusted) {
+        this(req, trusted, normalized(req));
+    }
+
+    Trace(HttpServletRequest req, boolean trusted, String path) {
         String id = trusted ? id(req, "X-Request-Id") : null;
         traceId = id == null ? random() : id;
         operationId = id(req, "X-Operation-Id");
@@ -51,11 +64,6 @@ public final class Trace {
         clientVersion = version(single(req, "X-Client-Version"));
         method = Set.of("GET", "POST", "PUT", "DELETE", "HEAD", "PATCH").contains(req.getMethod())
                 ? req.getMethod() : "OTHER";
-        // 与 MVC 使用同一个解析器，去掉路径参数，解码后保守排除整个外部 Agent 分支。
-        String path = ServletRequestPathUtils.parseAndCache(req).pathWithinApplication().elements().stream()
-                .map(e -> e instanceof org.springframework.http.server.PathContainer.PathSegment s
-                        ? s.valueToMatch() : e.value()).collect(java.util.stream.Collectors.joining());
-        path = path.replaceAll("/{2,}", "/");
         external = path.startsWith("/api/agent/") && !path.equals("/api/agent/token");
         req.setAttribute(KEY, this);
     }
@@ -116,6 +124,7 @@ public final class Trace {
     void match(HttpServletRequest req) {
         Object matched = req.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
         if (!(matched instanceof String path) || !path.startsWith("/api/")) return;
+        template = path;
         String group = path.substring(5).split("/", 2)[0];
         if (group.equals("agent")) {
             if (!path.equals("/api/agent/token")) external = true;
@@ -154,6 +163,7 @@ public final class Trace {
         // 图片已开始传输时响应可能仍为 200，读取失败也不会再写入业务码。
         else if (binary && evidence == null && e != null) evidence = SYSTEM;
         if (!external && e != null && !(e instanceof BusinessException)) {
+            errorType = LogEvent.classify(e);
             frames = SafeLog.frames(e);
             reason = SafeLog.databaseReason(e);
         }

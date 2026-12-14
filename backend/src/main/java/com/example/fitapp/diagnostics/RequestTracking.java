@@ -45,8 +45,9 @@ public class RequestTracking {
 
     @Bean
     DiagnosticStore diagnosticStore(@Value("${fitapp.diagnostics.identity:false}") boolean identity,
-                                    @Value("${fitapp.version:dev}") String version) {
-        return new DiagnosticStore(identity, version);
+                                    @Value("${fitapp.version:dev}") String version, LogIndex index,
+                                    @Value("${fitapp.logs.query:false}") boolean query) {
+        return new DiagnosticStore(identity, version, index, query);
     }
 
     @Bean
@@ -58,19 +59,35 @@ public class RequestTracking {
         return bean;
     }
 
+    static boolean excluded(String path) {
+        return path.equals("/api/admin/logs") || path.startsWith("/api/admin/logs/")
+                || path.equals("/api/diagnostics/client");
+    }
+
+    private static final String EXCLUDED = RequestTracking.class.getName() + ".excluded";
+
     static void dispatch(HttpServletRequest req, HttpServletResponse res, FilterChain chain, DiagnosticStore store)
             throws ServletException, IOException {
         Trace trace = Trace.of(req);
         if (trace == null && req.getDispatcherType() == DispatcherType.REQUEST
                 && !"OPTIONS".equals(req.getMethod()) && req.getServletPath().startsWith("/api/")) {
             try {
-                trace = new Trace(req, Boolean.TRUE.equals(req.getAttribute(TRUSTED)));
+                String path = Trace.normalized(req);
+                if (excluded(path)) req.setAttribute(EXCLUDED, true);
+                else trace = new Trace(req, Boolean.TRUE.equals(req.getAttribute(TRUSTED)), path);
             } catch (RuntimeException ignored) {
                 // 路径解析或头异常交给原处理链，诊断不改变请求。
             }
         }
         if (trace == null) {
-            chain.doFilter(req, res);
+            if (Boolean.TRUE.equals(req.getAttribute(EXCLUDED))) {
+                SafeLog.EXCLUDED.set(true);
+                try {
+                    chain.doFilter(req, res);
+                } finally {
+                    SafeLog.EXCLUDED.remove();
+                }
+            } else chain.doFilter(req, res);
             return;
         }
         String previous = MDC.get("traceId");

@@ -243,7 +243,7 @@ jobs:
           scp scripts/server-deploy.sh scripts/server-rollback.sh scripts/server-compose.sh \
             scripts/backup-mysql.sh scripts/backup-system-mysql.sh scripts/backup-uploads.sh \
             scripts/backup-to-oss.sh scripts/restore-verify.sh scripts/server-install-cron.sh \
-            scripts/server-logs.py scripts/server-logs.sh scripts/server-log-clean.sh \
+            scripts/server-logs.py scripts/server-logs.sh scripts/server-log-clean.sh scripts/server-log-db-clean.sh \
             "${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }}:/srv/fit-app/compose/scripts/"
           ssh "${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }}" \
             'chmod +x /srv/fit-app/compose/scripts/*.sh /srv/fit-app/compose/scripts/server-logs.py'

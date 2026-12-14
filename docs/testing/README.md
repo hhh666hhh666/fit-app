@@ -45,6 +45,8 @@ npm run build
 
 ## 技术日志
 
+第二阶段在 `backend` 执行 `mvn verify`，使用 Docker 启动一次性 MySQL，运行 [LogCenterIT](../../backend/src/test/java/com/example/fitapp/diagnostics/LogCenterIT.java) 和 [LogCenterTest](../../backend/src/test/java/com/example/fitapp/diagnostics/LogCenterTest.java)。另在仓库根执行 `bash scripts/test-log-mysql.sh`，验证跨 UTC 日界每批 201 条、清理权限、转储失败、恢复结构和业务关联。生产启用前仍需独立核验实际副本。见[待验收项](../todo/2026-12-14-TODO-日志中心验收.md)。
+
 在仓库根目录执行 `node --experimental-strip-types --test frontend/diagnostics.test.mjs` 和 `python3 -B scripts/test-server-logs.py`。句柄测试需要 Linux 的 /proc。CI 使用无网络的 Python 容器运行，避免依赖宿主进程权限。另运行 `bash scripts/test-log-deploy.sh`，用模拟 Docker、cron 和真实文件锁核对独立 Python 的选择、无效运行时阻止调度安装、镜像标记、单端留用、回退开关、版本记录、代理匹配、锁释放及超时分类。部署回归还通过真实的 `gzip` 和模拟的 `mysqldump` 检查备份脚本缺失、权限异常、未交付文件、部分导出失败及空导出。失败时断言没有拉取和重建，版本及历史记录不变。成功时核对备份、拉取、重建的顺序。模拟 SSH 退出码 0、3、1 和 255，核对恢复演练摘要、警告和退出码。
 
 后端 `StreamTrackingTest` 通过 Spring MVC 的资源响应验证图片传输中断。覆盖完整传输、直接及包装后的服务端读取错误、已确认的客户端断开和无法确认原因的异步中断，核对已提交的响应内容、状态和唯一终态。可在 `backend` 下运行 `mvn -Dtest=StreamTrackingTest test`。

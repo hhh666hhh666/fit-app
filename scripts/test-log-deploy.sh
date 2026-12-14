@@ -8,14 +8,14 @@ export SERVER_ROOT="$tmp/site" SCRIPTS_DIR="$tmp/scripts" ENV_FILE="$tmp/env" CO
 export VERSION_FILE="$tmp/version" HISTORY_FILE="$tmp/history" MYSQL_CONTAINER=fixture-db
 mkdir -p "$SCRIPTS_DIR" "$SERVER_ROOT" "$tmp/bin"
 touch "$ENV_FILE" "$COMPOSE_FILE"
-cp "$source_dir"/{server-deploy,server-rollback,server-log-clean}.sh "$SCRIPTS_DIR/"
+cp "$source_dir"/{server-deploy,server-rollback,server-log-clean,server-log-db-clean}.sh "$SCRIPTS_DIR/"
 cd "$SCRIPTS_DIR"
 # 重定向锁位置，避免接触宿主 /run。实际清理另由 test-server-logs.py 在临时目录验证。
-sed -i "s|/run/fit-app-log-clean.lock|$tmp/test.lock|g" server-log-clean.sh
+sed -i "s|/run/fit-app-log-clean.lock|$tmp/test.lock|g; s|/run/fit-app-log-db-clean.lock|$tmp/db-test.lock|g" server-log-clean.sh
 # 测试入口使用隔离的项目目录。--help 只加载模块和校验版本，不读写日志。
 cp "$source_dir"/{server-logs.sh,server-logs.py,server-install-cron.sh} .
 sed -i "s|^runtime=.*|runtime=$tmp/runtime|" server-logs.sh
-chmod +x server-logs.sh server-logs.py server-log-clean.sh
+chmod +x server-log-db-clean.sh server-logs.sh server-logs.py server-log-clean.sh
 ./server-logs.sh --help >/dev/null
 mkdir -p "$tmp/runtime/python/bin"
 if ./server-logs.sh --help >"$tmp/check" 2>&1; then exit 1; fi
@@ -46,6 +46,7 @@ CRON
 echo '15 2 * * * /opt/other' > tasks
 PATH="$tmp/bin:$PATH" bash ./server-install-cron.sh >/dev/null
 grep -Fxq '15 2 * * * /opt/other' tasks
+[[ $(grep -Fxc "5 * * * * $SCRIPTS_DIR/server-log-db-clean.sh" tasks) == 1 ]]
 [[ $(grep -c 'backup-.*\.sh' tasks) == 5 ]]
 [[ $(grep -Fxc "0 * * * * $SCRIPTS_DIR/server-log-clean.sh" tasks) == 1 ]]
 cp tasks first-install
@@ -53,7 +54,7 @@ PATH="$tmp/bin:$PATH" bash ./server-install-cron.sh >/dev/null
 cmp first-install tasks
 rm "$tmp/bin/python3" backup-{mysql,system-mysql,uploads,to-oss}.sh
 printf '%s\n' 'import os,sys' 'assert sys.flags.isolated and sys.dont_write_bytecode' 'sys.exit(int(os.getenv("CLEAN_EXIT","0")))' > server-logs.py
-printf '%s\n' '#!/usr/bin/env bash' 'echo "0 * * * * $SCRIPTS_DIR/server-log-clean.sh"' > "$tmp/bin/crontab"
+printf '%s\n' '#!/usr/bin/env bash' 'cat "$SCRIPTS_DIR/tasks"' > "$tmp/bin/crontab"
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$tmp/bin/systemctl"
 cat > "$tmp/bin/docker" <<'MOCK'
 #!/usr/bin/env bash
@@ -62,7 +63,7 @@ case "$1" in
   ps) echo fixture-db ;;
   compose)
     if [[ "$*" == *"config --format json"* ]]; then
-      printf '{"services":{"fit-app-server":{"image":"server:%s","environment":{"FITAPP_DIAGNOSTICS_ENABLED":"false","FITAPP_SAFE_LOG":"true"}},"web":{"image":"web:%s"}}}\n' "$APP_VERSION" "$APP_VERSION"
+      printf '{"services":{"fit-app-server":{"image":"server:%s","environment":{"FITAPP_DIAGNOSTICS_ENABLED":"false","FITAPP_SAFE_LOG":"true","FITAPP_LOGS_MIGRATE":"%s","FITAPP_LOGS_INDEX":"%s"}},"web":{"image":"web:%s"}}}\n' "$APP_VERSION" "${FITAPP_LOGS_MIGRATE:-false}" "${FITAPP_LOGS_INDEX:-false}" "$APP_VERSION"
     elif [[ "$*" == *" pull "* ]]; then
       echo pull >> "$EVENTS"
     elif [[ "$*" == *" up "* ]]; then
@@ -85,11 +86,13 @@ case "$1" in
       *) exit 2 ;;
     esac ;;
   exec)
+    if [[ "$*" == *"SHOW TABLES"* ]]; then echo food; fi
     if [[ "$*" == *" mysqldump "* ]]; then
       echo dump >> "$EVENTS"
       case "${DUMP_RESULT:-ok}" in
         failed) echo 'partial'; exit 7 ;;
         empty) exit 0 ;;
+        schema) echo 'CREATE TABLE `log_error_event` (' ;;
         ok) echo 'SELECT 1;' ;;
       esac
     fi ;;
@@ -166,6 +169,8 @@ for result in failed empty; do
   [[ -z $(find "$BACKUP_DIR" -type f -print -quit) ]]
 done
 
+# 首次从首期升级，仅保留文件任务。全关且无表应当允许部署和回退。
+grep -v 'server-log-db-clean.sh' first-install > tasks
 # 成功时备份先于拉取及重建，保留原有的整套、单端和回退版本语义。
 : > "$EVENTS"
 bash ./server-deploy.sh 1.1.0 > "$tmp/log"
@@ -176,6 +181,19 @@ printf 'dump\npull\nup\n' | cmp - "$EVENTS"
 bash ./server-rollback.sh > "$tmp/log"
 printf 'dump\npull\nup\n' | cmp - "$EVENTS"
 [[ $(cat "$VERSION_FILE") == 1.0.0 ]]
+
+for flag in MIGRATE INDEX; do
+  expect_block env "FITAPP_LOGS_$flag=true" bash ./server-deploy.sh 1.1.0
+  grep -q '数据库清理检查失败' "$tmp/blocked"
+done
+expect_block env DUMP_RESULT=schema bash ./server-deploy.sh 1.1.0
+grep -q '已存在日志表' "$tmp/blocked"
+touch "$SERVER_ROOT/log-status/db-required"
+expect_block bash ./server-deploy.sh 1.1.0
+expect_block env DUMP_RESULT=schema bash ./server-rollback.sh 1.1.0
+grep -q '数据库清理检查失败' "$tmp/blocked"
+rm "$SERVER_ROOT/log-status/db-required"
+cp first-install tasks
 
 echo 1.0.0 > "$HISTORY_FILE"
 expect_block bash ./server-rollback.sh
@@ -231,6 +249,15 @@ MOCK
   bash "$source_dir/backup-to-oss.sh" >/dev/null
   printf '%s\n' "$SERVER_ROOT"/{uploads/,backups/db,uploads} | diff -u - "$SERVER_ROOT/sources"
 )
+
+./server-log-db-clean.sh --check
+grep -q ' DISABLED ' "$SERVER_ROOT/log-status/db"
+touch "$SERVER_ROOT/log-status/db-required"
+if ./server-log-db-clean.sh --check 2>/dev/null; then exit 1; fi
+grep -q ' FAILED ' "$SERVER_ROOT/log-status/db"
+./server-log-clean.sh --check
+grep -q ' OK ' "$SERVER_ROOT/log-status/file"
+grep -q ' FAILED ' "$SERVER_ROOT/log-status/db"
 
 exec 9>"$tmp/test.lock"
 flock -n 9

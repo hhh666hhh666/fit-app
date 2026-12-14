@@ -114,4 +114,5 @@ Status: accepted
 | [ADR 0069](./0069-main-meal-time-prefill-window.md) | 首次记录今天的三餐时按时差预填，保留已有时刻、手选和边吃边数的开始时刻 | 修订 [ADR 0059](./0059-water-per-drink-and-entry-time.md)（今日三餐首次预填）<br>补充 [ADR 0062](./0062-main-meal-single-time-and-clearable-time.md)（今日三餐首次预填） |
 | [ADR 0070](./0070-repeat-snack-suggestion.md) | 加餐建议取最近两次可识别的保存批次，删除或撤销后按仍存在的条目重算 | — |
 | [ADR 0071](./0071-photo-upload-details.md) | 餐照与日记图片按画质处理，符合条件的小图可直传，历史上传字段允许缺失 | 补充 [ADR 0014](./0014-photo-viewer-and-album.md)（相册详情） |
-| [ADR 0072](./0072-technical-log-retention.md) | 注销后含内部编号的技术日志最多保留 14 天 | 补充 [ADR 0050](./0050-account-page-password-rename-and-deletion.md)（注销） |
+| [ADR 0072](./0072-technical-log-retention.md) | 注销后含内部编号的技术日志最多保留 14 天 | 补充 [ADR 0050](./0050-account-page-password-rename-and-deletion.md)（注销）<br>由 [ADR 0073](./0073-log-error-index.md) 补充关联副本约束 |
+| [ADR 0073](./0073-log-error-index.md) | 低频异常异步入库，按留期核验结果启用，备份仅留结构 | 补充 [ADR 0072](./0072-technical-log-retention.md)（关联副本） |

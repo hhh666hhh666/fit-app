@@ -52,7 +52,9 @@ if [ "$DUMP_BYTES" -gt "$MAX_BYTES" ]; then
   exit 3
 fi
 
-MY() { docker exec -i -e MYSQL_PWD="$ROOT_PW" "$MYSQL_CONTAINER" mysql -uroot --default-character-set=utf8mb4 "$@"; }
+[[ $VERIFY_DB =~ ^[a-zA-Z0-9_]+$ && $DB =~ ^[a-zA-Z0-9_]+$ && ${VERIFY_DB,,} != ${DB,,} ]] || exit 1
+export MYSQL_PWD="$ROOT_PW"
+MY() { docker exec -i -e MYSQL_PWD "$MYSQL_CONTAINER" mysql -uroot --default-character-set=utf8mb4 "$@"; }
 
 # 临时库用完即删——异常路径也要清掉，别在共享实例上留垃圾
 cleanup() { MY -e "DROP DATABASE IF EXISTS \`$VERIFY_DB\`;" >/dev/null 2>&1 || true; }
@@ -73,6 +75,19 @@ if [ "$CUR_TABLES" != "$RES_TABLES" ]; then
   echo "❌ 表数量不一致：线上库 $CUR_TABLES 张，恢复库 $RES_TABLES 张——dump 可能缺表" >&2
   exit 1
 fi
+names=$(MY -BN "$DB" -e 'SHOW TABLES')
+[[ "$names" == "$(MY -BN "$VERIFY_DB" -e 'SHOW TABLES')" ]] || exit 1
+ddl() { MY -BN "$1" -e "SHOW CREATE TABLE \`$2\`" | sed -E 's/ AUTO_INCREMENT=[0-9]+//g; s/ CHARACTER SET ([a-z0-9]+) COLLATE \1_/ COLLATE \1_/g'; }
+while read -r table; do
+  [[ $table =~ ^[a-zA-Z0-9_]+$ ]] || exit 1
+  original=$(ddl "$DB" "$table")
+  restored=$(ddl "$VERIFY_DB" "$table")
+  [[ $original == "$restored" ]] || { echo "结构不一致 $table" >&2; exit 1; }
+  case "${table,,}" in
+    log_error_group|log_error_event|log_audit)
+      [[ $(MY -BN "$VERIFY_DB" -e "SELECT COUNT(*) FROM $table") == 0 ]] || exit 1 ;;
+  esac
+done <<< "$names"
 echo "✅ 表数量一致：$RES_TABLES 张"
 
 # 判据 ③：预置食物库非空（它来自迁移种子，必然存在；为空说明 dump 被截断了）

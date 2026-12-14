@@ -26,7 +26,12 @@ final class DiagnosticStore {
             Thread.ofPlatform().daemon().name("diagnostic-guard").factory());
     private final Thread writer = Thread.ofPlatform().daemon().name("diagnostic-writer").unstarted(this::drain);
     private final String version;
-    private final boolean identity;
+    final boolean identity;
+    final long started = System.currentTimeMillis();
+    final Overview overview = new Overview(started);
+    private final LogIndex index;
+    private final boolean query;
+    private final LongAdder totalDropped = new LongAdder();
     private final ClockGuard clock = new ClockGuard(System::currentTimeMillis, System::nanoTime);
     private volatile long checked;
     private volatile boolean stopping;
@@ -34,6 +39,12 @@ final class DiagnosticStore {
     private volatile long generation;
 
     DiagnosticStore(boolean identity, String version) {
+        this(identity, version, null, false);
+    }
+
+    DiagnosticStore(boolean identity, String version, LogIndex index, boolean query) {
+        this.index = index;
+        this.query = query;
         this.identity = identity;
         this.version = Trace.version(version);
         for (Channel channel : Channel.values()) dropped.put(channel, new LongAdder());
@@ -57,6 +68,10 @@ final class DiagnosticStore {
                 case "food-recognition" -> 8000;
                 default -> 500;
             };
+            long terminal = System.currentTimeMillis();
+            if (query) overview.record(terminal, outcome, duration >= limit);
+            if (outcome == Trace.Outcome.SYSTEM && index != null && index.enabled)
+                index.offer(LogEvent.capture(trace, terminal, version, status, duration));
             ObjectNode data = base(Channel.access, "INFO").put("requestStartedAt", trace.start.toString())
                     .put("traceId", trace.traceId).put("clientType", trace.clientType)
                     .put("clientVersion", trace.clientVersion).put("method", trace.method)
@@ -116,7 +131,15 @@ final class DiagnosticStore {
         return !now.isBefore(start) && !now.isAfter(start.plusSeconds(3600));
     }
 
-    private boolean healthy() {
+    record Health(boolean identity, boolean healthy, long since, long dropped, DailyFiles.Disk disk) {}
+
+    Health health() {
+        long n = totalDropped.sum();
+        for (var count : dropped.values()) n += count.sum();
+        return new Health(identity, healthy(), started, n, files.disk);
+    }
+
+    boolean healthy() {
         long last = checked;
         return last != 0 && System.nanoTime() - last < MINUTES.toNanos(5);
     }
@@ -143,6 +166,7 @@ final class DiagnosticStore {
         if (!healthy()) SafeLog.summary("STORAGE_UNAVAILABLE", 0);
         dropped.forEach((channel, counter) -> {
             long n = counter.sumThenReset();
+            totalDropped.add(n);
             if (n > 0) {
                 SafeLog.summary("DROPPED_" + channel, n);
                 if (healthy()) running("APP", "DROPPED_" + channel, "WARN", n, null);
