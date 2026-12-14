@@ -5,3 +5,6 @@
 *.conf text eol=lf
 # 宿主直接执行的 Python 脚本也要求 LF。
 scripts/server-logs.py text eol=lf
+# Impeccable 的无扩展名启动器由 sh 执行。
+.agents/skills/impeccable/scripts/impeccable text eol=lf
+.agents/skills/impeccable/scripts/impeccable.cmd text eol=crlf

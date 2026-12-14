@@ -26,11 +26,16 @@ Thumbs.db
 
 # AI 工具的本地状态与本机设置（不入库）
 .workbuddy/
-# 外部 skill 装在项目级（Antigravity 读 .agents/skills/，Claude Code 读 .claude/skills/）、但不入库，
-# 换机器按 docs/design/设计skill清单.md 与 docs/development/工作流skill清单.md 的来源重装；
-# 本项目自有的 skill（如 wrap-up）例外入库
+# 项目技能随仓库分发，其他本地技能和平台引擎保留在本机
 .agents/skills/*
+!.agents/skills/domain-modeling/
+!.agents/skills/grill-with-docs/
+!.agents/skills/grilling/
+!.agents/skills/impeccable/
+!.agents/skills/web-design-guidelines/
+!.agents/skills/writing-for-agents/
 !.agents/skills/wrap-up/
+.agents/skills/impeccable/scripts/bin/
 .claude/skills/
 .claude/settings.local.json
 

@@ -1,10 +1,6 @@
-# 工作流 skill 清单（外部工具，装在项目级、不入库）
+# 工作流技能清单
 
-**目的**：记下非设计类的外部 skill **从哪来、为什么装、和本项目约定怎么对齐**——换机器重装时照着做，也防止以后误判成「漏了」或「装错版本」。设计类的见 [《设计 skill 清单》](../design/设计skill清单.md)，安装口径（项目级 `.agents/skills/`、不入库；Claude Code 对应 `.claude/skills/`）与那边一致。
-
-**读者**：要重装 skill 的人 / 未来的自己 / AI。
-
-**真相源**：本文件。与本项目文件约定的映射是**规则**，在 `.agents/rules/docs-with-code.md` 的「外部 skill 与本项目口径的映射」一节，以那里为准。
+[项目技能](../../.agents/skills/)随 Git 检出。同步和升级见[协作手册](../ai-workflow/README.md#技能与本地配置)，设计类见[设计技能清单](../design/设计skill清单.md)。
 
 ## 一览
 
@@ -15,11 +11,9 @@
 | **domain-modeling** | 讨论中挑战术语、补边界场景、随时更新术语表，按需提议 ADR | 改术语表 / 写 ADR 时 |
 | **writing-for-agents** | 编写技能、客户端入口和面向 AI 的上下文指引 | 改技能或 `AGENTS.md`、`CLAUDE.md` 等入口时 |
 
-**为什么装**：这几个约束的是**工作流程**（先把方案问透再动手），不是在补模型知识，不会随模型变强而失效。本项目的 `CONTEXT.md` 与 ADR 收录三条标准，本来就和 `domain-modeling` 同源。
-
 ## 来源
 
-这些技能来自 Matt Pocock 的 [mattpocock/skills](https://github.com/mattpocock/skills)（MIT）。使用 `grill-with-docs` 时同时安装 `grilling` 和 `domain-modeling`。
+[`wrap-up`](../../.agents/skills/wrap-up/SKILL.md) 由项目维护。其余四项来自 [mattpocock/skills](https://github.com/mattpocock/skills)（MIT）。更新 `grill-with-docs` 时同时核对 `grilling` 和 `domain-modeling`。
 
 | Skill | 仓库内目录 |
 |---|---|
@@ -28,9 +22,7 @@
 | domain-modeling | `skills/engineering/domain-modeling/` |
 | writing-for-agents | [skills/productivity/writing-for-agents/](https://github.com/mattpocock/skills/tree/6f7f7831a625f040a8e06a0e7954826b87ce775a/skills/productivity/writing-for-agents) |
 
-- **安装前三个技能**。按[设计技能清单的取法](../design/设计skill清单.md)稀疏克隆相应目录并复制到 `.agents/skills/`。
-- **安装 writing-for-agents**。将 `setup-ai-workflow` 工具包的 `resources/base-skills/writing-for-agents/` 整目录复制到 `.agents/skills/writing-for-agents/`，保留随附的 `LICENSE`。没有工具包时，可从上表锁定的上游提交取得整个技能目录，并将该提交根目录的 [MIT LICENSE](https://github.com/mattpocock/skills/blob/6f7f7831a625f040a8e06a0e7954826b87ce775a/LICENSE) 一并复制到技能目录。该技能由各工作目录本地安装。
-- **同步 Claude Code**。安装后按 [Claude Code 入口](../../CLAUDE.md)同步，并用相同命令加 `--check` 核对。
+业务术语和架构决策按[文档维护规则](../../.agents/rules/docs-with-code.md)处理。
 
 ## 与本项目约定的差异（为什么不直接照它来）
 
@@ -47,3 +39,4 @@
 - 2026-10-22：新装 `grill-with-docs`、`grilling`、`domain-modeling`；不改名 `CONTEXT.md`，改在规则里映射。
 - 2026-11-25：同步安装到 `.agents/skills/`，使 Antigravity 可在项目级自动发现（`.gitignore` 已忽略、不入库）。
 - 2026-12-10：补充 `writing-for-agents`，用于维护技能及客户端入口。沿用外部技能的本地安装方式。
+- 2026-12-14：四项外部工作流技能及其附属文件纳入版本管理，免去逐个工作树安装。

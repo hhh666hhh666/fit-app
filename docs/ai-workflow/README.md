@@ -12,7 +12,9 @@ Claude Code、Antigravity 和 Codex 共用[协作规则](../../AGENTS.md)。本�
 
 ## 技能与本地配置
 
-三端共用 `.agents/skills/` 中的项目技能。新机器或新 worktree 先按[工作流技能清单](../development/工作流skill清单.md)和[设计技能清单](../design/设计skill清单.md)补齐所需的本地技能。Claude Code 的同步命令见 [CLAUDE.md](../../CLAUDE.md)。
+项目技能随 Git 检出，版本由当前提交固定。Codex 和 Antigravity 直接读取 [`.agents/skills/`](../../.agents/skills/)。Claude Code 按 [CLAUDE.md](../../CLAUDE.md) 同步到本地，`.claude/skills/` 不入库。
+
+升级时按[工作流技能清单](../development/工作流skill清单.md)或[设计技能清单](../design/设计skill清单.md)核对来源，连同依赖文件和许可声明一起更新。新增项目技能时同步调整 [Git 忽略规则](../../.gitignore)。
 
 需要复用本机 `.env` 时，先在目标 worktree 运行 `git check-ignore -v -- .env`，确认路径受忽略且尚无目标文件，再复制本地配置。
 
