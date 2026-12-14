@@ -70,12 +70,10 @@ services:
     environment:
       # ⚠️ 主机是**容器名** quizzy-mysql（走 quizzy_default 网络的 Docker 内置 DNS），
       #    不是 localhost——容器内的 localhost 是它自己。
-      # ⚠️ createDatabaseIfNotExist=true：首次部署自动建 fit_app 库，省掉手工 CREATE DATABASE；
-      #    连的是 root，有这个权限；库已存在时该参数无害。
-      SPRING_DATASOURCE_URL: jdbc:mysql://quizzy-mysql:3306/fit_app?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&createDatabaseIfNotExist=true
-      SPRING_DATASOURCE_USERNAME: root
-      # ⚠️ 必须与 quizzy 的 /srv/quizzy/.env 里 MYSQL_ROOT_PASSWORD **同值**——是同一个实例。
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 里设置 MYSQL_ROOT_PASSWORD（与 quizzy 同值）}
+      # 运维预建 fit_app。应用和 Flyway 共用库级账号，宿主管理员凭据不得传入容器。
+      SPRING_DATASOURCE_URL: jdbc:mysql://quizzy-mysql:3306/fit_app?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+      SPRING_DATASOURCE_USERNAME: fit_service
+      SPRING_DATASOURCE_PASSWORD: ${FITAPP_DB_PASSWORD:?请先按部署手册配置本站专用数据库账号}
       # 必填：默认值已随仓库公开，缺失时 compose 在读配置阶段就退出。
       FITAPP_JWT_SECRET: ${FITAPP_JWT_SECRET:?请在 .env 里设置 FITAPP_JWT_SECRET}
       FITAPP_JWT_EXPIRE_DAYS: ${FITAPP_JWT_EXPIRE_DAYS:-7}

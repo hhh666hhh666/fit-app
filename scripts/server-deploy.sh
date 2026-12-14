@@ -120,18 +120,35 @@ LOG_ROOT="$SERVER_ROOT/logs"
 [[ ! -L "$SERVER_ROOT/log-status" ]] || exit 1
 install -d -m 700 "$SERVER_ROOT/log-status"
 install -d -m 700 "$LOG_ROOT" "$LOG_ROOT/current"
+# 在拉取和重建前用实际专用密码试连，并核对 Compose 渲染出的凭据。
+ENV_FILE="$ENV_FILE" MYSQL_CONTAINER="$MYSQL_CONTAINER" bash ./server-app-db.sh --check
 # 完整配置仅进入解析器，只返回镜像名与开关。
 settings=$(compose config --format json | python3 -c '
 import json, sys
 services = json.load(sys.stdin)["services"]
 backend = services["fit-app-server"]
 env = backend["environment"]
+with open(sys.argv[1], encoding="utf-8") as f:
+    passwords = [line.rstrip("\n").split("=", 1)[1] for line in f if line.startswith("FITAPP_DB_PASSWORD=")]
+if (env.get("SPRING_DATASOURCE_USERNAME") != "fit_service" or not env.get("SPRING_DATASOURCE_PASSWORD")
+        or passwords != [env["SPRING_DATASOURCE_PASSWORD"]] or "MYSQL_ROOT_PASSWORD" in env):
+    sys.exit("后端必须使用已核验的本站专用数据库账号")
 if str(env.get("FITAPP_SAFE_LOG")).lower() != "true":
     sys.exit("后端必须启用受控日志输出")
 db = any(str(env.get("FITAPP_LOGS_" + key, "false")).lower() != "false" for key in ("MIGRATE", "INDEX"))
 print(backend["image"], services["web"]["image"], str(env["FITAPP_DIAGNOSTICS_ENABLED"]).lower(), int(db))
-')
+' "$ENV_FILE")
 read -r server_image web_image capture db_enabled <<< "$settings"
+# 首次切换不能只换 Web，防止保留使用旧管理员账号的后端。
+check_running_account() {
+  docker inspect --format '{{json .Config.Env}}' fit-app-server | python3 -c '
+import json, sys
+env = dict(item.split("=", 1) for item in json.load(sys.stdin) if "=" in item)
+if env.get("SPRING_DATASOURCE_USERNAME") != "fit_service" or "MYSQL_ROOT_PASSWORD" in env:
+    sys.exit("运行中的后端未隔离数据库账号，请使用专用账号整套部署")
+'
+}
+if [[ $SCOPE == web ]]; then check_running_account; fi
 # 旧版本首次交付脚本时尚无数据库 cron。已落库后即使回退也必须继续清理。
 marker="$SERVER_ROOT/log-status/db-required"
 tables=$(gzip -dc "$dump" | awk '/^CREATE TABLE `log_error_(group|event)`/ {found++} END {print found+0}')
@@ -195,6 +212,7 @@ case "$SCOPE" in
   web|all)    wait_ready "fit-app-web" 60    || fail "前端容器没起来" web ;;
 esac
 
+check_running_account
 # 重建后检查实际运行的后端和 Web，即使只部署其中一端也检查。
 # 仅提取代理配置，不打印容器环境，不自动修改信任范围。
 check_log_peer() {

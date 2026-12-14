@@ -58,6 +58,8 @@ npm run build
 | 同一分片到期后已重启仍在，或无法证实此间是否重启 | 拒签或撤销 |
 | 轮转正常，但无法确认云快照是否包含数据盘 | 拒签或撤销 |
 
+专用账号切换前跑 `bash scripts/test-log-deploy.sh` 和 `bash scripts/test-log-mysql.sh`。后者先用示例环境渲染生产编排，再在无外网的一次性 MySQL 中验证缺库、首次创建、拒绝覆盖、错密、同名账号、额外授权和相似库名隔离。测试凭据不接触生产。`LogCenterIT` 收回测试镜像的默认授权，按[库级清单](../../backend/src/test/resources/fit-service.sql)运行两套 Flyway 和索引读写。修改授权时同步核对[宿主脚本](../../scripts/server-app-db.sh)与该清单。
+
 时间点恢复仅在隔离实例使用合成数据。记录空表、插入组、写入过期明细和改为未过期明细后的四个位置，分别重放到结构相同的空库。按[恢复手册](../../deploy/README.md#从备份恢复)核对事件数与组数，预期依次为 (0,0)、(0,1)、(1,1)、(1,1)。仅首种满足空表条件。转储测试在恢复库用事务模拟同样的行状态，回滚后不留样本。
 
 在仓库根目录执行 `node --experimental-strip-types --test frontend/diagnostics.test.mjs` 和 `python3 -B scripts/test-server-logs.py`。句柄测试需要 Linux 的 /proc。CI 使用无网络的 Python 容器运行，避免依赖宿主进程权限。另运行 `bash scripts/test-log-deploy.sh`，用模拟 Docker、cron 和真实文件锁核对独立 Python 的选择、无效运行时阻止调度安装、镜像标记、单端留用、回退开关、版本记录、代理匹配、锁释放及超时分类。部署回归还通过真实的 `gzip` 和模拟的 `mysqldump` 检查备份脚本缺失、权限异常、未交付文件、部分导出失败及空导出。失败时断言没有拉取和重建，版本及历史记录不变。成功时核对备份、拉取、重建的顺序。模拟 SSH 退出码 0、3、1 和 255，核对恢复演练摘要、警告和退出码。
