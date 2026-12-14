@@ -13,6 +13,7 @@ description: 复杂任务、跨模块变更、提交 PR 前或明确调用 /wrap
 
 ## 2. 检查记录与引用
 
+- 涉及 RFC 时，按[实施进度规则](../../../docs/ai-workflow/handbook/design-review.md#记录实施进度)核对对应阶段的状态、日期、验收结果、上线版本和证据链接。勿提前填写合入或发布结果。
 - 按[待办规则](../../rules/unresolved-items.md)判断是否需要跟进。核对已有条目、索引、验收与归档状态。
 - 按[文档同步表](../../rules/docs-with-code.md)核对行为变化、旧名引用和涉及的索引。涉及决策时按[收录标准](../../../docs/adr/README.md)判断是否新增架构决策记录（ADR），检查相关范围与引用。
 
