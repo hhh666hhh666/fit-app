@@ -158,32 +158,28 @@ class LogCenterTest {
         Path file = current.resolve("access-"+time.atZone(ZoneOffset.UTC).toLocalDate()+".0.log");
         var lookup = new RequestLookup(current);
         var query = new RequestLookup.Query(RequestLookup.Kind.OPERATION,op,end-3600000,end);
-        try {
-            Files.writeString(file,row);
-            try (var gz = new GZIPOutputStream(Files.newOutputStream(file.resolveSibling(file.getFileName()+".gz")))) {
-                gz.write(row.replace(trace,Trace.random()).replace(error,Trace.random()).getBytes(UTF_8));
-            }
-            var hits = lookup.find(query);
-            assertThat(hits.rows()).hasSize(2);
-            assertThat(new ObjectMapper().writeValueAsString(hits)).doesNotContain("secret","userId","87654321","frames");
-            assertThat(lookup.find(new RequestLookup.Query(RequestLookup.Kind.TRACE,trace,query.start(),end)).rows()).hasSize(1);
-            assertThat(lookup.find(new RequestLookup.Query(RequestLookup.Kind.ERROR,error,query.start(),end)).rows()).hasSize(1);
-            for (String bad : new String[]{row.replace("87654321","1"),row.replace("87654321","null"),
-                    row.repeat(101),row+"{",row.replace("schemaVersion","legacy")}) {
-                Files.writeString(file,bad);
-                var blocked = lookup.find(query);
-                assertThat(blocked.code()).isEqualTo("UNVERIFIED");
-                assertThat(blocked.rows()).isEmpty();
-            }
-            assertThatThrownBy(() -> lookup.find(new RequestLookup.Query(query.kind(),"../",query.start(),end)))
-                    .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> lookup.find(new RequestLookup.Query(query.kind(),op,end-14*ErrorIndex.DAY,end-14*ErrorIndex.DAY+1)))
-                    .isInstanceOf(ErrorIndex.Expired.class);
-            Files.move(current,root.resolve("isolated"));
-            Files.createDirectory(current);
-            assertThat(lookup.find(query).rows()).isEmpty();
-        } finally {
-            lookup.close();
+        Files.writeString(file,row);
+        try (var gz = new GZIPOutputStream(Files.newOutputStream(file.resolveSibling(file.getFileName()+".gz")))) {
+            gz.write(row.replace(trace,Trace.random()).replace(error,Trace.random()).getBytes(UTF_8));
         }
+        var hits = lookup.find(query);
+        assertThat(hits.rows()).hasSize(2);
+        assertThat(new ObjectMapper().writeValueAsString(hits)).doesNotContain("secret","userId","87654321","frames");
+        assertThat(lookup.find(new RequestLookup.Query(RequestLookup.Kind.TRACE,trace,query.start(),end)).rows()).hasSize(1);
+        assertThat(lookup.find(new RequestLookup.Query(RequestLookup.Kind.ERROR,error,query.start(),end)).rows()).hasSize(1);
+        for (String bad : new String[]{row.replace("87654321","1"),row.replace("87654321","null"),
+                row.repeat(101),row+"{",row.replace("schemaVersion","legacy")}) {
+            Files.writeString(file,bad);
+            var blocked = lookup.find(query);
+            assertThat(blocked.code()).isEqualTo("UNVERIFIED");
+            assertThat(blocked.rows()).isEmpty();
+        }
+        assertThatThrownBy(() -> lookup.find(new RequestLookup.Query(query.kind(),"../",query.start(),end)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> lookup.find(new RequestLookup.Query(query.kind(),op,end-14*ErrorIndex.DAY,end-14*ErrorIndex.DAY+1)))
+                .isInstanceOf(ErrorIndex.Expired.class);
+        Files.move(current,root.resolve("isolated"));
+        Files.createDirectory(current);
+        assertThat(lookup.find(query).rows()).isEmpty();
     }
 }

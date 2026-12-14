@@ -2,7 +2,6 @@ package com.example.fitapp.diagnostics;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.*;
-import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Component;
 
 import java.io.*;
@@ -11,6 +10,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.GZIPInputStream;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
@@ -26,8 +26,7 @@ class RequestLookup {
     private record File(Object key, long length, long day) {}
     private static final ObjectMapper JSON = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-    private final ThreadPoolExecutor worker = new ThreadPoolExecutor(0, 1, 30, SECONDS,
-            new SynchronousQueue<>(), Thread.ofPlatform().daemon().name("log-scan").factory());
+    private final AtomicBoolean scanning = new AtomicBoolean();
     private final Path root;
 
     RequestLookup() { this(Path.of("/data/logs")); }
@@ -38,27 +37,29 @@ class RequestLookup {
         if (query.kind == null || SafeFields.id(query.id) == null || query.start <= 0 || query.end <= query.start
                 || query.end > now + 1000 || query.end - query.start > ErrorIndex.DAY) throw new IllegalArgumentException();
         if (expired(query.start, now)) throw new ErrorIndex.Expired();
-        try {
-            Scan scan = new Scan(query);
-            Future<Matches> result = worker.submit(scan::run);
+        if (!scanning.compareAndSet(false, true)) return new Matches("BUSY", List.of(), null);
+        // 在发布结果前释放扫描权。超时后也必须等实际扫描退出，不能让下一次并发读盘。
+        FutureTask<Matches> result = new FutureTask<>(() -> {
             try {
-                return result.get(5, SECONDS);
-            } catch (TimeoutException timeout) {
-                result.cancel(true);
-                return new Matches("TIMEOUT", List.of(), query.start);
+                return new Scan(query).run();
+            } finally {
+                scanning.set(false);
             }
-        } catch (RejectedExecutionException busy) {
-            return new Matches("BUSY", List.of(), null);
+        });
+        Thread worker = Thread.ofPlatform().daemon().name("log-scan").start(result);
+        try {
+            return result.get(5, SECONDS);
+        } catch (TimeoutException timeout) {
+            worker.interrupt();
+            return new Matches("TIMEOUT", List.of(), query.start);
         } catch (InterruptedException interrupted) {
+            worker.interrupt();
             Thread.currentThread().interrupt();
             throw new IllegalStateException();
         } catch (ExecutionException failed) {
             throw new IllegalStateException();
         }
     }
-
-    @PreDestroy
-    void close() { worker.shutdownNow(); }
 
     private static boolean expired(long start, long now) {
         return now / ErrorIndex.DAY - start / ErrorIndex.DAY >= 13;

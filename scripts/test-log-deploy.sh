@@ -11,7 +11,7 @@ touch "$ENV_FILE" "$COMPOSE_FILE"
 cp "$source_dir"/{server-deploy,server-rollback,server-log-clean,server-log-db-clean}.sh "$SCRIPTS_DIR/"
 cd "$SCRIPTS_DIR"
 # 重定向锁位置，避免接触宿主 /run。实际清理另由 test-server-logs.py 在临时目录验证。
-sed -i "s|/run/fit-app-log-clean.lock|$tmp/test.lock|g" server-log-clean.sh
+sed -i "s|/run/fit-app-log-clean.lock|$tmp/test.lock|g; s|/run/fit-app-log-db-clean.lock|$tmp/db-test.lock|g" server-log-clean.sh
 # 测试入口使用隔离的项目目录。--help 只加载模块和校验版本，不读写日志。
 cp "$source_dir"/{server-logs.sh,server-logs.py,server-install-cron.sh} .
 sed -i "s|^runtime=.*|runtime=$tmp/runtime|" server-logs.sh
