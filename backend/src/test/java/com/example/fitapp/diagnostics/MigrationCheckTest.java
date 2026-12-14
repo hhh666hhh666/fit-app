@@ -60,6 +60,22 @@ class MigrationCheckTest {
     }
 
     @Test
+    void automaticProofCannotAuthorizeFirstMigration() throws Exception {
+        long now = Instant.now().getEpochSecond();
+        when(variables.getInt(1)).thenReturn(1);
+        when(variables.getInt(3)).thenReturn(1);
+        when(variables.getLong(4)).thenReturn(2592000L);
+        when(tables.getInt(1)).thenReturn(0);
+        for (String code : new String[]{"OK", "RETRY"}) {
+            Files.writeString(root.resolve("retention"),
+                    "auto-v1 " + now + " " + now + " " + (now+3600) + " " + now + " " + code);
+            assertThat(status.migrate(source)).isFalse();
+        }
+        verify(tables, times(2)).getInt(1);
+        verify(source, times(2)).getConnection();
+    }
+
+    @Test
     void deniesSqlErrorsAfterBusinessMigrationWithoutPropagatingDetails() throws Exception {
         var business = mock(Flyway.class);
         var config = mock(Configuration.class);

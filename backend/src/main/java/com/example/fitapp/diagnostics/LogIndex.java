@@ -28,7 +28,7 @@ class LogIndex {
     // 每次换证产生新对象，即使换回相同内容也不能复用旧代的查询、写入或巡检。
     private Lease candidate;
     private volatile Lease active;
-    private long checked, failed;
+    private long checked, failed, configurationFailure;
 
     final class Lease {
         private final RetentionProof proof;
@@ -63,7 +63,13 @@ class LogIndex {
         } catch (Exception invalid) {
             if (check != null) check.cancel(true);
             if (invalid instanceof InterruptedException) Thread.currentThread().interrupt();
-            suspend(current);
+            synchronized (this) {
+                if (current == candidate && current.proof.automatic()
+                        && invalid.getCause() instanceof ErrorIndex.ConfigurationChanged) {
+                    configurationFailure = Instant.now().getEpochSecond();
+                }
+                suspend(current);
+            }
             return;
         }
         synchronized (this) {
@@ -80,6 +86,8 @@ class LogIndex {
     private synchronized Lease refresh(boolean inspection) {
         if (!enabled) return null;
         var proof = status.ready(Instant.now().getEpochSecond(), failed);
+        if (proof != null && configurationFailure != 0 && proof.automatic()
+                && proof.approved() <= configurationFailure) proof = null;
         if (!clock.check(inspection) || proof == null
                 || (active != null && System.nanoTime() - checked >= MINUTES.toNanos(5))) {
             suspend(candidate);
@@ -98,6 +106,22 @@ class LogIndex {
         active = candidate = null;
         checked = 0;
         failed = Math.max(failed, Instant.now().getEpochSecond());
+    }
+
+    synchronized LogStatus.RenewalStatus renewal(long now) {
+        var summary = status.renewal(now);
+        if (configurationFailure != 0) {
+            var proof = status.proof(now, 0);
+            if (proof != null && proof.automatic() && proof.approved() <= configurationFailure)
+                return new LogStatus.RenewalStatus("COPIES", summary.checked(), summary.expires());
+        }
+        if (summary.code().equals("OK") || summary.code().equals("RETRY") || summary.code().equals("STALE")) {
+            if (status.ready(now, 0) == null)
+                return new LogStatus.RenewalStatus("CLEANUP", summary.checked(), summary.expires());
+            if (summary.checked() <= failed)
+                return new LogStatus.RenewalStatus("WAITING", summary.checked(), summary.expires());
+        }
+        return summary;
     }
 
     synchronized boolean ready() {

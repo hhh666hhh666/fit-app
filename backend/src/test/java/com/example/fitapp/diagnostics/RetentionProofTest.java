@@ -79,6 +79,88 @@ class RetentionProofTest {
         assertThatThrownBy(() -> legacy.matches(row)).isInstanceOf(SQLException.class);
     }
 
+    @Test
+    void autoProofFailsClosedAndRequiresEvidenceAfterFailure() {
+        String raw = "auto-v1 20 10 100 30 ";
+        var valid = RetentionProof.parse(raw + "OK\n", 31, 0);
+        assertThat(valid).isNotNull();
+        assertThat(valid.approved()).isEqualTo(20);
+        assertThat(RetentionProof.parse(raw + "RETRY", 31, 0)).isEqualTo(valid);
+        assertThat(RetentionProof.parse(raw + "RETRY", 31, 21)).isEqualTo(valid);
+        assertThat(RetentionProof.parse(raw + "RETRY", 31, 30)).isNull();
+        assertThat(RetentionProof.parse(raw + "OK", 31, 30)).isNull();
+        assertThat(RetentionProof.parse(raw + "OK", 31, 29)).isEqualTo(valid);
+        for (String code : new String[]{"ACCESS","PAUSED","COPIES","CLEANUP","PURGE","EVIDENCE","OK\n\n","ok"})
+            assertThat(RetentionProof.parse(raw + code, 31, 0)).isNull();
+        assertThat(RetentionProof.parse(raw + "OK", 100, 0)).isNull();
+        assertThat(RetentionProof.parse(raw + "OK", 29, 0)).isNull();
+        assertThat(RetentionProof.parse("auto-v1 1 1 2592002 2 OK", 2, 0)).isNull();
+    }
+
+    @Test
+    void autoRenewalRechecksBothJobsAndNeverReusesOldLease() throws Exception {
+        long now = Instant.now().getEpochSecond();
+        var file = root.resolve("file");
+        var path = root.resolve("retention");
+        var status = new LogStatus(root);
+        var guard = start();
+        String prefix = "auto-v1 " + (now-100) + " ";
+        String fields = (now-30) + " " + (now+60) + " " + (now-10) + " ";
+        try {
+            Files.writeString(file, "file " + now/3600*3600 + " " + now + " " + now + " OK 0");
+            Files.writeString(path, prefix + fields + "OK");
+            guard.inspect();
+            var lease = guard.requireReady();
+            Files.writeString(path, prefix + fields + "RETRY");
+            assertThat(status.renewal(now).code()).isEqualTo("RETRY");
+            lease.check();
+            Files.writeString(path, prefix + now + " " + (now+2592000) + " " + now + " OK");
+            assertThat(guard.ready()).isFalse();
+            guard.inspect();
+            assertThat(guard.ready()).isTrue();
+            assertThatThrownBy(lease::check).isInstanceOf(IllegalStateException.class);
+            String renewed = prefix + now + " " + (now+2592000) + " ";
+            Files.writeString(path, renewed + now + " RETRY");
+            Files.delete(file);
+            assertThat(guard.ready()).isFalse();
+            assertThat(guard.renewal(now).code()).isEqualTo("CLEANUP");
+            Files.writeString(file, "file " + now/3600*3600 + " " + now + " " + now + " OK 0");
+            assertThat(guard.renewal(now).code()).isEqualTo("WAITING");
+            // 模拟下一次宿主复核，复核秒必须晚于本次失败。
+            SECONDS.sleep(1);
+            long checked = Instant.now().getEpochSecond();
+            guard.inspect();
+            assertThat(guard.ready()).isFalse();
+            Files.writeString(path, renewed + checked + " OK");
+            assertThat(guard.ready()).isFalse();
+            guard.inspect();
+            assertThat(guard.ready()).isTrue();
+            assertThatThrownBy(lease::check).isInstanceOf(IllegalStateException.class);
+            var recovered = guard.requireReady();
+            Files.writeString(path, renewed + checked + " RETRY");
+            assertThat(guard.renewal(checked).code()).isEqualTo("RETRY");
+            recovered.check();
+            guard.inspect();
+            recovered.check();
+            assertThat(status.renewal(checked + 26*3600 + 1).code()).isEqualTo("STALE");
+            assertThat(status.renewal(now + 2592000).code()).isEqualTo("EXPIRED");
+        } finally { guard.close(); }
+    }
+
+    @Test
+    void detectedConfigurationChangeCannotBeClearedByScheduledRenewal() throws Exception {
+        long now = Instant.now().getEpochSecond();
+        var guard = start();
+        try {
+            Files.writeString(root.resolve("file"), "file " + now/3600*3600 + " " + now + " " + now + " OK 0");
+            Files.writeString(root.resolve("retention"), "auto-v1 " + now + " " + now + " " + (now+200) + " " + now + " OK");
+            doThrow(new ErrorIndex.ConfigurationChanged()).when(index).inspect(anyLong(), any());
+            guard.inspect();
+            assertThat(guard.ready()).isFalse();
+            assertThat(guard.renewal(now).code()).isEqualTo("COPIES");
+        } finally { guard.close(); }
+    }
+
     private final ErrorIndex index = mock(ErrorIndex.class);
 
     private LogIndex start() throws Exception {

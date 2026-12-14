@@ -36,7 +36,7 @@ class LogController {
     }
 
     record Status(long sampled, DiagnosticStore.Health capture, LogStatus.Cleanup file, LogStatus.Cleanup db,
-                  boolean indexing, boolean ready, long dropped, long evicted, long since) {}
+                  LogStatus.RenewalStatus renewal, boolean indexing, boolean ready, long dropped, long evicted, long since) {}
     private final long started = System.currentTimeMillis();
 
     @GetMapping("/status")
@@ -46,7 +46,7 @@ class LogController {
         var current = store.getIfAvailable();
         return Result.success(new Status(now, current == null ? null : current.health(),
                 status.cleanup("file", now / 1000), status.cleanup("db", now / 1000),
-                guard.enabled, guard.ready(), guard.dropped.sum(), guard.evicted.sum(), started));
+                guard.renewal(now / 1000), guard.enabled, guard.ready(), guard.dropped.sum(), guard.evicted.sum(), started));
     }
 
     @GetMapping("/overview")

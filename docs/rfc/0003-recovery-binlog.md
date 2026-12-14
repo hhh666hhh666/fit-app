@@ -10,6 +10,8 @@
 |---|---|---|---|---|---|
 | 第二阶段留期例外 | 已完成 | 2026-12-14 | [v2 复审通过](https://github.com/hhh666hhh666/fit-app/pull/23#issuecomment-7691918194)。[实施复审通过](https://github.com/hhh666hhh666/fit-app/pull/24#issuecomment-7692973734)，隔离验证通过。维护者已确认单人告知覆盖及未启用快照等副本。两套应用均已隔离账号，首份清单无已到期关闭分片。已核验迁移、清理和运行巡检 | v0.48.1 · 2026-12-14 已启用，首份证明有效至北京时间 2027-01-13 20:53:54，须人工复核续期 | [专用账号 PR #25](https://github.com/hhh666hhh666/fit-app/pull/25) · [v0.48.1 发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49251946321/attempts/2) · [实施 PR #24](https://github.com/hhh666hhh666/fit-app/pull/24) · [合并提交 1fd3fcd](https://github.com/hhh666hhh666/fit-app/commit/1fd3fcd95c8462994e88395a65ad1c46fb5b476d) · [设计 PR #23](https://github.com/hhh666hhh666/fit-app/pull/23) · [验收归档](../todo/archive/2026-12-14-TODO-日志中心验收.md) |
 
+**2026-12-14 后续变更，待复审、未上线。** 维护者授权直接实现可选的[自动续期与恢复](../../deploy/README.md#自动续期与恢复)。仅六项为零的人工证明可经显式核验转入自动模式。自动模式以宿主复核替代每月手动续期，外部副本和告知由维护者在变更时主动报告。权限或副本风险需人工解锁。下文原有证明的人工流程继续有效。[测试范围](../testing/README.md#技术日志)
+
 ## 1. 目标与边界
 
 原要求见 [RFC 0002 v5](./0002-logging.md#2-现状与依据)。从原始请求起，能关联个人的技术日志及其副本须在 336 小时内删除。生产共享 MySQL 的二进制日志（binlog）不符合这一前提。

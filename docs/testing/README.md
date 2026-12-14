@@ -74,6 +74,8 @@ npm run build
 
 本次日志首期发布采用 MuMu 模拟器中独立 APK 的 Android WebView 测试结果，实体手机差异留待日常使用观察。A7 采用 Docker 限额下的三轮开关对照，保留原性能预算。同规格整机未实测，启用后继续观察内存和磁盘竞争。详见[验收记录](../todo/archive/2026-12-13-TODO-日志首期验收.md)。
 
+自动留期在 Linux 运行 `python3 -B scripts/test-log-renew.py` 和 `python3 -B scripts/test-log-renew-mysql.py`。前者用临时目录和固定时间覆盖启用、续期边界、过期重试、清理恢复、隐私阻断及轮转证据，后者在一次性 MySQL 8 中验证实际元数据查询和授权变化。运行 `bash scripts/test-log-deploy.sh` 检查重复安装。后端 `RetentionProofTest` 验证旧证明兼容、失败时间、并发换证和自动恢复。上线时另核验[宿主复核与状态页](../../deploy/README.md#自动续期与恢复)，不要对生产注入故障。
+
 ## 文档检查脚本
 
 在仓库根目录使用与 CI 一致的 Node.js 22 环境运行以下命令。完整的文档与静态检查见[持续集成工作流](../../.github/workflows/ci.yml)。
