@@ -5,7 +5,8 @@
 | 编号 | 方案 | 评审记录 |
 |---|---|---|
 | 0001 | [开发前的技术方案与独立评审](0001-design-review.md) | [PR #9](https://github.com/hhh666hhh666/fit-app/pull/9) |
-| 0002 | [日志系统与请求追踪](0002-logging.md) | [v3 · PR #11](https://github.com/hhh666hhh666/fit-app/pull/11) · [v4–v5 · PR #19](https://github.com/hhh666hhh666/fit-app/pull/19) |
+| 0002 | [日志系统与请求追踪](0002-logging.md) | [v3 · PR #11](https://github.com/hhh666hhh666/fit-app/pull/11) · [v4–v5 · PR #19](https://github.com/hhh666hhh666/fit-app/pull/19) · [0003](./0003-recovery-binlog.md) 拟替代第二阶段本地恢复日志的留期判据 |
+| 0003 | [日志中心的恢复用二进制日志例外](./0003-recovery-binlog.md) | 拟部分替代 [0002](./0002-logging.md) 的第二阶段留期判据，待评审 |
 
 ## 查找与登记
 
