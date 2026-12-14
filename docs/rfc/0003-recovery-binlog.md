@@ -8,7 +8,7 @@
 
 | 阶段 | 实施状态 | 更新日期 | 验收结果或未完成项 | 上线版本与日期 | 相关记录 |
 |---|---|---|---|---|---|
-| 第二阶段留期例外 | 待验收 | 2026-12-14 | [v2 复审通过](https://github.com/hhh666hhh666/fit-app/pull/23#issuecomment-7691918194)。[实施复审通过](https://github.com/hhh666hhh666/fit-app/pull/24#issuecomment-7692973734)，隔离验证通过。维护者已确认单人告知覆盖及未启用快照等副本。应用仍有读取恢复日志的权限，待隔离并复核恢复用途。禁止迁移和启用 | v0.48.1 · 2026-12-14 已部署，第二阶段全部关闭，未签发证明 | [v0.48.1 发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49251946321/attempts/2) · [实施 PR #24](https://github.com/hhh666hhh666/fit-app/pull/24) · [合并提交 1fd3fcd](https://github.com/hhh666hhh666/fit-app/commit/1fd3fcd95c8462994e88395a65ad1c46fb5b476d) · [设计 PR #23](https://github.com/hhh666hhh666/fit-app/pull/23) · [实测与剩余验收](../todo/2026-12-14-TODO-日志中心验收.md) |
+| 第二阶段留期例外 | 已完成 | 2026-12-14 | [v2 复审通过](https://github.com/hhh666hhh666/fit-app/pull/23#issuecomment-7691918194)。[实施复审通过](https://github.com/hhh666hhh666/fit-app/pull/24#issuecomment-7692973734)，隔离验证通过。维护者已确认单人告知覆盖及未启用快照等副本。两套应用均已隔离账号，首份清单无已到期关闭分片。已核验迁移、清理和运行巡检 | v0.48.1 · 2026-12-14 已启用，首份证明有效至北京时间 2027-01-13 20:53:54，须人工复核续期 | [专用账号 PR #25](https://github.com/hhh666hhh666/fit-app/pull/25) · [v0.48.1 发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49251946321/attempts/2) · [实施 PR #24](https://github.com/hhh666hhh666/fit-app/pull/24) · [合并提交 1fd3fcd](https://github.com/hhh666hhh666/fit-app/commit/1fd3fcd95c8462994e88395a65ad1c46fb5b476d) · [设计 PR #23](https://github.com/hhh666hhh666/fit-app/pull/23) · [验收归档](../todo/archive/2026-12-14-TODO-日志中心验收.md) |
 
 ## 1. 目标与边界
 
