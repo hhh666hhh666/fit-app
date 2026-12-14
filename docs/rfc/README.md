@@ -1,6 +1,6 @@
 # RFC 技术方案索引
 
-从这里查已收录的技术方案及其评审记录。提案保留设计时的取舍，当前协作流程见[设计评审手册](../ai-workflow/handbook/design-review.md)。设计结论、历次回应及合并情况以对应 PR 为准。方案合入不代表功能已经实施。
+从这里查已收录的技术方案及其评审记录。提案保留设计时的取舍，当前协作流程见[设计评审手册](../ai-workflow/handbook/design-review.md)。设计结论、历次回应及合并情况以对应 PR 为准。方案合入不代表功能已经实施。各阶段的实施、验收和上线情况见对应 RFC 的「实施进度」，按[进度记录规则](../ai-workflow/handbook/design-review.md#记录实施进度)维护。
 
 | 编号 | 方案 | 评审记录 |
 |---|---|---|
@@ -10,5 +10,5 @@
 ## 查找与登记
 
 1. 在[开放的 PR](https://github.com/hhh666hhh666/fit-app/pulls) 和[已关闭的 PR](https://github.com/hhh666hhh666/fit-app/pulls?q=is%3Apr+is%3Aclosed) 中按 RFC 编号、主题或分支查询尚未合并、撤回或否决的方案，核对变更文件与原讨论。
-2. 维护者同意启动后，检查目标分支和开放 PR，选未占用的四位编号。按[方案模板](../ai-workflow/templates/rfc.md)在 `docs/rfc/NNNN-主题.md` 建档。修订沿用原路径，正文版本递增，历史由 Git 保留。
+2. 维护者同意启动后，检查目标分支和开放 PR，选未占用的四位编号。按[方案模板](../ai-workflow/templates/rfc.md)在 `docs/rfc/NNNN-主题.md` 建档。修订设计沿用原路径，提案版本递增，历史由 Git 保留。
 3. 方案 PR 中同步添加索引行，发出 PR 得到号码后补齐链接，再交付最新提交。并行撞号时协调改号并更新路径与引用，重新核对最新提交。替代已合入方案时在新旧索引行双向链接并说明替代范围。
