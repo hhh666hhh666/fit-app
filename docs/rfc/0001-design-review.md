@@ -11,6 +11,20 @@
 | 维护者已明确 | 由维护者决定是否启动 RFC。正式入库，先发方案 PR。本次由维护者安排 Gemini 审阅，不委派子代理。独立评审通过且维护者确认后方可实施 |
 | 本次请审阅 | 正式保存与版本追溯、评审触发条件、各角色权限、基线变化时的处理，以及第 6 节提出的落地范围 |
 
+## 实施进度
+
+| 阶段 | 实施状态 | 更新日期 | 验收结果或未完成项 | 上线版本与日期 | 相关记录 |
+|---|---|---|---|---|---|
+| 1 定义流程 | 已完成 | 2026-12-14 | 手册明确了启动条件、独立评审、开工授权和基线变化的处理方式。 | 不适用 | [PR #10](https://github.com/hhh666hhh666/fit-app/pull/10) · [演练](https://github.com/hhh666hhh666/fit-app/pull/10#issuecomment-7665601690) |
+| 2 提供写作工具 | 已完成 | 2026-12-14 | 方案与评审模板已覆盖交接、逐项回应、复审和授权依据。 | 不适用 | [PR #10](https://github.com/hhh666hhh666/fit-app/pull/10) · [演练](https://github.com/hhh666hhh666/fit-app/pull/10#issuecomment-7665601690) |
+| 3 接入入口 | 已完成 | 2026-12-14 | 共用入口可定位手册与模板。Codex、Antigravity 已实测，Claude Code 仅核对链接。 | 不适用 | [PR #10](https://github.com/hhh666hhh666/fit-app/pull/10) · [审阅](https://github.com/hhh666hhh666/fit-app/pull/10#issuecomment-7665764650) |
+| 4 衔接交付 | 已完成 | 2026-12-14 | 贡献指南和审阅清单已纳入授权范围、实现差异和验收核对。 | 不适用 | [PR #10](https://github.com/hhh666hhh666/fit-app/pull/10) · [审阅](https://github.com/hhh666hhh666/fit-app/pull/10#issuecomment-7665764650) |
+| 5 衔接评论 | 已完成 | 2026-12-14 | 同一条评论分别给出设计结论和合并判断，回复模板区分改稿与补证。 | 不适用 | [PR #10](https://github.com/hhh666hhh666/fit-app/pull/10) · [演练](https://github.com/hhh666hhh666/fit-app/pull/10#issuecomment-7665601690) |
+| 6 接入正式目录 | 已完成 | 2026-12-14 | 文档地图已链接 RFC 索引，可按编号查找提案及评审记录。 | 不适用 | [PR #10](https://github.com/hhh666hhh666/fit-app/pull/10) · [审阅](https://github.com/hhh666hhh666/fit-app/pull/10#issuecomment-7665764650) |
+| 7 验证 | 已完成 | 2026-12-14 | 11 份文档检查通过。六组演练覆盖 21 个检查点，桌面推演与实测结果符合预期。 | 不适用 | [PR #10](https://github.com/hhh666hhh666/fit-app/pull/10) · [演练](https://github.com/hhh666hhh666/fit-app/pull/10#issuecomment-7665601690) |
+
+以上七个阶段于 2026-12-13 [一并合入主线](https://github.com/hhh666hhh666/fit-app/pull/10#issuecomment-7665941773)。下文保留提案时的计划和验收预期。
+
 ## 1. 建议采用的工作方式
 
 **由 AI 评估风险，维护者决定是否启动 RFC。** 没有明确要求时，先说明为什么值得写、推荐哪种篇幅，再等维护者选择。已有明确指示时不重复询问。一般开发任务沿用原流程。

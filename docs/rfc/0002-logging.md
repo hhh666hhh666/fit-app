@@ -4,6 +4,19 @@
 
 目标分支 `master` · 设计基线 `7ad5c01dedc73d30a069d12e582dffe347cd6a23`
 
+## 实施进度
+
+| 阶段 | 实施状态 | 更新日期 | 验收结果或未完成项 | 上线版本与日期 | 相关记录 |
+|---|---|---|---|---|---|
+| 1a 后端 | 已完成 | 2026-12-14 | 请求编号关联、故障分类和脱敏验收通过。线上仅验证未登录合成请求，多账号测试在本地完成。 | v0.47.1 · 2026-12-14 先开启请求追踪，再开启身份字段 | [PR #12](https://github.com/hhh666hhh666/fit-app/pull/12) · [PR #13](https://github.com/hhh666hhh666/fit-app/pull/13) · [验收归档](../todo/archive/2026-12-13-TODO-日志首期验收.md) · [发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49137314445) |
+| 1b 存储和入口 | 已完成 | 2026-12-14 | 双层代理、每小时清理、备份隔离和回退演练通过。A7 采用 Docker 限额对照，未实测同规格整机。 | v0.47.1 · 2026-12-14 复核代理与清理任务正常 | [PR #14](https://github.com/hhh666hhh666/fit-app/pull/14) · [PR #15](https://github.com/hhh666hhh666/fit-app/pull/15) · [PR #16](https://github.com/hhh666hhh666/fit-app/pull/16) · [验收归档](../todo/archive/2026-12-13-TODO-日志首期验收.md) · [发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49137314445) |
+| 1c 客户端 | 已完成 | 2026-12-14 | 浏览器和 MuMu 模拟器的 WebView 验收通过，未测实体手机。旧版等效告知仅覆盖当前单人自用范围。 | v0.47.1 · 2026-12-14 构建时开启诊断 | [PR #12](https://github.com/hhh666hhh666/fit-app/pull/12) · [PR #17](https://github.com/hhh666hhh666/fit-app/pull/17) · [验收归档](../todo/archive/2026-12-13-TODO-日志首期验收.md) · [发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49137314445) |
+| 2 异常检索 | 待定 | 2026-12-14 | 待确认首期数据稳定并复审 D3。尚未验收 B1–B3。 | 未上线 | — |
+| 3 审计和客户端 | 待定 | 2026-12-14 | 待复审审计范围和 D4。尚未验收 B2–B5。 | 未上线 | — |
+| 4 性能和告警 | 待定 | 2026-12-14 | 待验证耗时分布并取得通知授权。尚未验收 B6。 | 未上线 | — |
+
+2026-12-13 [首次部署 v0.47.0](https://github.com/hhh666hhh666/fit-app/actions/runs/49126278489) 时，追踪、身份采集和客户端诊断均关闭。2026-12-14 按 [PR #17 复审确认的范围](https://github.com/hhh666hhh666/fit-app/pull/17#issuecomment-7676141507) 完成首期验收，随 v0.47.1 分步启用。后续版本仍需在构建前核对客户端诊断开关。
+
 ## 1. 目标与边界
 
 建议先让维护者凭诊断编号还原一次请求，再按需要增加异常检索、审计和告警。首期用现有 Spring Boot 进程写有容量上限的结构化文件，保留 Docker 标准输出兜底。**首期不加数据库表、常驻服务或管理员查询权限。**
