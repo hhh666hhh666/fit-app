@@ -33,7 +33,7 @@ record RetentionProof(String raw, boolean recovery, long binSeconds, long genera
         if (raw.startsWith("auto-v1")) {
             var r = Renewal.read(raw, now);
             if (r == null || r.expires <= now || !(r.code.equals("OK") || r.code.equals("RETRY"))
-                    || (failed != 0 && (r.code.equals("RETRY") || r.checked <= failed))) return null;
+                    || r.checked <= failed) return null;
             // 日常成功复核不切换读写代次。重新授权或换证仍须撤销旧代次。
             return new RetentionProof("auto-v1 " + r.approved + " " + r.issued + " " + r.expires,
                     true, MONTH, 0, 0, r.approved);

@@ -47,7 +47,7 @@ def secure(path, limit=256):
 def publish(path, data):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
         try:
-            out.write(data.encode("ascii"))
+            out.write(data if isinstance(data, bytes) else data.encode("ascii"))
             out.flush()
             os.fsync(out.fileno())
             os.replace(out.name, path)
@@ -192,14 +192,37 @@ def verify(root, proof, now, enable):
     if renewed:
         updated = replace(updated, issued=now, expires=now + MONTH)
     current.update(checked=now, approved=proof.approved)
-    publish(snapshot, json.dumps(current, sort_keys=True))
-    return updated
+    return updated, current
+
+
+def commit(root, path, raw, updated, inventory):
+    # 锁内先确认扫描所依据的证明未撤销或替换，再发布清单。只写状态码时不动清单。
+    if secure(path) != raw:
+        raise Stop("EVIDENCE")
+    if inventory is None:
+        publish(path, updated.line())
+        return
+
+    snapshot = root / "log-renewal.json"
+    previous = secure(snapshot, 1048576) if os.path.lexists(snapshot) else None
+    publish(snapshot, json.dumps(inventory, sort_keys=True))
+    try:
+        if secure(path) != raw:
+            raise Stop("EVIDENCE")
+        publish(path, updated.line())
+    except Exception:
+        # 保留上一次成功记录。若宿主中途崩溃，下一次复核仍会拒绝不匹配的清单。
+        if previous is None:
+            snapshot.unlink()
+        else:
+            publish(snapshot, previous)
+        raise
 
 
 def run(root, mode, now):
     path = root / "log-status" / "retention"
     enable = mode == "--enable"
-    if mode == "--cron" and not path.exists():
+    if mode == "--cron" and not os.path.lexists(path):
         return "OFF"
     raw = secure(path)
     if enable:
@@ -225,12 +248,13 @@ def run(root, mode, now):
             raise Stop("EVIDENCE")
         if mode == "--cron" and proof.code == "OK" and 0 <= now - proof.checked < DAY:
             return "SKIP"
+    inventory = None
     try:
         if mode == "--pause":
             raise Stop("PAUSED")
         if now < proof.checked:
             raise Stop("EVIDENCE")
-        updated = verify(root, proof, now, enable)
+        updated, inventory = verify(root, proof, now, enable)
     except Stop as error:
         updated = replace(proof, code=str(error))
     except (subprocess.SubprocessError, OSError):
@@ -241,10 +265,7 @@ def run(root, mode, now):
         raise Stop(updated.code)
     if enable and updated.code != "OK":
         updated = replace(updated, approved=updated.issued)
-    # 与手动撤销使用同一把锁。证明消失、被替换或状态损坏时绝不按旧快照补签。
-    if secure(path) != raw:
-        raise Stop("EVIDENCE")
-    publish(path, updated.line())
+    commit(root, path, raw, updated, inventory)
     return updated.code
 
 
@@ -257,7 +278,7 @@ def main():
         with open("/run/fit-app-log-renew.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             directory = ROOT / "log-status"
-            if sys.argv[1] == "--cron" and not directory.exists():
+            if sys.argv[1] == "--cron" and not os.path.lexists(directory):
                 return 0
             info = directory.lstat()
             if not stat.S_ISDIR(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o700 or info.st_uid != os.geteuid():
@@ -266,7 +287,7 @@ def main():
             if result in ("SKIP", "OFF"):
                 return 0
             print("fit-app retention", int(time.time()), sys.argv[1], result)
-            return int(result != "OK")
+            return 0 if result == "OK" or (sys.argv[1] == "--pause" and result == "PAUSED") else 1
     except (OSError, ValueError, Stop):
         print("fit-app retention check failed", file=sys.stderr)
         return 1

@@ -51,7 +51,7 @@ class LogStatus {
                     String code = r.code();
                     if (code.equals("OK") || code.equals("RETRY")) {
                         if (now >= r.expires()) code = "EXPIRED";
-                        else if (code.equals("OK") && now - r.checked() > 26 * 3600) code = "STALE";
+                        else if (now - r.checked() > 26 * 3600) code = "STALE";
                     }
                     return new RenewalStatus(code, r.checked(), r.expires());
                 }
@@ -117,7 +117,7 @@ class LogStatus {
         if (tables == null || now < start || !cleanup("file", now).code.equals("OK")) return false;
         if (tables) {
             if (!proof.equals(ready(now, 0))) return false;
-        } else if (!Files.notExists(root.resolve("db-required"), LinkOption.NOFOLLOW_LINKS)
+        } else if (proof.automatic() || !Files.notExists(root.resolve("db-required"), LinkOption.NOFOLLOW_LINKS)
                 || !cleanup("db", now).code.equals("DISABLED") || !proof.equals(proof(now, 0))) {
             return false;
         }

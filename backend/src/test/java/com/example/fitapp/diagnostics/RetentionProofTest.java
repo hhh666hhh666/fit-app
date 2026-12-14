@@ -86,7 +86,8 @@ class RetentionProofTest {
         assertThat(valid).isNotNull();
         assertThat(valid.approved()).isEqualTo(20);
         assertThat(RetentionProof.parse(raw + "RETRY", 31, 0)).isEqualTo(valid);
-        assertThat(RetentionProof.parse(raw + "RETRY", 31, 21)).isNull();
+        assertThat(RetentionProof.parse(raw + "RETRY", 31, 21)).isEqualTo(valid);
+        assertThat(RetentionProof.parse(raw + "RETRY", 31, 30)).isNull();
         assertThat(RetentionProof.parse(raw + "OK", 31, 30)).isNull();
         assertThat(RetentionProof.parse(raw + "OK", 31, 29)).isEqualTo(valid);
         for (String code : new String[]{"ACCESS","PAUSED","COPIES","CLEANUP","PURGE","EVIDENCE","OK\n\n","ok"})
@@ -118,6 +119,8 @@ class RetentionProofTest {
             guard.inspect();
             assertThat(guard.ready()).isTrue();
             assertThatThrownBy(lease::check).isInstanceOf(IllegalStateException.class);
+            String renewed = prefix + now + " " + (now+2592000) + " ";
+            Files.writeString(path, renewed + now + " RETRY");
             Files.delete(file);
             assertThat(guard.ready()).isFalse();
             assertThat(guard.renewal(now).code()).isEqualTo("CLEANUP");
@@ -126,11 +129,21 @@ class RetentionProofTest {
             // 模拟下一次宿主复核，复核秒必须晚于本次失败。
             SECONDS.sleep(1);
             long checked = Instant.now().getEpochSecond();
-            Files.writeString(path, prefix + now + " " + (now+2592000) + " " + checked + " OK");
+            guard.inspect();
+            assertThat(guard.ready()).isFalse();
+            Files.writeString(path, renewed + checked + " OK");
             assertThat(guard.ready()).isFalse();
             guard.inspect();
             assertThat(guard.ready()).isTrue();
             assertThatThrownBy(lease::check).isInstanceOf(IllegalStateException.class);
+            var recovered = guard.requireReady();
+            Files.writeString(path, renewed + checked + " RETRY");
+            assertThat(guard.renewal(checked).code()).isEqualTo("RETRY");
+            recovered.check();
+            guard.inspect();
+            recovered.check();
+            assertThat(status.renewal(checked + 26*3600 + 1).code()).isEqualTo("STALE");
+            assertThat(status.renewal(now + 2592000).code()).isEqualTo("EXPIRED");
         } finally { guard.close(); }
     }
 

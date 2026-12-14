@@ -115,7 +115,7 @@ class LogIndex {
             if (proof != null && proof.automatic() && proof.approved() <= configurationFailure)
                 return new LogStatus.RenewalStatus("COPIES", summary.checked(), summary.expires());
         }
-        if (summary.code().equals("OK")) {
+        if (summary.code().equals("OK") || summary.code().equals("RETRY") || summary.code().equals("STALE")) {
             if (status.ready(now, 0) == null)
                 return new LogStatus.RenewalStatus("CLEANUP", summary.checked(), summary.expires());
             if (summary.checked() <= failed)

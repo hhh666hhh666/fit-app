@@ -22,8 +22,9 @@ class Renewal(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.directory = self.root / "log-status"
-        self.directory.mkdir()
+        self.directory.mkdir(mode=0o700)
         self.path = self.directory / "retention"
+        self.snapshot = self.root / "log-renewal.json"
         self.manual()
         (self.directory / "db-required").touch()
         self.clean(NOW)
@@ -140,10 +141,53 @@ class Renewal(unittest.TestCase):
     def test_revoke_during_scan_never_recreates_proof(self):
         self.enable()
         self.clean(NOW+DAY)
+        before = self.snapshot.read_bytes()
         self.inspect.side_effect = lambda now: (self.path.unlink(), self.current)[1]
         with self.assertRaises(FileNotFoundError):
             r.run(self.root, "--cron", NOW+DAY)
         self.assertFalse(self.path.exists())
+        self.assertEqual(self.snapshot.read_bytes(), before)
+
+    def test_replacement_during_scan_keeps_old_inventory(self):
+        self.enable()
+        before = self.snapshot.read_bytes()
+        self.clean(NOW+DAY)
+        self.inspect.side_effect = lambda now: (self.manual(), self.current)[1]
+        with self.assertRaisesRegex(r.Stop, "EVIDENCE"):
+            r.run(self.root, "--cron", NOW+DAY)
+        self.assertEqual(self.snapshot.read_bytes(), before)
+        self.assertTrue(self.path.read_text().startswith("recovery-v1 "))
+
+    def test_failed_proof_publish_preserves_previous_pair_and_allows_retry(self):
+        self.enable()
+        before = self.snapshot.read_bytes(), self.path.read_bytes()
+        self.clean(NOW+DAY)
+        publish = r.publish
+
+        def fail_proof(path, data):
+            if path == self.path:
+                raise OSError("write failed")
+            publish(path, data)
+
+        with patch.object(r, "publish", side_effect=fail_proof), self.assertRaises(OSError):
+            r.run(self.root, "--cron", NOW+DAY)
+        self.assertEqual((self.snapshot.read_bytes(), self.path.read_bytes()), before)
+        self.check("OK", NOW+DAY)
+
+    def test_dangling_link_is_not_an_opt_out(self):
+        self.path.unlink()
+        self.path.symlink_to(self.root / "missing")
+        with self.assertRaisesRegex(r.Stop, "EVIDENCE"):
+            r.run(self.root, "--cron", NOW)
+
+    def test_pause_is_success_only_for_explicit_pause_command(self):
+        self.enable()
+        for mode, expected in (("--pause", 0), ("--cron", 1)):
+            with (patch.object(r, "ROOT", self.root),
+                  patch.object(r.sys, "argv", ["renew", mode]),
+                  patch.object(r, "open", return_value=tempfile.TemporaryFile(), create=True)):
+                self.assertEqual(r.main(), expected)
+        self.assertTrue(self.path.read_text().endswith(" PAUSED\n"))
 
 
 if __name__ == "__main__":
