@@ -13,7 +13,7 @@ cd "$SCRIPTS_DIR"
 # 重定向锁位置，避免接触宿主 /run。实际清理另由 test-server-logs.py 在临时目录验证。
 sed -i "s|/run/fit-app-log-clean.lock|$tmp/test.lock|g; s|/run/fit-app-log-db-clean.lock|$tmp/db-test.lock|g" server-log-clean.sh
 # 测试入口使用隔离的项目目录。--help 只加载模块和校验版本，不读写日志。
-cp "$source_dir"/{server-logs.sh,server-logs.py,server-install-cron.sh} .
+cp "$source_dir"/{server-logs.sh,server-logs.py,server-log-renew.py,server-install-cron.sh} .
 sed -i "s|^runtime=.*|runtime=$tmp/runtime|" server-logs.sh
 chmod +x server-log-db-clean.sh server-logs.sh server-logs.py server-log-clean.sh
 ./server-logs.sh --help >/dev/null
@@ -52,6 +52,7 @@ grep -Fxq '15 2 * * * /opt/other' tasks
 cp tasks first-install
 PATH="$tmp/bin:$PATH" bash ./server-install-cron.sh >/dev/null
 cmp first-install tasks
+[[ $(grep -Fc "17 * * * * $SCRIPTS_DIR/server-logs.sh --renew --cron " tasks) == 1 ]]
 rm "$tmp/bin/python3" backup-{mysql,system-mysql,uploads,to-oss}.sh
 printf '%s\n' 'import os,sys' 'assert sys.flags.isolated and sys.dont_write_bytecode' 'sys.exit(int(os.getenv("CLEAN_EXIT","0")))' > server-logs.py
 printf '%s\n' '#!/usr/bin/env bash' 'cat "$SCRIPTS_DIR/tasks"' > "$tmp/bin/crontab"

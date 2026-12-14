@@ -9,8 +9,18 @@ interface Status {
   capture?: { healthy: boolean; identity: boolean; dropped: number; since: number
     disk?: { used: number; free: number; sampled: number } }
   file: Cleanup; db: Cleanup
+  renewal?: { code: string; checked?: number; expires?: number }
 }
 const outcomes: Record<string, string> = { OK:'成功', DISABLED:'未启用', TIMEOUT:'超时', FAILED:'失败', UNKNOWN:'未知，请检查调度' }
+const renewalLabels: Record<string, string> = {
+  OK: '自动复核通过', MANUAL: '人工续期', RETRY: '暂时无法核实，保留原有效期，每小时重试',
+  CLEANUP: '清理未通过，暂停读写，等待自动复检', EXPIRED: '证明已过期，暂停读写，请检查复核任务',
+  WAITING: '运行巡检失败，等待宿主重新核验',
+  STALE: '复核任务逾期，请检查调度', ACCESS: '数据库权限变化，需人工确认',
+  COPIES: '日志配置或备份策略变化，需人工确认', INSTANCE: '数据库实例或分片设置变化，需人工确认',
+  PURGE: '恢复日志清除异常，需人工确认', EVIDENCE: '复核记录异常，需人工确认',
+  PAUSED: '已人工暂停，需重新确认', UNKNOWN: '证明缺失或无效，请人工核对'
+}
 const time = (s?: number) => stamp(s && s * 1000)
 const size = (bytes?: number) => bytes == null ? '未知' : (bytes / 1048576).toFixed(1) + ' MiB'
 const status = ref<Status>()
@@ -50,6 +60,14 @@ onMounted(load)
         <el-descriptions-item label="丢弃">{{ status.dropped }}</el-descriptions-item>
         <el-descriptions-item label="提前淘汰">{{ status.evicted }}</el-descriptions-item>
       </el-descriptions>
+      <template v-if="status.indexing && status.renewal">
+        <el-descriptions title="留期复核" :column="2" border>
+          <el-descriptions-item label="最近通过">{{ time(status.renewal.checked) }}</el-descriptions-item>
+          <el-descriptions-item label="证明到期">{{ time(status.renewal.expires) }}</el-descriptions-item>
+        </el-descriptions>
+        <el-alert :title="renewalLabels[status.renewal.code] || renewalLabels.UNKNOWN"
+          :type="['OK', 'MANUAL'].includes(status.renewal.code) ? 'info' : 'warning'" :closable="false" />
+      </template>
       <p class="page__hint">停写、重启和恢复可能留下缺口。计数仅覆盖本进程。</p>
     </div>
     <div class="card">

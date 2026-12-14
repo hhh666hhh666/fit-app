@@ -17,10 +17,12 @@ class ErrorIndex {
 
     ErrorIndex(JdbcTemplate db) { this.db = db; }
 
+    static class ConfigurationChanged extends IllegalStateException {}
+
     @Transactional(readOnly = true, timeout = 3)
     public void inspect(long now, RetentionProof proof) {
         if (!Boolean.TRUE.equals(db.queryForObject(RetentionProof.VARIABLES, (row, n) -> proof.matches(row))))
-            throw new IllegalStateException();
+            throw new ConfigurationChanged();
         Long first = db.queryForObject("SELECT MIN(expires_ms) FROM log_error_event", Long.class);
         // UTC 00:05 开始的清理轮次须在 00:55 前完成。
         if (first != null && first + 55 * 60_000L <= now) throw new IllegalStateException();
