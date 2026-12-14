@@ -47,7 +47,7 @@ Status: accepted
 | [ADR 0002](./0002-android-app-uni-app-shell.md) | Android 使用 uni-app 网页与 WebView 壳 | 网页加载策略 → [ADR 0034](./0034-shell-dual-track-local-and-auto-update.md)<br>组件库选择 → [ADR 0041](./0041-design-language-qingchuang.md) |
 | [ADR 0003](./0003-register-login-auth.md) | 用户名和密码注册、登录，不提供找回或验证码风控 | 改密限制 → [ADR 0050](./0050-account-page-password-rename-and-deletion.md) |
 | [ADR 0004](./0004-week-schedule-driven-start.md) | 周安排保留自定义计划名与固定的「休息」语义 | 周安排的作用 → [ADR 0016](./0016-start-training-with-plan-picker.md) |
-| [ADR 0005](./0005-deploy-with-quizzy-infra.md) | 独立子域，复用 quizzy 的 MySQL 与发布链路。镜像仓库变更见原文补记 | 通用服务名 → [ADR 0006](./0006-dedicated-service-name.md) |
+| [ADR 0005](./0005-deploy-with-quizzy-infra.md) | 独立子域，复用 quizzy 的 MySQL 与发布链路。镜像仓库变更见原文补记 | 通用服务名 → [ADR 0006](./0006-dedicated-service-name.md)<br>生产账号与建库 → [ADR 0075](./0075-application-database-account.md) |
 | [ADR 0006](./0006-dedicated-service-name.md) | 专属服务名，通用别名仅限项目内部网络 | 修订 [ADR 0005](./0005-deploy-with-quizzy-infra.md)（通用服务名） |
 | [ADR 0007](./0007-session-set-flow-and-target-weight.md) | 会话按计划预填，勾选仅标记完成 | 动作切换 → [ADR 0010](./0010-session-free-switch-and-early-finish.md)<br>组内顺序 → [ADR 0021](./0021-session-set-order-and-undo.md)<br>动作级共用目标 → [ADR 0027](./0027-plan-per-set-targets.md) |
 | [ADR 0008](./0008-diet-logging-module.md) | 逐条记录饮食，手动设置目标 | 食物库来源 → [ADR 0009](./0009-food-preset-data.md)<br>标签识别 → [ADR 0018](./0018-food-label-photo-recognition.md)<br>照片存储位置 → [ADR 0026](./0026-photo-storage-and-backup.md)<br>消耗估算与手动目标的区别 → [ADR 0029](./0029-daily-energy-and-calorie-gap.md)<br>饭菜识别 → [ADR 0052](./0052-meal-ai-recognition-temporary-entry.md) |
@@ -117,3 +117,4 @@ Status: accepted
 | [ADR 0072](./0072-technical-log-retention.md) | 注销后含内部编号的技术日志最多保留 14 天 | 补充 [ADR 0050](./0050-account-page-password-rename-and-deletion.md)（注销）<br>由 [ADR 0073](./0073-log-error-index.md) 补充关联副本约束<br>[ADR 0074](./0074-local-recovery-binlog.md) 修订恢复日志期限与告知 |
 | [ADR 0073](./0073-log-error-index.md) | 低频异常异步入库，按留期核验结果启用，备份仅留结构 | 补充 [ADR 0072](./0072-technical-log-retention.md)（关联副本）<br>[ADR 0074](./0074-local-recovery-binlog.md) 修订本地恢复日志留期 |
 | [ADR 0074](./0074-local-recovery-binlog.md) | 仅原实例本地恢复日志可按 30 天配置过期，实际清除无确定上限 | 局部修订 [ADR 0072](./0072-technical-log-retention.md) 的注销告知和 [ADR 0073](./0073-log-error-index.md) 的副本留期 |
+| [ADR 0075](./0075-application-database-account.md) | 生产应用与 Flyway 共用本站库级账号，管理员凭据仅留宿主 | 局部修订 [ADR 0005](./0005-deploy-with-quizzy-infra.md) 的应用连接与首次建库 |

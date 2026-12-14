@@ -8,7 +8,7 @@ export SERVER_ROOT="$tmp/site" SCRIPTS_DIR="$tmp/scripts" ENV_FILE="$tmp/env" CO
 export VERSION_FILE="$tmp/version" HISTORY_FILE="$tmp/history" MYSQL_CONTAINER=fixture-db
 mkdir -p "$SCRIPTS_DIR" "$SERVER_ROOT" "$tmp/bin"
 touch "$ENV_FILE" "$COMPOSE_FILE"
-cp "$source_dir"/{server-deploy,server-rollback,server-log-clean,server-log-db-clean}.sh "$SCRIPTS_DIR/"
+cp "$source_dir"/{server-deploy,server-rollback,server-app-db,server-log-clean,server-log-db-clean}.sh "$SCRIPTS_DIR/"
 cd "$SCRIPTS_DIR"
 # 重定向锁位置，避免接触宿主 /run。实际清理另由 test-server-logs.py 在临时目录验证。
 sed -i "s|/run/fit-app-log-clean.lock|$tmp/test.lock|g; s|/run/fit-app-log-db-clean.lock|$tmp/db-test.lock|g" server-log-clean.sh
@@ -63,7 +63,7 @@ case "$1" in
   ps) echo fixture-db ;;
   compose)
     if [[ "$*" == *"config --format json"* ]]; then
-      printf '{"services":{"fit-app-server":{"image":"server:%s","environment":{"FITAPP_DIAGNOSTICS_ENABLED":"false","FITAPP_SAFE_LOG":"true","FITAPP_LOGS_MIGRATE":"%s","FITAPP_LOGS_INDEX":"%s"}},"web":{"image":"web:%s"}}}\n' "$APP_VERSION" "${FITAPP_LOGS_MIGRATE:-false}" "${FITAPP_LOGS_INDEX:-false}" "$APP_VERSION"
+      printf '{"services":{"fit-app-server":{"image":"server:%s","environment":{"SPRING_DATASOURCE_USERNAME":"%s","SPRING_DATASOURCE_PASSWORD":"%s","FITAPP_DIAGNOSTICS_ENABLED":"false","FITAPP_SAFE_LOG":"true","FITAPP_LOGS_MIGRATE":"%s","FITAPP_LOGS_INDEX":"%s"}},"web":{"image":"web:%s"}}}\n' "$APP_VERSION" "${DB_USER:-fit_service}" "${DB_PASSWORD:-$TEST_APP_PASSWORD}" "${FITAPP_LOGS_MIGRATE:-false}" "${FITAPP_LOGS_INDEX:-false}" "$APP_VERSION"
     elif [[ "$*" == *" pull "* ]]; then
       echo pull >> "$EVENTS"
     elif [[ "$*" == *" up "* ]]; then
@@ -80,12 +80,28 @@ case "$1" in
     case "$3" in
       *State.Running*) echo true ;;
       *'.Id'*) echo fixture-db ;;
+      *'json .Config.Env'*) printf '["SPRING_DATASOURCE_USERNAME=%s"]\n' "${RUNNING_DB_USER:-fit_service}" ;;
       *Config.Env*) echo "FITAPP_DIAGNOSTICS_PEER=${TEST_PEER:-}" ;;
       *NetworkSettings*) echo "172.19.0.3" ;;
       *State.Health*) echo healthy ;;
       *) exit 2 ;;
     esac ;;
   exec)
+    if [[ "$*" == *'mysql --no-defaults'* ]]; then
+      [[ $* != *"$TEST_APP_PASSWORD"* && $* != *root-secret* ]]
+      if [[ "$*" == *-uroot* ]]; then
+        [[ $MYSQL_PWD == root-secret ]]
+        printf '1\t1\n1\n'
+      else
+        [[ $MYSQL_PWD == "$TEST_APP_PASSWORD" && ${DB_DOWN:-0} == 0 ]]
+        cat <<'SQL'
+fit_service@%
+GRANT USAGE ON *.* TO `fit_service`@`%`
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES ON `fit\_app`.* TO `fit_service`@`%`
+SQL
+      fi
+      exit 0
+    fi
     if [[ "$*" == *"SHOW TABLES"* ]]; then echo food; fi
     if [[ "$*" == *" mysqldump "* ]]; then
       echo dump >> "$EVENTS"
@@ -135,7 +151,10 @@ done
 
 # 临时备份目录中使用真实备份脚本和 gzip，模拟 Docker 的导出结果。
 export BACKUP_DIR="$tmp/db" DB_NAME=fit_app BACKUP_KEEP=30 EVENTS="$tmp/events"
-printf 'MYSQL_ROOT_PASSWORD=fixture\n' > "$ENV_FILE"
+export TEST_APP_PASSWORD
+TEST_APP_PASSWORD=$(printf 'a%.0s' {1..64})
+printf 'MYSQL_ROOT_PASSWORD=root-secret\nFITAPP_DB_PASSWORD=%s\n' "$TEST_APP_PASSWORD" > "$ENV_FILE"
+chmod 600 "$ENV_FILE"
 expect_backup_block() {
   : > "$EVENTS"
   expect_block "$@"
@@ -168,6 +187,25 @@ for result in failed empty; do
   grep -Fxq dump "$EVENTS"
   [[ -z $(find "$BACKUP_DIR" -type f -print -quit) ]]
 done
+
+# 账号不匹配、错密、回退使用 root 或仅更新 Web 留用旧后端，均在重建前拒绝。
+(
+  export BACKUP_DIR="$tmp/account-check-db"
+  for bad in DB_USER=root DB_PASSWORD=wrong DB_DOWN=1; do
+    : > "$EVENTS"
+    expect_block env "$bad" bash ./server-rollback.sh 1.1.0
+    ! grep -Eq "root-secret|$TEST_APP_PASSWORD" "$tmp/blocked" || exit 1
+    [[ $(cat "$EVENTS") == dump ]]
+  done
+  expect_block env RUNNING_DB_USER=root bash ./server-deploy.sh 1.1.0 web
+  grep -q '未隔离数据库账号' "$tmp/blocked"
+  # 重建后的核对仍须拦截不符合预期的后端，禁止把异常版本登记为成功。
+  cp "$HISTORY_FILE" history-before-account
+  if RUNNING_DB_USER=root bash ./server-deploy.sh 1.1.0 > "$tmp/blocked" 2>&1; then exit 1; fi
+  grep -q '未隔离数据库账号' "$tmp/blocked"
+  cmp "$HISTORY_FILE" history-before-account
+  [[ $(cat "$VERSION_FILE") == 1.0.0 ]]
+)
 
 # 首次从首期升级，仅保留文件任务。全关且无表应当允许部署和回退。
 grep -v 'server-log-db-clean.sh' first-install > tasks

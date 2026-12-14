@@ -3,6 +3,20 @@
 set -euo pipefail
 if [[ ${1:-} != --inside ]]; then
   cd "$(dirname "$0")/.."
+  # 只用示例环境和合成密码渲染真实编排，不读取本机 .env。
+  export MYSQL_ROOT_PASSWORD=fixture-host-only APP_VERSION=fixture
+  compose_config() { docker compose --env-file deploy/.env.cloud.example -f docker-compose.prod.yml config --format json; }
+  if FITAPP_DB_PASSWORD='' compose_config >/dev/null 2>&1; then echo '空应用密码未阻断'; exit 1; fi
+  FITAPP_DB_PASSWORD=fixture-service-only compose_config | "${PYTHON:-python3}" -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+env = services["fit-app-server"]["environment"]
+assert env["SPRING_DATASOURCE_USERNAME"] == "fit_service"
+assert env["SPRING_DATASOURCE_PASSWORD"] == "fixture-service-only"
+assert "createDatabaseIfNotExist" not in env["SPRING_DATASOURCE_URL"]
+assert "fixture-host-only" not in str(services)
+assert "fixture-service-only" not in str(services["web"])
+'
   name="fit-log-test-$$"
   docker run -d --network none --name "$name" -e MYSQL_ALLOW_EMPTY_PASSWORD=yes \
     -v "$PWD:/source:ro" mysql:8 --skip-log-bin >/dev/null
@@ -33,9 +47,58 @@ printf '%s\n' '#!/bin/bash' 'if [[ $* == "-u +%s%3N" ]]; then echo 1705190400000
 chmod +x bin/*
 export PATH="$PWD/bin:$PATH"
 echo MYSQL_ROOT_PASSWORD=fixture > .env
-mysql -uroot -e 'CREATE DATABASE fit_app; CREATE TABLE fit_app.food(id INT PRIMARY KEY); INSERT INTO fit_app.food VALUES (7)'
+export ENV_FILE="$PWD/.env"
+chmod 600 "$ENV_FILE"
+account() { bash /source/scripts/server-app-db.sh "$@"; }
+deny() {
+  if account "$@" >result 2>&1; then echo "专用账号应拒绝 $1" >&2; exit 1; fi
+}
+deny --provision  # 禁止自行建库
+mysql -uroot -e 'CREATE DATABASE fit_app; CREATE DATABASE fitXapp'
+deny --check
+chmod 644 "$ENV_FILE"
+deny --provision
+chmod 600 "$ENV_FILE"
+echo FITAPP_DB_PASSWORD= >> "$ENV_FILE"
+cp "$ENV_FILE" duplicate
+echo FITAPP_DB_PASSWORD= >>duplicate
+chmod 600 duplicate
+ENV_FILE="$PWD/duplicate" deny --provision
+account --provision >result 2>&1 || { echo "专用账号初始化失败"; exit 1; }
+[[ $(stat -c %a "$ENV_FILE") == 600 ]]
+grep -Fxq 'MYSQL_ROOT_PASSWORD=fixture' "$ENV_FILE"
+pw=$(sed -n 's/^FITAPP_DB_PASSWORD=//p' "$ENV_FILE")
+[[ $pw =~ ^[0-9a-f]{64}$ && $(<result) != *"$pw"* ]]
+deny --provision
+account --check
+app() { MYSQL_PWD="$pw" mysql --no-defaults -BNr --protocol=TCP -h127.0.0.1 -ufit_service fit_app "$@"; }
+app -e 'CREATE TABLE food(id INT PRIMARY KEY); INSERT INTO food VALUES (7)'
+if app -e 'USE fitXapp' 2>/dev/null; then exit 1; fi
+if app -e 'SELECT COUNT(*) FROM mysql.user' 2>/dev/null; then exit 1; fi
+[[ $(app -e "SELECT COUNT(*) FROM information_schema.user_privileges WHERE privilege_type <> 'USAGE'") == 0 ]]
+app -e 'SELECT @@global.log_bin,@@global.binlog_format,@@global.binlog_expire_logs_auto_purge,
+               @@global.binlog_expire_logs_seconds,@@global.general_log,@@global.slow_query_log' >/dev/null
+# 角色、其他库授权和全局权限都不能夹带进部署。拒绝同名的另一个连接来源。
+mysql -uroot -e "CREATE USER 'fit_service'@'localhost'"
+deny --check
+mysql -uroot -e "DROP USER 'fit_service'@'localhost'; GRANT REPLICATION SLAVE ON *.* TO 'fit_service'@'%'"
+deny --check
+mysql -uroot -e "REVOKE REPLICATION SLAVE ON *.* FROM 'fit_service'@'%'; GRANT SELECT ON fitXapp.* TO 'fit_service'@'%'"
+deny --check
+mysql -uroot -e "REVOKE SELECT ON fitXapp.* FROM 'fit_service'@'%'; CREATE ROLE 'extra'; GRANT 'extra' TO 'fit_service'@'%'"
+deny --check
+mysql -uroot -e "REVOKE 'extra' FROM 'fit_service'@'%'"
+account --check
+printf 'MYSQL_ROOT_PASSWORD=fixture\nFITAPP_DB_PASSWORD=%064d\n' 0 >wrong
+chmod 600 wrong
+ENV_FILE="$PWD/wrong" deny --check
+[[ $(<result) != *"$pw"* ]]
+# 专用密码不得复用宿主管理员密码，即使 SQL 客户端可以连上。
+printf 'MYSQL_ROOT_PASSWORD=%s\nFITAPP_DB_PASSWORD=%s\n' "$pw" "$pw" >wrong
+ENV_FILE="$PWD/wrong" deny --check
+[[ $(<result) != *"$pw"* ]]
 bash /source/scripts/backup-mysql.sh >/dev/null
-mysql -uroot fit_app < /source/backend/src/main/resources/db/log-index/V1__error_index.sql
+app < /source/backend/src/main/resources/db/log-index/V1__error_index.sql
 mysql -uroot fit_app <<'SQL'
 CREATE TABLE log_audit(id INT);
 INSERT INTO log_audit VALUES(1);

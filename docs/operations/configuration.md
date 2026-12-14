@@ -100,12 +100,13 @@ mvn -B -ntp spring-boot:run
 ## 云上：数据库不是自己的容器
 
 `docker-compose.prod.yml` 里**没有 mysql 服务**——云上复用 quizzy 的 `quizzy-mysql` 容器，
-只用其中的 `fit_app` 库（[ADR 0005](../adr/0005-deploy-with-quizzy-infra.md)）。三处跟着变：
+只用其中的 `fit_app` 库（[ADR 0005](../adr/0005-deploy-with-quizzy-infra.md)）。生产账号与本地开发分开配置。
 
 | 项 | 云上 |
 |---|---|
-| `MYSQL_ROOT_PASSWORD` | 必须与 `/srv/quizzy/.env` 里**同值**——是同一个实例，不是「同名而已」 |
-| 库不存在时 | JDBC URL 带 `createDatabaseIfNotExist=true`，首次部署自动建 `fit_app` |
+| `MYSQL_ROOT_PASSWORD` | 宿主备份、恢复及账号检查使用，与共享实例管理员密码一致，不传入应用容器 |
+| `FITAPP_DB_PASSWORD` | 生产必填，由[专用账号初始化](../../deploy/README.md#应用数据库账号)生成。后端和 Flyway 固定使用 `fit_service`，密码不得与管理员相同 |
+| 库不存在时 | 首次由管理员预建 `fit_app`，已有实例缺库须停止并核查恢复条件 |
 
 ⚠️ 备份脚本要 `docker exec` 进 `quizzy-mysql` 去 dump `fit_app`，不能连 `localhost:3306`
 （宿主上 3306 只绑回环，且那是 quizzy 的映射；容器里的 localhost 是它自己）。

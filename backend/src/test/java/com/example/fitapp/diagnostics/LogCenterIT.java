@@ -13,6 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.MountableFile;
 
 import java.nio.file.*;
 import java.util.concurrent.*;
@@ -28,6 +29,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class LogCenterIT {
     @Container
     static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8").withDatabaseName("fit_app")
+            .withUsername("fit_service")
+            .withCopyFileToContainer(MountableFile.forClasspathResource("fit-service.sql"),
+                    "/docker-entrypoint-initdb.d/fit-service.sql")
             .withCommand("--log-bin=mysql-bin", "--server-id=1", "--binlog-format=ROW",
                     "--binlog-expire-logs-seconds=2592000");
 
@@ -111,6 +115,10 @@ class LogCenterIT {
 
     @Test
     void migrationQueueTransitionsAndCapacity() throws Exception {
+        assertThat(db.queryForObject("SELECT CURRENT_USER()", String.class)).isEqualTo("fit_service@%");
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.user_privileges
+                WHERE privilege_type <> 'USAGE'""", Integer.class)).isZero();
         var status = new LogStatus(root);
         assertThat(status.migrate(db.getDataSource())).isFalse();
         long now = System.currentTimeMillis(), at = now / 1000;
