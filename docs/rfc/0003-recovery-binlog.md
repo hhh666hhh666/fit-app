@@ -8,9 +8,12 @@
 
 | 阶段 | 实施状态 | 更新日期 | 验收结果或未完成项 | 上线版本与日期 | 相关记录 |
 |---|---|---|---|---|---|
-| 第二阶段留期例外 | 已完成 | 2026-12-14 | [v2 复审通过](https://github.com/hhh666hhh666/fit-app/pull/23#issuecomment-7691918194)。[实施复审通过](https://github.com/hhh666hhh666/fit-app/pull/24#issuecomment-7692973734)，隔离验证通过。维护者已确认单人告知覆盖及未启用快照等副本。两套应用均已隔离账号，首份清单无已到期关闭分片。已核验迁移、清理和运行巡检 | v0.48.1 · 2026-12-14 已启用，首份证明有效至北京时间 2027-01-13 20:53:54，须人工复核续期 | [专用账号 PR #25](https://github.com/hhh666hhh666/fit-app/pull/25) · [v0.48.1 发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49251946321/attempts/2) · [实施 PR #24](https://github.com/hhh666hhh666/fit-app/pull/24) · [合并提交 1fd3fcd](https://github.com/hhh666hhh666/fit-app/commit/1fd3fcd95c8462994e88395a65ad1c46fb5b476d) · [设计 PR #23](https://github.com/hhh666hhh666/fit-app/pull/23) · [验收归档](../todo/archive/2026-12-14-TODO-日志中心验收.md) |
+| 第二阶段留期例外 | 已完成 | 2026-12-14 | [v2 复审通过](https://github.com/hhh666hhh666/fit-app/pull/23#issuecomment-7691918194)。[实施复审通过](https://github.com/hhh666hhh666/fit-app/pull/24#issuecomment-7692973734)，隔离验证通过。维护者已确认单人告知覆盖及未启用快照等副本。两套应用均已隔离账号，首份清单无已到期关闭分片。已核验迁移、清理和运行巡检 | v0.48.1 · 2026-12-14 已启用，首份证明有效至北京时间 2027-01-13 20:53:54，后续已切换自动模式 | [专用账号 PR #25](https://github.com/hhh666hhh666/fit-app/pull/25) · [v0.48.1 发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49251946321/attempts/2) · [实施 PR #24](https://github.com/hhh666hhh666/fit-app/pull/24) · [合并提交 1fd3fcd](https://github.com/hhh666hhh666/fit-app/commit/1fd3fcd95c8462994e88395a65ad1c46fb5b476d) · [设计 PR #23](https://github.com/hhh666hhh666/fit-app/pull/23) · [验收归档](../todo/archive/2026-12-14-TODO-日志中心验收.md) |
+| 自动续期与恢复 | 已完成 | 2026-12-14 | 宿主复核、换证后巡检和异常查询通过。续签、故障及人工解锁边界使用隔离测试 | v0.48.2 · 2026-12-14 已启用 | [PR #27](https://github.com/hhh666hhh666/fit-app/pull/27) · [独立复审](https://github.com/hhh666hhh666/fit-app/pull/27#issuecomment-7703406577) · [合并提交](https://github.com/hhh666hhh666/fit-app/commit/b2e5fa195b4f1c2e57c4cb33230d9f7f287053fa) · [发布和恢复验证](https://github.com/hhh666hhh666/fit-app/actions/runs/49324645674) |
 
-**2026-12-14 后续变更，待复审、未上线。** 维护者授权直接实现可选的[自动续期与恢复](../../deploy/README.md#自动续期与恢复)。仅六项为零的人工证明可经显式核验转入自动模式。自动模式以宿主复核替代每月手动续期，外部副本和告知由维护者在变更时主动报告。权限或副本风险需人工解锁。下文原有证明的人工流程继续有效。[测试范围](../testing/README.md#技术日志)
+**2026-12-14 生产验收（北京时间）。** 维护者授权直接实现[自动续期与恢复](../../deploy/README.md#自动续期与恢复)。发布前后恢复演练通过，客户端诊断保留。原备份与清理计划保持不变，仅新增每小时第 17 分钟的一条复核计划。23:56:42 将六项为零的人工证明转入自动模式，试跑定时入口未提前续签。23:57:28 再次复核通过，23:58:44 管理端确认换证后巡检通过、两项清理成功、丢弃为零，异常查询可用。
+
+首份证明仍于 2027-01-13 20:53:54 到期，剩余不足 7 天时才按复核结果续签。生产未推进时钟或注入故障，相关边界见[隔离测试](../testing/README.md#技术日志)。自动模式由宿主定期复核，外部副本和告知变化由维护者主动报告，权限或副本风险须人工解锁。下文原有证明的人工流程继续有效。
 
 ## 1. 目标与边界
 
