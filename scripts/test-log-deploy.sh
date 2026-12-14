@@ -63,7 +63,7 @@ case "$1" in
   ps) echo fixture-db ;;
   compose)
     if [[ "$*" == *"config --format json"* ]]; then
-      printf '{"services":{"fit-app-server":{"image":"server:%s","environment":{"FITAPP_DIAGNOSTICS_ENABLED":"false","FITAPP_SAFE_LOG":"true"}},"web":{"image":"web:%s"}}}\n' "$APP_VERSION" "$APP_VERSION"
+      printf '{"services":{"fit-app-server":{"image":"server:%s","environment":{"FITAPP_DIAGNOSTICS_ENABLED":"false","FITAPP_SAFE_LOG":"true","FITAPP_LOGS_MIGRATE":"%s","FITAPP_LOGS_INDEX":"%s"}},"web":{"image":"web:%s"}}}\n' "$APP_VERSION" "${FITAPP_LOGS_MIGRATE:-false}" "${FITAPP_LOGS_INDEX:-false}" "$APP_VERSION"
     elif [[ "$*" == *" pull "* ]]; then
       echo pull >> "$EVENTS"
     elif [[ "$*" == *" up "* ]]; then
@@ -92,6 +92,7 @@ case "$1" in
       case "${DUMP_RESULT:-ok}" in
         failed) echo 'partial'; exit 7 ;;
         empty) exit 0 ;;
+        schema) echo 'CREATE TABLE `log_error_event` (' ;;
         ok) echo 'SELECT 1;' ;;
       esac
     fi ;;
@@ -168,6 +169,8 @@ for result in failed empty; do
   [[ -z $(find "$BACKUP_DIR" -type f -print -quit) ]]
 done
 
+# 首次从首期升级，仅保留文件任务。全关且无表应当允许部署和回退。
+grep -v 'server-log-db-clean.sh' first-install > tasks
 # 成功时备份先于拉取及重建，保留原有的整套、单端和回退版本语义。
 : > "$EVENTS"
 bash ./server-deploy.sh 1.1.0 > "$tmp/log"
@@ -178,6 +181,19 @@ printf 'dump\npull\nup\n' | cmp - "$EVENTS"
 bash ./server-rollback.sh > "$tmp/log"
 printf 'dump\npull\nup\n' | cmp - "$EVENTS"
 [[ $(cat "$VERSION_FILE") == 1.0.0 ]]
+
+for flag in MIGRATE INDEX; do
+  expect_block env "FITAPP_LOGS_$flag=true" bash ./server-deploy.sh 1.1.0
+  grep -q '数据库清理检查失败' "$tmp/blocked"
+done
+expect_block env DUMP_RESULT=schema bash ./server-deploy.sh 1.1.0
+grep -q '已存在日志表' "$tmp/blocked"
+touch "$SERVER_ROOT/log-status/db-required"
+expect_block bash ./server-deploy.sh 1.1.0
+expect_block env DUMP_RESULT=schema bash ./server-rollback.sh 1.1.0
+grep -q '数据库清理检查失败' "$tmp/blocked"
+rm "$SERVER_ROOT/log-status/db-required"
+cp first-install tasks
 
 echo 1.0.0 > "$HISTORY_FILE"
 expect_block bash ./server-rollback.sh

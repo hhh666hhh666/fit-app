@@ -119,10 +119,6 @@ LOG_ROOT="$SERVER_ROOT/logs"
 [[ ! -L "$LOG_ROOT" && ! -L "$LOG_ROOT/current" ]] || { echo "拒绝日志目录软链接"; exit 1; }
 [[ ! -L "$SERVER_ROOT/log-status" ]] || exit 1
 install -d -m 700 "$SERVER_ROOT/log-status"
-if gzip -dc "$dump" | grep -E '^CREATE TABLE `log_error_(group|event)`' >/dev/null; then
-  [[ -f "$SERVER_ROOT/log-status/db-required" ]] || { echo "已存在日志表，禁止跳过数据库清理"; exit 1; }
-fi
-[[ -x ./server-log-db-clean.sh ]] && ./server-log-db-clean.sh --check || { echo "数据库清理检查失败"; exit 1; }
 install -d -m 700 "$LOG_ROOT" "$LOG_ROOT/current"
 # 完整配置仅进入解析器，只返回镜像名与开关。
 settings=$(compose config --format json | python3 -c '
@@ -132,9 +128,22 @@ backend = services["fit-app-server"]
 env = backend["environment"]
 if str(env.get("FITAPP_SAFE_LOG")).lower() != "true":
     sys.exit("后端必须启用受控日志输出")
-print(backend["image"], services["web"]["image"], str(env["FITAPP_DIAGNOSTICS_ENABLED"]).lower())
+db = any(str(env.get("FITAPP_LOGS_" + key, "false")).lower() != "false" for key in ("MIGRATE", "INDEX"))
+print(backend["image"], services["web"]["image"], str(env["FITAPP_DIAGNOSTICS_ENABLED"]).lower(), int(db))
 ')
-read -r server_image web_image capture <<< "$settings"
+read -r server_image web_image capture db_enabled <<< "$settings"
+# 旧版本首次交付脚本时尚无数据库 cron。已落库后即使回退也必须继续清理。
+marker="$SERVER_ROOT/log-status/db-required"
+tables=$(gzip -dc "$dump" | awk '/^CREATE TABLE `log_error_(group|event)`/ {found=1} END {print found+0}')
+if [[ $tables == 1 && ! -f $marker ]]; then
+  echo "已存在日志表，禁止跳过数据库清理" >&2
+  exit 1
+fi
+if [[ $db_enabled == 1 || -e $marker || -L $marker ]]; then
+  [[ -x ./server-log-db-clean.sh ]] && ./server-log-db-clean.sh --check || { echo "数据库清理检查失败"; exit 1; }
+else
+  echo "尚无日志索引，迁移前请安装并核验数据库清理 cron"
+fi
 if [[ $capture == false ]] &&
    [ -z "$(find "$LOG_ROOT" -type f -print -quit)" ]; then
   echo "日志采集关闭，目录为空"

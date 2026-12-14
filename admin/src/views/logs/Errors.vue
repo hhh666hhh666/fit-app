@@ -18,7 +18,8 @@ const labels = { time:'北京时间', source:'来源', route:'接口', type:'异
 const query = useRoute().query
 const jump = Number(query.start) > 0 && Number(query.end) > Number(query.start)
   ? { start:Number(query.start), end:Number(query.end) } : undefined
-const range = ref(jump ? [stamp(jump.start), stamp(jump.end)] : recent(24))
+const initialRange = jump ? [stamp(jump.start), stamp(jump.end)] : recent(24)
+const range = ref([...initialRange])
 const form = reactive({ source:'', server:'', client:'', route:'', type:'', state:'' })
 const { busy, message, run } = useLoad()
 const list = ref<Search<Group>>()
@@ -30,14 +31,15 @@ const manual = ref('')
 const conflict = ref(false)
 let applied = {}
 const endpoint = '/admin/logs/errors'
-function load(n = 1, initial = false, paging = false) {
+function load(n = 1, paging = false) {
   void run(async () => {
     close()
     list.value = undefined
     if (!paging) {
       applied = {
         ...Object.fromEntries(Object.entries(form).filter(([, v]) => v)),
-        ...(initial && jump ? jump : bounds(range.value))
+        // 日期控件只有秒精度，未改动的跳转区间仍按原始毫秒查询。
+        ...(jump && initialRange.every((value, i) => value === range.value[i]) ? jump : bounds(range.value))
       }
     }
     page.value = n
@@ -93,7 +95,7 @@ function copy(row: Detail) {
     } catch { manual.value = text }
   })
 }
-onMounted(() => load(1, true))
+onMounted(() => load())
 </script>
 
 <template>
@@ -130,9 +132,9 @@ onMounted(() => load(1, true))
         </template></el-table-column>
       </el-table>
       <div class="toolbar">
-        <el-button :disabled="busy || page === 1" @click="load(page - 1, false, true)">上一页</el-button>
+        <el-button :disabled="busy || page === 1" @click="load(page - 1, true)">上一页</el-button>
         第 {{ page }} 页
-        <el-button :disabled="busy || !list.page.more" @click="load(page + 1, false, true)">下一页</el-button>
+        <el-button :disabled="busy || !list.page.more" @click="load(page + 1, true)">下一页</el-button>
       </div>
     </template>
   </div>

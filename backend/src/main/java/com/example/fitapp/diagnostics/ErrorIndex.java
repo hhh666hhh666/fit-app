@@ -118,7 +118,7 @@ class ErrorIndex {
     public Page search(Filter f, long now) {
         int page = f.page == null ? 1 : f.page, size = f.size == null ? 50 : f.size;
         if (page < 1 || page > EVENTS || size < 1 || size > 100 || f.start >= f.end
-                || f.end > now + 1000 || f.start <= 0 || f.end - f.start > 14 * DAY
+                || f.end > now + 30_000 || f.start > now || f.start <= 0 || f.end - f.start > 14 * DAY
                 || f.source != null && !"SERVER".equals(f.source)
                 || f.type != null && !TYPES.contains(f.type)
                 || f.route != null && !route(f.route)
@@ -129,7 +129,7 @@ class ErrorIndex {
         StringBuilder where = new StringBuilder("""
                 FROM log_error_event e JOIN log_error_group g USING(fingerprint)
                 WHERE e.terminal_ms>=? AND e.terminal_ms<? AND e.expires_ms>?""");
-        List<Object> args = new ArrayList<>(List.of(f.start, f.end, now));
+        List<Object> args = new ArrayList<>(List.of(f.start, Math.min(f.end, now + 1), now));
         String[] columns = {"source","server_version","client_version","error_type","route_key","state","fingerprint"};
         Object[] values = {f.source,f.server,f.client,f.type,f.route,f.state == null ? null : f.state.name(),f.group};
         for (int i = 0; i < columns.length; i++) {

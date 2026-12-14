@@ -182,4 +182,51 @@ class LogCenterTest {
         Files.createDirectory(current);
         assertThat(lookup.find(query).rows()).isEmpty();
     }
+
+    @Test
+    void partialScanSkipsBadRowsAndFragmentsButNeverLinksSubjects() throws Exception {
+        long now = System.currentTimeMillis();
+        long at = now - 5000 - now % 1000;
+        Instant time = Instant.ofEpochMilli(at);
+        String prefix = "access-" + time.atZone(ZoneOffset.UTC).toLocalDate() + ".";
+        String target = Trace.random(), op = Trace.random(), error = Trace.random();
+        String row = """
+                {"schemaVersion":1,"type":"access","time":"%s","route":"private","traceId":"%s","operationId":"%s","errorId":"%s","userId":42,"outcome":"SYSTEM","durationMs":12}
+                """.formatted(time,target,op,error);
+        var lookup = new RequestLookup(root);
+        long start = now - 3600000, end = now + 2000;
+        var trace = new RequestLookup.Query(RequestLookup.Kind.TRACE,target,start,end);
+        var operation = new RequestLookup.Query(RequestLookup.Kind.OPERATION,op,start,end);
+        Path first = root.resolve(prefix+"0.log"), later = root.resolve(prefix+"1.log");
+        Files.writeString(later,row);
+        assertThat(lookup.find(trace).code()).isEqualTo("OK");
+        for (String bad : new String[]{"{",row.replace("schemaVersion\":1","schemaVersion\":0"),
+                "invalid\n","x".repeat(32769)+"\n"}) {
+            Files.writeString(first,bad);
+            var matches = lookup.find(trace);
+            assertThat(matches.code()).isEqualTo("PARTIAL");
+            assertThat(matches.rows()).hasSize(1);
+            assertThat(lookup.find(operation).code()).isEqualTo("UNVERIFIED");
+            assertThat(lookup.find(operation).rows()).isEmpty();
+        }
+        Files.writeString(first,"{}\n"+row);
+        assertThat(lookup.find(trace).rows()).hasSize(2);
+        Files.delete(first);
+        Files.writeString(root.resolve(prefix+"0.log.12345.tmp"),row);
+        var byError = lookup.find(new RequestLookup.Query(RequestLookup.Kind.ERROR,error,start,end));
+        assertThat(byError.code()).isEqualTo("PARTIAL");
+        assertThat(byError.rows()).hasSize(1);
+        assertThat(lookup.find(operation).rows()).isEmpty();
+        Files.writeString(root.resolve(prefix+"2.log"),row.replace(target,Trace.random()));
+        long last = at+1;
+        Files.writeString(root.resolve(prefix+"10.log"),row.replace(target,Trace.random())
+                .replace(time.toString(),Instant.ofEpochMilli(last).toString()));
+        var miss = lookup.find(new RequestLookup.Query(RequestLookup.Kind.TRACE,Trace.random(),start,end));
+        assertThat(miss.rows()).isEmpty();
+        assertThat(miss.resume()).isEqualTo(last);
+        assertThatThrownBy(() -> lookup.find(new RequestLookup.Query(trace.kind(),target,start,now+60000)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> lookup.find(new RequestLookup.Query(trace.kind(),target,now-ErrorIndex.DAY,end)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }
