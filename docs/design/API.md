@@ -107,6 +107,18 @@
 
 识别明细（[ADR 0053](../adr/0053-recognition-log-detail.md)）：`GET /api/food-recognition/logs` 分页列表不带 `rawOutput`、`requestJson`、`responseJson`；`GET /api/food-recognition/logs/{id}` 给一条的全部字段，外加 `price`（价格估算，只算 DeepSeek，按北京时间峰谷，[ADR 0054](../adr/0054-recognition-price-deepseek.md)），不是自己的返回 404。`GET /api/food-recognition/stats?range=all|month|week`（缺省或不认识的值按 `all`）给用量统计：合计（次数／成败、token 分项、估算金额及高峰／空闲拆分、未计价次数与 token）、平均每次、缓存命中率、`byModel`／`byKind` 分组、`daily` 逐日序列（没记录的天为 0）、放假表没覆盖的年份；金额按记录逐条估算后合计，时间按请求发出的时刻、北京时间划分。
 
+## 日志中心接口
+
+`/api/admin/logs` 下所有接口先查令牌和当前管理员权限，响应禁止缓存。请求使用 JSON，时间范围为 Unix 毫秒，含起点不含终点。仅在请求体传诊断编号。业务码 409 要求刷新后重新决定，410 表示过期，503 表示功能关闭或降级。
+
+| 方法和路径 | 请求和结果 |
+|---|---|
+| GET `/overview` | 北京时间当天已覆盖区间的请求、异常、慢请求和逐小时异常次数。停采返回缺测 |
+| GET `/status` | 采集、磁盘、两类清理与本进程索引丢弃、淘汰摘要。清理时间用 Unix 秒 |
+| POST `/errors` | `start,end` 最多 14 天。可选 `source,server,client,type,route,state` 等值筛选。`page` 从 1 开始，`size` 默认 50、最大 100。返回匹配次数、累计次数、最近匹配及当前版本。加 `group` 返回该组白名单明细，复制前重新请求 |
+| POST `/state` | 仅收 `group,state,revision`，目标状态为 `PENDING`、`RESOLVED` 或 `IGNORED`。必须带 Bearer、唯一可信 Origin，存在 Sec-Fetch-Site 时必须为 same-origin |
+| POST `/requests` | `kind` 取 TRACE、ERROR 或 OPERATION，`id` 为完整编号，`start,end` 按写入时间，最多 24 小时。返回访问终态，操作编号主体不明或扫描不全返回 UNVERIFIED。另有 OK、PARTIAL、EXPIRED、BUSY、TIMEOUT |
+
 ## 管理端接口
 
 `/api/admin/**`（[ADR 0048](../adr/0048-admin-console-and-preset-archive.md)）给 `admin/` 管理端用，走登录态 JWT，字段以接口文档运行时为准。有四处要注意：

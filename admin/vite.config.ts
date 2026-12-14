@@ -25,7 +25,9 @@ export default defineConfig({
         target: 'http://127.0.0.1:8083',
         changeOrigin: true,
         configure: (proxy) => {
-          proxy.on('proxyReq', (proxyReq) => proxyReq.removeHeader('origin'))
+          proxy.on('proxyReq', (proxyReq) => {
+            if (!proxyReq.path.startsWith('/api/admin/logs/')) proxyReq.removeHeader('origin')
+          })
         }
       }
     }

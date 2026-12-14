@@ -30,6 +30,8 @@ final class DailyFiles implements AutoCloseable {
             "(?:access|running|error|perf)-([0-9]{4}-[0-9]{2}-[0-9]{2})[.][0-9]+[.]log(?:[.]gz|[.][0-9]+[.]tmp)?");
     private static final Pattern PROBE = Pattern.compile("probe-[0-9]+[.]tmp");
     final Path root;
+    record Disk(long used, long free, long sampled) {}
+    volatile Disk disk;
     private final EnumMap<Channel, Logger> outputs = new EnumMap<>(Channel.class);
     private final AtomicBoolean broken = new AtomicBoolean();
     private LocalDate day;
@@ -45,32 +47,33 @@ final class DailyFiles implements AutoCloseable {
     }
 
     boolean inspect(LocalDate today) throws IOException {
+        disk = null;
         try (var mounts = Files.lines(Path.of("/proc/mounts"))) {
             if (mounts.noneMatch(line -> line.contains(" " + root + " "))) return false;
         }
-        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !Files.isWritable(root)
-                || Files.getFileStore(root).getUsableSpace() < 100L * 1024 * 1024) return false;
+        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !Files.isWritable(root)) return false;
         return checkDirectory(today);
     }
 
     boolean checkDirectory(LocalDate today) throws IOException {
+        long free = Files.getFileStore(root).getUsableSpace(), used = 0;
         try (var files = Files.newDirectoryStream(root)) {
             for (Path file : files) {
                 String name = file.getFileName().toString();
-                if (PROBE.matcher(name).matches()) {
-                    // 仅允许巡检自身创建的空文件。宿主负责清除意外中断的旧探针。
-                    try {
-                        var attrs = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class,
-                                LinkOption.NOFOLLOW_LINKS);
-                        if (!attrs.isRegularFile() || attrs.size() != 0) return false;
-                    } catch (NoSuchFileException removed) {
-                        // 与宿主清理并发。
-                    }
-                } else if (!current(name, today) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
-                    return false;
+                boolean probe = PROBE.matcher(name).matches();
+                if (!probe && !current(name, today)) return false;
+                try {
+                    var attrs = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class,
+                            LinkOption.NOFOLLOW_LINKS);
+                    if (!attrs.isRegularFile() || probe && attrs.size() != 0) return false;
+                    used += attrs.size();
+                } catch (NoSuchFileException removed) {
+                    // 清理或压缩轮转已移除此条目。
                 }
             }
         }
+        disk = new Disk(used, free, System.currentTimeMillis());
+        if (free < 100L * 1024 * 1024) return false;
         Path probe = Files.createTempFile(root, "probe-", ".tmp");
         Files.delete(probe);
         return true;

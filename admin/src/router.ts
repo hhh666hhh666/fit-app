@@ -11,6 +11,15 @@ export const router = createRouter({
       component: () => import('./views/LayoutView.vue'),
       redirect: '/foods',
       children: [
+        {
+          path: 'logs', component: () => import('./views/logs/Center.vue'), redirect: '/logs/overview',
+          children: [
+            { path: 'overview', component: () => import('./views/logs/Overview.vue') },
+            { path: 'errors', component: () => import('./views/logs/Errors.vue') },
+            { path: 'requests', component: () => import('./views/logs/Requests.vue') },
+            { path: 'status', component: () => import('./views/logs/Status.vue') }
+          ]
+        },
         { path: 'foods', name: 'foods', component: () => import('./views/FoodsView.vue') },
         { path: 'foods/new', name: 'food-new', component: () => import('./views/FoodEditView.vue') },
         { path: 'foods/:id', name: 'food-edit', component: () => import('./views/FoodEditView.vue') },

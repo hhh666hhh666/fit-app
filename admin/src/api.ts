@@ -35,7 +35,7 @@ export class ApiError extends Error {
 
 function diagnose(url: string) {
   return operation('管理', 'ADMIN', import.meta.env.VITE_APP_VERSION || 'dev',
-    import.meta.env.VITE_DIAGNOSTICS_ENABLED === 'true' && !url.startsWith('/auth/'))
+    import.meta.env.VITE_DIAGNOSTICS_ENABLED === 'true' && !url.startsWith('/auth/') && !url.startsWith('/admin/logs/'))
 }
 
 let showingReport = false
@@ -78,6 +78,7 @@ async function send<T>(method: string, url: string, body?: unknown, query?: Quer
   try {
     res = await fetch(`/api${url}${qs ? `?${qs}` : ''}`, {
       method,
+      ...(url.startsWith('/admin/logs/') ? { cache: 'no-store' as const, credentials: 'omit' as const } : {}),
       headers: {
         ...op.headers,
         'Content-Type': 'application/json',

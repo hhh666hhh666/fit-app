@@ -117,6 +117,12 @@ echo "部署前备份完成：$dump"
 # 有留存文件时，即使关闭采集，回退部署仍需清理。
 LOG_ROOT="$SERVER_ROOT/logs"
 [[ ! -L "$LOG_ROOT" && ! -L "$LOG_ROOT/current" ]] || { echo "拒绝日志目录软链接"; exit 1; }
+[[ ! -L "$SERVER_ROOT/log-status" ]] || exit 1
+install -d -m 700 "$SERVER_ROOT/log-status"
+if gzip -dc "$dump" | grep -E '^CREATE TABLE `log_error_(group|event)`' >/dev/null; then
+  [[ -f "$SERVER_ROOT/log-status/db-required" ]] || { echo "已存在日志表，禁止跳过数据库清理"; exit 1; }
+fi
+[[ -x ./server-log-db-clean.sh ]] && ./server-log-db-clean.sh --check || { echo "数据库清理检查失败"; exit 1; }
 install -d -m 700 "$LOG_ROOT" "$LOG_ROOT/current"
 # 完整配置仅进入解析器，只返回镜像名与开关。
 settings=$(compose config --format json | python3 -c '

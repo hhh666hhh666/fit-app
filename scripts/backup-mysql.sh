@@ -60,11 +60,26 @@ TMP="$OUT.part"
 trap 'rm -f "$TMP"' EXIT
 
 # --single-transaction：InnoDB 一致性快照，不锁表（同一个实例上 quizzy 还在读写）
-docker exec -e MYSQL_PWD="$ROOT_PW" "$MYSQL_CONTAINER" \
-  mysqldump -uroot --single-transaction --default-character-set=utf8mb4 "$DB" \
-  | gzip > "$TMP"
-
-# 空输入也会生成非空 gzip。完整解压校验 CRC，pipefail 保留解压错误。
+# 列举后显式指定业务表，避免两步间新建的诊断表混入全库转储。
+export MYSQL_PWD="$ROOT_PW"
+client=(docker exec -e MYSQL_PWD "$MYSQL_CONTAINER")
+tables=$("${client[@]}" mysql -uroot -BN "$DB" -e 'SHOW TABLES')
+business=() schema=()
+while read -r table; do
+  [[ $table =~ ^[a-zA-Z0-9_]+$ ]] || exit 1
+  case "${table,,}" in
+    log_error_group|log_error_event|log_audit) schema+=("$table") ;;
+    *) business+=("$table") ;;
+  esac
+done <<< "$tables"
+(( ${#business[@]} > 0 )) || exit 1
+dump=("${client[@]}" mysqldump -uroot --single-transaction --default-character-set=utf8mb4)
+"${dump[@]}" "$DB" "${business[@]}" | gzip > "$TMP"
+if (( ${#schema[@]} )); then
+  "${dump[@]}" --no-data "$DB" "${schema[@]}" | gzip >> "$TMP"
+fi
+[[ $tables == "$("${client[@]}" mysql -uroot -BN "$DB" -e 'SHOW TABLES')" ]] || exit 1
+unset MYSQL_PWD
 bytes=$(gzip -dc -- "$TMP" | wc -c)
 if (( bytes == 0 )); then
   echo "❌ 备份文件为空：$TMP" >&2
