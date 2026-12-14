@@ -58,7 +58,7 @@ class LogCenterTest {
         try {
             guard.inspect();
             assertThat(guard.ready()).isTrue();
-            org.mockito.Mockito.doThrow(new IllegalStateException()).when(db).inspect(org.mockito.ArgumentMatchers.anyLong());
+            org.mockito.Mockito.doThrow(new IllegalStateException()).when(db).inspect(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any());
             guard.inspect();
             assertThat(guard.ready()).isFalse();
             org.mockito.Mockito.reset(db);
@@ -141,9 +141,9 @@ class LogCenterTest {
         Files.writeString(root.resolve("db"),"db 1705190700 1705190710 1705190710 OK 0");
         Files.createFile(root.resolve("db-required"));
         Files.writeString(root.resolve("retention"),"1705190400 1705191000 0 0 0 0 336 0 1");
-        assertThat(status.ready(hour+320,0)).isTrue();
-        assertThat(status.ready(hour+320,hour)).isFalse();
-        assertThat(status.ready(hour+600,0)).isFalse();
+        assertThat(status.ready(hour+320,0)).isNotNull();
+        assertThat(status.ready(hour+320,hour)).isNull();
+        assertThat(status.ready(hour+600,0)).isNull();
     }
 
     @Test

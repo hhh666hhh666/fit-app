@@ -67,4 +67,20 @@ bash /source/scripts/restore-verify.sh "$dump" >/dev/null
 mysql -uroot -e 'CREATE DATABASE restored'
 gunzip -c "$dump" | mysql -uroot restored
 [[ $(mysql -uroot -BN restored -e 'SELECT id FROM food JOIN linked ON id=food_id') == 7 ]]
+# 模拟时间点重放后的四种结果。仅在演练库事务中注入旧记录，不清除任何数据。
+counts='SELECT COUNT(*) FROM log_error_event; SELECT COUNT(*) FROM log_error_group;'
+[[ $(mysql -uroot -BN restored -e "$counts") == $'0\n0' ]]
+for expires in 1 4102444800000 group; do
+  event=''
+  expected=$'0\n1'
+  if [[ $expires != group ]]; then
+    event="INSERT INTO log_error_event SELECT * FROM fit_app.log_error_event LIMIT 1;
+           UPDATE log_error_event SET expires_ms=$expires;"
+    expected=$'1\n1'
+  fi
+  result=$(mysql -uroot -BN restored -e "START TRANSACTION;
+    INSERT INTO log_error_group SELECT * FROM fit_app.log_error_group WHERE fingerprint='b';
+    $event $counts ROLLBACK;")
+  [[ $result == "$expected" && $result != $'0\n0' ]]
+done
 echo 'B3 隔离 MySQL 清理、两步转储、结构、空表和关联恢复通过'

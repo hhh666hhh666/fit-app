@@ -70,9 +70,9 @@ class LogController {
     @PostMapping("/errors")
     Result<?> search(@RequestBody ErrorIndex.Filter filter) {
         if (!query) return disabled();
-        guard.requireReady();
+        var lease = guard.requireReady();
         var page = errors.search(filter, System.currentTimeMillis());
-        guard.requireReady();
+        lease.check();
         return Result.success(new Search(page, change, guard.dropped.sum(), guard.evicted.sum()));
     }
 
@@ -86,8 +86,8 @@ class LogController {
             throw new IllegalArgumentException();
         var update = new ErrorIndex.Change(body.get("group").textValue(),
                 ErrorIndex.State.valueOf(body.path("state").asText()), body.get("revision").longValue());
-        guard.requireReady();
-        return errors.change(update, guard) ? Result.success() : Result.fail(409, "异常组已变化，请刷新后重新决定");
+        var lease = guard.requireReady();
+        return errors.change(update, lease) ? Result.success() : Result.fail(409, "异常组已变化，请刷新后重新决定");
     }
 
     static boolean trusted(HttpServletRequest request, String origin) {

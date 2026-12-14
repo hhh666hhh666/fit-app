@@ -27,6 +27,8 @@ import FtListRow from '@/components/FtListRow.vue'
 import FtPageHeader from '@/components/FtPageHeader.vue'
 import FtSheet from '@/components/FtSheet.vue'
 
+const deletionNotice = '注销后，账号、在线业务数据和图片立即删除，不进回收站，无法恢复。已有业务备份最多保留 30 天。含内部账号编号的应用访问日志最多保留 14 天。异常明细不含账号编号，也最多保留 14 天。写入和删除异常明细时，数据库恢复日志都可能留下可关联的记录。恢复日志按 30 天配置过期，实际清除取决于日志轮转或数据库重启，可能更晚，没有确定的最长期限。日志中心无法读取这些恢复日志。'
+
 // ── 账号（ADR 0050）：头像与历史头像（ADR 0051）、昵称、用户名、密码、退出登录、注销 ──
 //    和「设置」分开：设置放的是怎么用这个 App，这里放的是这个账号是谁。
 
@@ -248,7 +250,7 @@ function confirmDelete() {
   void run(async () => {
     const ok = await ask({
       title: '确定注销？',
-      content: '账号、在线业务数据和图片会立即删除，无法恢复。已有备份最多保留 30 天，含内部账号编号的技术日志最多保留 14 天。',
+      content: deletionNotice,
       confirmText: '注销',
       danger: true
     })
@@ -330,7 +332,7 @@ function logout() {
 
       <view class="glass danger">
         <text class="card-title">注销账号</text>
-        <text class="danger__hint">账号、在线业务数据和图片立即删除，不进回收站，无法恢复。已有备份最多保留 30 天，含内部账号编号的技术日志最多保留 14 天。</text>
+        <text class="danger__hint">{{ deletionNotice }}</text>
         <FtButton variant="danger" size="sm" class="danger__btn" @click="open('delete')">注销账号</FtButton>
       </view>
     </view>

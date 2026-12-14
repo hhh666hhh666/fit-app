@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 import javax.sql.DataSource;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Instant;
 import java.util.Set;
@@ -20,26 +21,22 @@ class LogStatus {
     LogStatus() { this(Path.of("/data/log-status")); }
     LogStatus(Path root) { this.root = root; }
 
-    private String[] fields(String name, int size) throws IOException {
+    private String read(String name) throws IOException {
         Path path = root.resolve(name);
-        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > 256)
-            throw new IOException();
-        String[] fields = Files.readString(path).strip().split(" ");
-        if (fields.length != size) throw new IOException();
-        return fields;
+        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw new IOException();
+        try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+            byte[] bytes = input.readNBytes(257);
+            if (bytes.length > 256) throw new IOException();
+            return new String(bytes, StandardCharsets.US_ASCII);
+        }
     }
 
-    // 由运维验证实际副本全生命周期，任一未知或超限均不得迁移和使用。
-    boolean verified(long now, long afterFailure) {
+    RetentionProof proof(long now, long failed) {
         try {
-            String[] f = fields("retention", 9);
-            long checked = Long.parseLong(f[0]);
-            if (checked <= afterFailure || checked > now || now >= Long.parseLong(f[1])) return false;
-            for (int i = 2; i < f.length; i++)
-                if (!f[i].matches("[0-9]{1,3}") || Integer.parseInt(f[i]) > 336) return false;
-            return true;
-        } catch (Exception invalid) {
-            return false;
+            return RetentionProof.parse(read("retention"), now, failed);
+        } catch (IOException | SecurityException invalid) {
+            return null;
         }
     }
 
@@ -47,14 +44,15 @@ class LogStatus {
 
     Cleanup cleanup(String task, long now) {
         try {
-            String[] f = fields(task, 6);
+            String[] f = read(task).strip().split(" ");
+            if (f.length != 6) throw new IOException();
             long scheduled = Long.parseLong(f[1]), end = Long.parseLong(f[2]);
             long last = Long.parseLong(f[3]), count = Long.parseLong(f[5]);
             boolean db = task.equals("db");
             if (!task.equals(f[0]) || !Set.of("OK","DISABLED","FAILED","TIMEOUT").contains(f[4])
                     || scheduled <= 0 || scheduled % 3600 != (db ? 300 : 0)
                     || end < scheduled || end > now || last < 0 || last > end || count < 0
-                    || (!db && f[4].equals("DISABLED"))
+                    || (f[4].equals("DISABLED") && (!db || last != 0 || count != 0))
                     || (f[4].equals("OK") && last != end)
                     || now >= scheduled + 3600 + (db ? 3000 : 3300)) throw new IOException();
             return new Cleanup(f[4], scheduled, end, last == 0 ? null : last, count);
@@ -63,9 +61,9 @@ class LogStatus {
         }
     }
 
-    boolean ready(long now, long failed) {
+    RetentionProof ready(long now, long failed) {
         return Files.isRegularFile(root.resolve("db-required"), LinkOption.NOFOLLOW_LINKS)
-                && verified(now, failed) && cleanup("db", now).code.equals("OK");
+                && cleanup("db", now).code.equals("OK") ? proof(now, failed) : null;
     }
 
     @Bean
@@ -79,7 +77,18 @@ class LogStatus {
     }
 
     boolean migrate(DataSource source) {
-        if (!verified(Instant.now().getEpochSecond(), 0)) return false;
+        long start = Instant.now().getEpochSecond();
+        var proof = proof(start, 0);
+        if (proof == null) return false;
+        var tables = MigrationCheck.run(source, proof);
+        long now = Instant.now().getEpochSecond();
+        if (tables == null || now < start || !cleanup("file", now).code.equals("OK")) return false;
+        if (tables) {
+            if (!proof.equals(ready(now, 0))) return false;
+        } else if (!Files.notExists(root.resolve("db-required"), LinkOption.NOFOLLOW_LINKS)
+                || !cleanup("db", now).code.equals("DISABLED") || !proof.equals(proof(now, 0))) {
+            return false;
+        }
         Flyway.configure().dataSource(source).locations("classpath:db/log-index")
                 .table("flyway_log_history").baselineOnMigrate(true).baselineVersion("0").load().migrate();
         return true;

@@ -21,11 +21,25 @@ class LogIndex {
     private final ClockGuard clock = new ClockGuard(System::currentTimeMillis, System::nanoTime);
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("log-index-watch").factory());
-    private final ExecutorService probe = new ThreadPoolExecutor(0, 1, 30, SECONDS, new SynchronousQueue<>(),
+    private final ExecutorService probe = new ThreadPoolExecutor(1, 1, 0, SECONDS, new ArrayBlockingQueue<>(1),
             Thread.ofPlatform().daemon().name("log-index-check").factory());
     private final ThreadPoolExecutor writer = new ThreadPoolExecutor(1, 1, 0, SECONDS,
             new ArrayBlockingQueue<>(256), Thread.ofPlatform().daemon().name("log-index-writer").factory());
-    private volatile long checked, failed;
+    // 每次换证产生新对象，即使换回相同内容也不能复用旧代的查询、写入或巡检。
+    private Lease candidate;
+    private volatile Lease active;
+    private long checked, failed;
+
+    final class Lease {
+        private final RetentionProof proof;
+        private Lease(RetentionProof proof) { this.proof = proof; }
+
+        void check() {
+            if (requireReady() != this) throw new Unavailable();
+        }
+    }
+
+    private static final class Unavailable extends IllegalStateException {}
 
     LogIndex(LogStatus status, ErrorIndex index, @Value("${fitapp.logs.index:false}") boolean enabled) {
         this.status = status;
@@ -40,68 +54,81 @@ class LogIndex {
 
     void inspect() {
         long start = System.nanoTime();
-        long previousFailure = failed;
-        Future<?> check;
+        var current = refresh(true);
+        if (current == null) return;
+        Future<?> check = null;
         try {
-            check = probe.submit(this::verify);
-        } catch (RejectedExecutionException busy) {
-            suspend();
+            check = probe.submit(() -> index.inspect(System.currentTimeMillis(), current.proof));
+            check.get(SECONDS.toNanos(3) - (System.nanoTime() - start), NANOSECONDS);
+        } catch (Exception invalid) {
+            if (check != null) check.cancel(true);
+            if (invalid instanceof InterruptedException) Thread.currentThread().interrupt();
+            suspend(current);
             return;
         }
-        try {
-            check.get(3, SECONDS);
-            if (failed != previousFailure || System.nanoTime() - start >= SECONDS.toNanos(3) || !clock.check(false))
-                throw new IllegalStateException();
+        synchronized (this) {
+            if (current != candidate || current != refresh(false)) return;
+            if (System.nanoTime() - start >= SECONDS.toNanos(3)) {
+                suspend(current);
+                return;
+            }
             checked = start;
-        } catch (Exception invalid) {
-            check.cancel(true);
-            suspend();
+            active = current;
         }
     }
 
-    private void verify() {
-        if (!clock.check(true) || !status.ready(Instant.now().getEpochSecond(), failed))
-            throw new IllegalStateException();
-        index.inspect(System.currentTimeMillis());
+    private synchronized Lease refresh(boolean inspection) {
+        if (!enabled) return null;
+        var proof = status.ready(Instant.now().getEpochSecond(), failed);
+        if (!clock.check(inspection) || proof == null
+                || (active != null && System.nanoTime() - checked >= MINUTES.toNanos(5))) {
+            suspend(candidate);
+            return null;
+        }
+        if (candidate == null || !candidate.proof.equals(proof)) {
+            active = null;
+            checked = 0;
+            candidate = new Lease(proof);
+        }
+        return candidate;
     }
 
-    private void suspend() {
+    private synchronized void suspend(Lease current) {
+        if (candidate != current || (candidate == null && failed != 0)) return;
+        active = candidate = null;
         checked = 0;
-        failed = Instant.now().getEpochSecond();
+        failed = Math.max(failed, Instant.now().getEpochSecond());
     }
 
-    boolean ready() {
-        long last = checked;
-        if (!enabled || last == 0) return false;
-        if (System.nanoTime() - last >= MINUTES.toNanos(5) || !clock.check(false)
-                || !status.ready(Instant.now().getEpochSecond(), failed)) {
-            suspend();
-            return false;
-        }
-        return true;
+    synchronized boolean ready() {
+        return refresh(false) != null && active != null;
     }
 
-    void requireReady() {
-        if (!ready()) throw new IllegalStateException();
+    synchronized Lease requireReady() {
+        if (!ready()) throw new Unavailable();
+        return active;
     }
 
     void offer(LogEvent event) {
-        if (event == null || checked == 0) {
+        var lease = active;
+        if (event == null || lease == null) {
             dropped.increment();
             return;
         }
         try {
             writer.execute(() -> {
                 try {
-                    requireReady();
-                    switch (index.append(event, this)) {
+                    lease.check();
+                    switch (index.append(event, lease)) {
                         case FULL -> dropped.increment();
                         case EVICTED -> evicted.increment();
                         default -> { }
                     }
+                } catch (Unavailable stale) {
+                    dropped.increment();
                 } catch (RuntimeException failure) {
                     dropped.increment();
-                    suspend();
+                    suspend(lease);
                 }
             });
         } catch (RejectedExecutionException full) {

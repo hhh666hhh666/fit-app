@@ -18,7 +18,9 @@ class ErrorIndex {
     ErrorIndex(JdbcTemplate db) { this.db = db; }
 
     @Transactional(readOnly = true, timeout = 3)
-    public void inspect(long now) {
+    public void inspect(long now, RetentionProof proof) {
+        if (!Boolean.TRUE.equals(db.queryForObject(RetentionProof.VARIABLES, (row, n) -> proof.matches(row))))
+            throw new IllegalStateException();
         Long first = db.queryForObject("SELECT MIN(expires_ms) FROM log_error_event", Long.class);
         // UTC 00:05 开始的清理轮次须在 00:55 前完成。
         if (first != null && first + 55 * 60_000L <= now) throw new IllegalStateException();
@@ -45,7 +47,7 @@ class ErrorIndex {
     enum Saved { OK, DUPLICATE, EVICTED, FULL }
 
     @Transactional(timeout = 3)
-    public Saved append(LogEvent e, LogIndex guard) {
+    public Saved append(LogEvent e, LogIndex.Lease lease) {
         String group = e.fingerprint();
         if (!db.queryForList("SELECT event_key FROM log_error_event WHERE event_key=?", e.key()).isEmpty())
             return Saved.DUPLICATE;
@@ -70,7 +72,7 @@ class ErrorIndex {
         }
         now = System.currentTimeMillis();
         long expires = expiry(e.started(), now);
-        guard.requireReady();
+        lease.check();
         db.update("""
                 INSERT INTO log_error_event
                 (event_key,fingerprint,started_ms,terminal_ms,written_ms,expires_ms,source,route_key,
@@ -84,7 +86,7 @@ class ErrorIndex {
                 UPDATE log_error_group SET occurrences=occurrences+1,last_ms=?,empty_ms=NULL,
                 revision=revision+1,state=IF(state='RESOLVED','PENDING',state) WHERE fingerprint=?""",
                 e.terminal(), group);
-        guard.requireReady();
+        lease.check();
         return evict ? Saved.EVICTED : Saved.OK;
     }
 
@@ -92,13 +94,13 @@ class ErrorIndex {
     record Change(String group, State state, Long revision) {}
 
     @Transactional(timeout = 3)
-    public boolean change(Change change, LogIndex guard) {
+    public boolean change(Change change, LogIndex.Lease lease) {
         boolean changed = db.update("""
                 UPDATE log_error_group g SET state=?, revision=revision+1
                 WHERE fingerprint=? AND revision=? AND EXISTS
                 (SELECT 1 FROM log_error_event e WHERE e.fingerprint=g.fingerprint AND expires_ms>?)""",
                 change.state.name(), change.group, change.revision, System.currentTimeMillis()) == 1;
-        guard.requireReady();
+        lease.check();
         return changed;
     }
 

@@ -134,8 +134,8 @@ print(backend["image"], services["web"]["image"], str(env["FITAPP_DIAGNOSTICS_EN
 read -r server_image web_image capture db_enabled <<< "$settings"
 # 旧版本首次交付脚本时尚无数据库 cron。已落库后即使回退也必须继续清理。
 marker="$SERVER_ROOT/log-status/db-required"
-tables=$(gzip -dc "$dump" | awk '/^CREATE TABLE `log_error_(group|event)`/ {found=1} END {print found+0}')
-if [[ $tables == 1 && ! -f $marker ]]; then
+tables=$(gzip -dc "$dump" | awk '/^CREATE TABLE `log_error_(group|event)`/ {found++} END {print found+0}')
+if [[ -L $marker || ( $tables != 0 && ! -f $marker ) ]]; then
   echo "已存在日志表，禁止跳过数据库清理" >&2
   exit 1
 fi
@@ -144,7 +144,15 @@ if [[ $db_enabled == 1 || -e $marker || -L $marker ]]; then
 else
   echo "尚无日志索引，迁移前请安装并核验数据库清理 cron"
 fi
-if [[ $capture == false ]] &&
+if [[ $db_enabled == 1 ]]; then
+  if [[ $tables == 0 && ! -e $marker ]]; then
+    grep -Eq '^db [0-9]+ [0-9]+ 0 DISABLED 0$' "$SERVER_ROOT/log-status/db" || exit 1
+  elif [[ $tables != 2 || ! -f $marker ]] || ! grep -q ' OK ' "$SERVER_ROOT/log-status/db"; then
+    echo "日志表、标记或清理结果不一致，停止部署" >&2
+    exit 1
+  fi
+fi
+if [[ $db_enabled == 0 && $capture == false ]] &&
    [ -z "$(find "$LOG_ROOT" -type f -print -quit)" ]; then
   echo "日志采集关闭，目录为空"
 else

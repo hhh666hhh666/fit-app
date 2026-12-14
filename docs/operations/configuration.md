@@ -135,13 +135,15 @@ mvn -B -ntp spring-boot:run
 | 配置 | 默认值 | 启用条件 |
 |---|---|---|
 | `FITAPP_LOGS_QUERY` | false | 管理端只读入口。概览和文件查询依赖追踪 |
-| `FITAPP_LOGS_MIGRATE` | false | 一次性申请独立 Flyway 迁移。须通过[留期核验](../../deploy/README.md#日志中心) |
-| `FITAPP_LOGS_INDEX` | false | 单实例异步写入和数据库巡检。关闭或巡检失效会阻断索引读写 |
+| `FITAPP_LOGS_MIGRATE` | false | 仅本次启动申请独立 Flyway 迁移。须通过清理、告知及新旧两种证明之一的[留期核验](../../deploy/README.md#日志中心) |
+| `FITAPP_LOGS_INDEX` | false | 单实例异步写入。每 270 秒核对 MySQL 配置与清理状态，换证待复检、关闭或失效均阻断索引读写 |
 | `FITAPP_LOGS_CHANGE` | false | 启用状态更新。依赖查询、索引及同源验证 |
 | `FITAPP_LOGS_ORIGIN` | 空 | 唯一可信管理端源，协议、主机和非默认端口，末尾不带斜杠。空值拒绝修改 |
 | `FITAPP_DIAGNOSTICS_ENABLED` | false | 后端请求追踪和结构化文件。先通过[宿主检查](../../deploy/README.md#技术日志) |
 | `FITAPP_DIAGNOSTICS_PEER` | 空 | 只填写隔离网络中 Web 容器的实际 TCP 对端 IP。留空或地址变化时后端生成新编号。部署后检查运行中的 Web 地址，失配时告警，不自动信任新地址 |
 | `FITAPP_DIAGNOSTICS_IDENTITY` | false | 依赖追踪开关。完成告知、清理与旧客户端验证后才允许开启 |
 | `VITE_DIAGNOSTICS_ENABLED` | false | 构建 H5、内置端和管理端时设为 true。发布流水线通过同名仓库变量传给 Web 构建，先部署兼容服务端 |
+
+迁移与巡检共用 `log-status/retention` 和 3 秒只读检查预算。`recovery-v1` 仅允许原实例本地恢复日志例外。旧九字段格式仍要求各项不超过 336 小时。两者都须核对外部副本，详见[签发与停用步骤](../../deploy/README.md#日志中心)。
 
 开关变更需要重建对应容器或客户端。关闭采集不会删除既有文件，保留宿主清理。严禁向代理、备份、对象存储或其他采集器复制请求记录。
