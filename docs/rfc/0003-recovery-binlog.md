@@ -8,7 +8,7 @@
 
 | 阶段 | 实施状态 | 更新日期 | 验收结果或未完成项 | 上线版本与日期 | 相关记录 |
 |---|---|---|---|---|---|
-| 第二阶段留期例外 | 实施中 | 2026-12-14 | [v2 复审通过](https://github.com/hhh666hhh666/fit-app/pull/23#issuecomment-7691918194)。实施待审，告知覆盖、恢复用途、实例备份和云快照待核实。禁止迁移和启用 | 未上线 | [设计 PR #23](https://github.com/hhh666hhh666/fit-app/pull/23) · [实测与剩余验收](../todo/2026-12-14-TODO-日志中心验收.md) |
+| 第二阶段留期例外 | 实施中 | 2026-12-14 | [v2 复审通过](https://github.com/hhh666hhh666/fit-app/pull/23#issuecomment-7691918194)。隔离验证通过，实施待审。告知覆盖、恢复用途、实例备份和云快照待核实。禁止迁移和启用 | 未上线 | [实施 PR #24](https://github.com/hhh666hhh666/fit-app/pull/24) · [设计 PR #23](https://github.com/hhh666hhh666/fit-app/pull/23) · [实测与剩余验收](../todo/2026-12-14-TODO-日志中心验收.md) |
 
 ## 1. 目标与边界
 
