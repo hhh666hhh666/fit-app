@@ -6,7 +6,7 @@ import type { PlanSavePayload } from '@/api/plan'
 import { usePickStore } from '@/stores/pick'
 import { muscleLabel } from '@/utils/format'
 import { formatSetTargets, targetModeOf } from '@/utils/plan-target'
-import { CIRCUIT_LABELS, circuitLabel } from '@/utils/circuit'
+import { CIRCUIT_LABELS, circuitLabel, circuitRenumbering } from '@/utils/circuit'
 import { ensureLogin } from '@/utils/guard'
 import FtButton from '@/components/FtButton.vue'
 import FtEmpty from '@/components/FtEmpty.vue'
@@ -322,6 +322,14 @@ function openCircuit() {
 }
 
 const circuitCount = computed(() => rows.value.filter((r) => r.circuitNo != null).length)
+const circuitChanges = computed(() => circuitRenumbering(rows.value))
+
+function renumberCircuits() {
+  for (const { index, circuitNo } of circuitChanges.value) {
+    rows.value[index].circuitNo = circuitNo
+  }
+  uni.showToast({ title: '循环组已从 A 重新编号', icon: 'none' })
+}
 
 function toggleCircuitRow(row: Row) {
   openCircuitRow.value = openCircuitRow.value === row.exerciseId ? null : row.exerciseId
@@ -445,6 +453,18 @@ function removePlan() {
             @keydown.enter="locateAddedExercise"
             @keydown.space.prevent="locateAddedExercise"
           >查看</FtButton>
+        </view>
+
+        <view v-if="circuitChanges.length" class="elist__notice">
+          <text>只改字母，动作顺序不变</text>
+          <FtButton
+            size="sm"
+            variant="ghost"
+            tabindex="0"
+            @click="renumberCircuits"
+            @keydown.enter="renumberCircuits"
+            @keydown.space.prevent="renumberCircuits"
+          >循环组重编号</FtButton>
         </view>
 
         <view id="plan-exercise-list">
