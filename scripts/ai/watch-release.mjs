@@ -7,12 +7,56 @@ export const releaseJobs = ['版本 · tag 与两处对齐', '迁移 · 临时�
 const stages = ['跑 scripts/check-version.sh', '按顺序重放迁移脚本', '构建并推后端镜像',
   '构建并推前端镜像', '送 compose 与脚本', '执行部署'];
 
+// gh 有时把整个任务的步骤都标成 UNKNOWN STEP。只用目标命令所在分组的输出，
+// 不把命令回显、其他任务或后续清理步骤中的文字当作验收证据。
+function evidenceSteps(log, version) {
+  const rows = [];
+  for (const line of log.split(/\r?\n/)) {
+    const fields = /^\uFEFF?([^\t]+)\t([^\t]+)\t(.*)$/.exec(line);
+    if (!fields || fields[1] !== releaseJobs[3]) continue;
+    const text = fields[3].replace(/^\uFEFF?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?/, '');
+    rows.push({ step: fields[2], text });
+  }
+
+  const deploy = '执行部署', restore = '验证备份可恢复';
+  const groups = [];
+  for (const row of rows) {
+    if (row.text.startsWith('##[group]')) groups.push([]);
+    groups.at(-1)?.push(row);
+  }
+  if (!groups.length) {
+    const named = name => rows.filter(row => row.step === name).map(row => row.text);
+    return [named(deploy), named(restore)];
+  }
+
+  const command = `"bash /srv/fit-app/compose/scripts/server-deploy.sh '${version}'"`;
+  const outputs = [];
+  for (const group of groups) {
+    const header = group[0].text;
+    const end = group.findIndex(row => row.text === '##[endgroup]');
+    let step;
+    if (header.startsWith('##[group]Run ssh ')) {
+      // 命令续行可能带原始 ANSI 颜色码或 gh 转义后的 ^[[。
+      const matches = group.slice(1, end).some(({ text }) =>
+        text.replace(/(?:\^\[|\x1b)\[[\d;]*m/g, '').trim() === command);
+      if (!matches) continue;
+      step = deploy;
+    } else if (header.startsWith('##[group]Run bash scripts/ci-verify-restore.sh ')) {
+      step = restore;
+    } else continue;
+    if (end < 0 || step !== [deploy, restore][outputs.length] ||
+        group.some(row => row.step !== step && row.step !== 'UNKNOWN STEP')) {
+      throw Error('部署与恢复演练步骤重复、顺序异常或名称不匹配');
+    }
+    outputs.push(group.slice(end + 1).map(row => row.text));
+  }
+  if (outputs.length !== 2) throw Error('无法定位本次部署与恢复演练的完整日志分组');
+  return outputs;
+}
+
 // continue-on-error 可能把演练失败的步骤也标为 success。仅认本次部署任务的实际输出。
 export function restoreEvidence(log, version) {
-  const lines = log.split(/\r?\n/).map(line => line.split('\t').slice(-2));
-  const output = step => lines.filter(([name]) => name === step)
-    .map(([, content]) => content.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z /, ''));
-  const deployed = output('执行部署'), restored = output('验证备份可恢复');
+  const [deployed, restored] = evidenceSteps(log, version);
   const dumps = deployed.map(s => s.match(/^部署前备份完成：\/srv\/fit-app\/backups\/db\/(fit_app-\d{8}-\d{6}\.sql\.gz)$/)?.[1]).filter(Boolean);
   if (dumps.length !== 1 || !deployed.includes(`已上线：${version}（范围：all）`)) {
     throw Error('缺少唯一的部署前备份或整套上线证据');
@@ -33,13 +77,13 @@ export function checkRelease(run, head, tag) {
   }
   if (run.status !== 'completed') return false;
   const failed = run.jobs.filter(j => j.status !== 'completed' || j.conclusion !== 'success');
-  const steps = run.jobs.flatMap(j => j.steps);
+  const steps = run.jobs.flatMap(j => j.steps ?? []);
   if (run.conclusion !== 'success' || failed.length || releaseJobs.some(n => !run.jobs.some(j => j.name === n)) ||
       stages.some(n => !steps.some(s => s.name === n && s.conclusion === 'success'))) {
     throw Error(`发布任务缺失或未通过 ${failed.map(j => j.name).join(', ')} ${run.url}`);
   }
   const deploy = run.jobs.find(j => j.name === releaseJobs[3]);
-  if (!deploy.steps.some(s => s.name === '验证备份可恢复' && s.conclusion === 'success')) {
+  if (!deploy.steps?.some(s => s.name === '验证备份可恢复' && s.conclusion === 'success')) {
     throw Error('已部署，未确认恢复演练通过 ' + run.url);
   }
   return deploy;
@@ -65,7 +109,7 @@ export async function watchPush({ head, tag, timeout = '4800' }, query = gh) {
         'headSha,headBranch,event,workflowName,status,conclusion,jobs,url,attempt')));
       if (run.headBranch !== branch || run.headSha !== head || run.event !== 'push') throw Error('运行对象已变化');
       const current = run.jobs.find(j => j.status === 'in_progress');
-      const step = current?.steps.find(s => s.status === 'in_progress')?.name;
+      const step = current?.steps?.find(s => s.status === 'in_progress')?.name;
       const stage = [current?.name, step].filter(Boolean).join(' / ') || run.status;
       if (stage !== last) console.error(`${run.url} ${stage}`);
       last = stage;

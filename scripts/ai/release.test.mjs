@@ -15,13 +15,23 @@ import { hostStatus, publicStatus } from './verify-release.mjs';
 
 const head = 'a'.repeat(40), tag = 'v1.2.3', version = '1.2.3';
 const backup = 'fit_app-20261215-000000.sql.gz';
-const log = [
+const evidence = [
   ['执行部署', '部署前备份完成：/srv/fit-app/backups/db/' + backup],
   ['执行部署', '已上线：1.2.3（范围：all）'],
   ['验证备份可恢复', '==> 演练对象：/srv/fit-app/backups/db/' + backup + '（1M）'],
   ['验证备份可恢复', '✅ 表数量一致：34 张'],
   ['验证备份可恢复', '✅ 恢复演练通过：这份备份可以恢复成可用的库'],
-].map(([step, text]) => 'deploy\t' + step + '\t2026-12-15T13:28:19.3931914Z ' + text).join('\n');
+];
+const job = '部署 · SSH 到服务器';
+const row = (step, text) => job + '\t' + step + '\t\uFEFF2026-12-15T13:28:19.3931914Z ' + text;
+const log = evidence.map(([step, text]) => row(step, text)).join('\n');
+const deployHeader = ['##[group]Run ssh "user@host" \\',
+  '^[[36;1m  "bash /srv/fit-app/compose/scripts/server-deploy.sh \'1.2.3\'"^[[0m', '##[endgroup]'];
+const restoreHeader = ['##[group]Run bash scripts/ci-verify-restore.sh "user@host"', '##[endgroup]'];
+const cleanup = ['##[group]Run rm -f key', '##[endgroup]'];
+const [dump, online, object, count, passed] = evidence.map(([, text]) => text);
+const unknown = (...lines) => lines.map(text => row('UNKNOWN STEP', text)).join('\r\n');
+const grouped = unknown(...deployHeader, dump, online, ...restoreHeader, object, count, passed, ...cleanup);
 const steps = [['跑 scripts/check-version.sh'], ['按顺序重放迁移脚本'],
   ['构建并推后端镜像', '构建并推前端镜像'], ['送 compose 与脚本', '执行部署', '验证备份可恢复']];
 const run = { status: 'completed', conclusion: 'success', event: 'push', workflowName: 'Release',
@@ -59,6 +69,27 @@ test('部署成功也须证明相同备份已恢复，拒绝跳过、错对象�
   }
 });
 
+test('步骤名缺失时按目标版本和执行分组分别识别部署与演练', () => {
+  for (const sample of [grouped, grouped.replaceAll('^[[', '\x1b['),
+    unknown(...cleanup, dump, ...deployHeader, dump, online, ...restoreHeader, object, count, passed, ...cleanup, count)]) {
+    assert.deepEqual(restoreEvidence(sample, version), { backup, tables: 34, restored: true });
+  }
+});
+
+test('拒绝跨步骤、跨任务、重复、截断及错版本的日志证据', () => {
+  for (const bad of [unknown(dump, online, object, count, passed),
+    grouped.replace('UNKNOWN STEP', '清理私钥'), grouped.replaceAll(job, '其他任务'), grouped.replace("'1.2.3'", "'1.2.4'"),
+    grouped.replace('##[endgroup]', '缺失'), grouped.replace('Run ssh ', 'Run echo '),
+    grouped.replace('ci-verify-restore.sh', 'other.sh'), grouped.replace(backup, 'fit_app-20261215-111111.sql.gz'),
+    grouped.replace(passed, '恢复演练未通过'), grouped.replace(count, count + '\t额外内容'),
+    unknown(...deployHeader, dump, online, ...restoreHeader, object, count, ...cleanup, passed),
+    unknown(...deployHeader, dump, ...cleanup, online, ...restoreHeader, object, count, passed),
+    unknown(...deployHeader, dump, online, ...restoreHeader, object, count, passed, '已跳过恢复演练'),
+    unknown(...deployHeader, dump, online, ...restoreHeader, object, ...restoreHeader, count, passed),
+    unknown(...restoreHeader, object, count, passed, ...deployHeader, dump, online),
+    grouped + '\n' + grouped]) assert.throws(() => restoreEvidence(bad, version));
+});
+
 test('监控绑定标签、提交、事件和全部步骤，主线 CI 按 push 核验', async () => {
   const yaml = fs.readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
   assert.deepEqual([...yaml.matchAll(/^    name: (.+)$/gm)].map(m => m[1]), releaseJobs);
@@ -67,10 +98,13 @@ test('监控绑定标签、提交、事件和全部步骤，主线 CI 按 push �
     { jobs: run.jobs.slice(1) }, { conclusion: 'cancelled' }]) {
     assert.throws(() => checkRelease({ ...run, ...patch }, head, tag));
   }
+  const noSteps = structuredClone(run);
+  delete noSteps.jobs.at(-1).steps;
+  assert.throws(() => checkRelease(noSteps, head, tag), /发布任务缺失/);
   const skipped = structuredClone(run);
   skipped.jobs.at(-1).steps.at(-1).conclusion = 'skipped';
   assert.throws(() => checkRelease(skipped, head, tag));
-  const outputs = ['[{"databaseId":11}]', JSON.stringify(run), log];
+  const outputs = ['[{"databaseId":11}]', JSON.stringify(run), grouped];
   assert.ok((await watchPush({ tag, head }, () => outputs.shift())).restored);
   const ci = { ...run, workflowName: 'CI', headBranch: 'master',
     jobs: jobs.map(name => ({ name, status: 'completed', conclusion: 'success' })) };
