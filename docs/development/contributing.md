@@ -10,6 +10,8 @@
 
 ## 从开发到合并
 
+预检、并行验证、同会话复用及普通 PR 交接命令见[工作流脚本手册](../ai-workflow/handbook/local-pr.md)。需要逐项执行时按下面的检查范围核对。
+
 1. 主工作目录保留在 `master`。从最新目标分支创建独立工作树和短期任务分支。常规改动通过 PR 交付。
 2. 核对 `git status --porcelain`、工作区及暂存区差异。同步行为变化涉及的文档和测试。按主题使用 Conventional Commits，如 `feat:`、`fix:`、`docs:` 或 `chore:`。文档内容使用 `docs:`，工具和依赖维护使用 `chore:`。
 3. 提交前将新文件纳入版本控制，运行 `bash scripts/check-doc-links.sh`。发 PR 前核对目标分支、来源分支、完整提交号与全部差异，按[审阅检查表](../ai-workflow/templates/review.md)完成适用的本地验证，在 PR 中说明原因、范围、验证和剩余风险。

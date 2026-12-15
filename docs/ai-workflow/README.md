@@ -20,6 +20,7 @@ Claude Code、Antigravity 和 Codex 共用[协作规则](../../AGENTS.md)。本�
 
 ## 目录地图
 
+- [工作流脚本手册](handbook/local-pr.md)覆盖预检、并行验证、同会话复用、普通 PR 创建和等待 CI。
 - 开发前按[设计评审手册](handbook/design-review.md)核实是否启动 RFC。编写方使用[方案模板](templates/rfc.md)，维护者指定的审阅方使用[设计评审模板](templates/design-review.md)。历次方案与讨论见 [RFC 索引](../rfc/README.md)。
 - [共用账号的 PR 审阅与合并](handbook/pr-comments.md)
 - [叠加 PR](handbook/stacked-prs.md)
