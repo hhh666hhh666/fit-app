@@ -7,14 +7,14 @@ import { bounds, recent, stamp, useLoad } from './logs'
 
 interface Group {
   group: string; revision: number; state: string; latest: number; route: string
-  type: string; matches: number; total: number; server: string; client: string
+  source: 'SERVER' | 'CLIENT'; type: string; matches: number; total: number; server: string; client: string
 }
 interface Search<T> { page: { rows: T[]; more: boolean }; editable: boolean; dropped: number; evicted: number }
 type Detail = Record<string, string | number>
 const states: Record<string,string> = { PENDING:'待处理', RESOLVED:'已解决', IGNORED:'已忽略' }
 const labels = { time:'北京时间', source:'来源', route:'接口', type:'异常类型', reason:'原因码',
   server:'服务端版本', client:'客户端版本', duration:'耗时 ms', http:'HTTP', biz:'业务码',
-  traceId:'请求编号', errorId:'错误编号', operationId:'操作编号', frames:'栈摘要' }
+  traceId:'请求编号', errorId:'错误编号', operationId:'操作编号', frames:'栈摘要', actions:'最近操作' }
 const query = useRoute().query
 const jump = Number(query.start) > 0 && Number(query.end) > Number(query.start)
   ? { start:Number(query.start), end:Number(query.end) } : undefined
@@ -83,7 +83,8 @@ function copy(row: Detail) {
     const group = selected.value?.group
     const fresh = await api.post<Search<Detail>>(endpoint, { ...applied, group, page:detailPage.value, size:5 })
     if (!active() || selected.value?.group !== group) return
-    const verified = fresh.page.rows.find(x => x.time === row.time && x.traceId === row.traceId)
+    // 同毫秒可能有多条无 traceId 的客户端事件，复核所有将复制的字段。
+    const verified = fresh.page.rows.find(x => Object.keys(labels).every(key => x[key] === row[key]))
     if (!verified) {
       conflict.value = true
       return
@@ -102,11 +103,11 @@ onMounted(() => load())
   <div class="card">
     <div class="toolbar">
       <el-date-picker v-model="range" type="datetimerange" value-format="YYYY-MM-DD HH:mm:ss" :clearable="false" />
-      <el-select v-model="form.source" clearable placeholder="来源" style="width:8em"><el-option label="服务端" value="SERVER" /></el-select>
+      <el-select v-model="form.source" clearable placeholder="来源" style="width:8em"><el-option label="服务端" value="SERVER" /><el-option label="客户端" value="CLIENT" /></el-select>
       <el-input v-model.trim="form.server" clearable placeholder="服务端版本" style="width:10em" />
       <el-input v-model.trim="form.client" clearable placeholder="客户端版本" style="width:10em" />
       <el-select v-model="form.type" clearable placeholder="异常类型" style="width:12em">
-        <el-option v-for="t in ['DATABASE','TIMEOUT','IO','APPLICATION','UNKNOWN']" :key="t" :value="t" />
+        <el-option v-for="t in ['DATABASE','TIMEOUT','IO','APPLICATION','UNKNOWN','RENDER','SCRIPT','UNHANDLED_REJECTION']" :key="t" :value="t" />
       </el-select>
       <el-input v-model.trim="form.route" clearable placeholder="完整接口标识" style="width:16em" />
       <el-select v-model="form.state" clearable placeholder="处理状态" style="width:9em">
@@ -122,6 +123,7 @@ onMounted(() => load())
         :title="'本进程丢弃 ' + list.dropped + ' 条，提前淘汰 ' + list.evicted + ' 条'" />
       <el-table :data="list.page.rows" empty-text="未找到匹配的异常">
         <el-table-column prop="route" label="接口标识" min-width="192" />
+        <el-table-column prop="source" label="来源" width="90" />
         <el-table-column prop="type" label="类型" width="132" />
         <el-table-column label="命中 / 累计" width="110"><template #default="{ row }">{{ row.matches }} / {{ row.total }}</template></el-table-column>
         <el-table-column label="最近命中" width="176"><template #default="{ row }">{{ stamp(row.latest) }}</template></el-table-column>
@@ -150,7 +152,7 @@ onMounted(() => load())
         <el-input type="textarea" :rows="8" :model-value="manual" readonly aria-label="脱敏报告" />
       </template>
       <el-empty v-if="!details.page.rows.length" description="明细已变化，请重新查询" />
-      <div v-for="row in details.page.rows" :key="row.traceId">
+      <div v-for="(row, index) in details.page.rows" :key="row.traceId || index">
         <el-descriptions :column="1" border>
           <el-descriptions-item v-for="(label, key) in labels" :key="key" :label="label">{{ show(row, key) }}</el-descriptions-item>
         </el-descriptions>

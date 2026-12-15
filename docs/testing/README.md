@@ -94,3 +94,7 @@ bash scripts/check-todo-archive.sh
 - 单元测试和模拟对象无法验证真实 SQL、数据库事务或完整请求链路。[注解 SQL 检查](../../scripts/check-mapper-sql.sh)只核对 HTML 实体与脚本标签的特定组合。
 - 当前工作流未提供覆盖所有业务流程的浏览器端到端验证。环境依赖、偶发时序问题及部署恢复需按实际风险另行确认。
 - [文档检查器](../../scripts/ai/check-docs.mjs)扫描新增密钥。仓库工作流未声明自动扫描新增依赖漏洞，外部服务配置需另行核实。
+
+### 客户端上报、审计与邮件
+
+后端 `mvn verify` 覆盖受控输入、密钥轮换、授权标记、迁移、去重、审计回滚和注销清理。`frontend` 的 `npm run test:photo` 验证退出、换号、敏感操作和静默失败。Linux 上运行 `python3 -B scripts/test-alerts.py`，模拟宿主采样、冷却、恢复、证书校验配置和撤销授权。`bash scripts/test-log-deploy.sh` 验证调度和备份失败，`bash scripts/test-log-mysql.sh` 验证三表清理及恢复。启用前按 [B2–B5、B10、B11](../rfc/0002-logging.md) 补做跨端、双层代理、故障与隔离邮件实测，禁止向真实邮箱发送测试数据。

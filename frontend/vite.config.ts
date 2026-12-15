@@ -34,7 +34,15 @@ const uni = (typeof uniPlugin === 'function'
   : (uniPlugin as unknown as { default: () => unknown }).default) as unknown as () => any
 
 export default defineConfig({
-  plugins: [uni()],
+  plugins: [uni(), {
+    name: 'diagnostic-assets',
+    enforce: 'post',
+    outputOptions(options) {
+      if (process.env.VITE_CLIENT_REPORTS !== 'true') return
+      options.chunkFileNames = 'assets/[name]-[hash].js'
+      options.entryFileNames = 'assets/[name]-[hash].js'
+    }
+  }],
   define: {
     // 只给 `api/cache.ts` 用；读取处用 typeof 兜底，构建期没注入也不会抛 ReferenceError
     __APP_VERSION__: JSON.stringify(PKG.version),

@@ -13,9 +13,9 @@ cd "$SCRIPTS_DIR"
 # 重定向锁位置，避免接触宿主 /run。实际清理另由 test-server-logs.py 在临时目录验证。
 sed -i "s|/run/fit-app-log-clean.lock|$tmp/test.lock|g; s|/run/fit-app-log-db-clean.lock|$tmp/db-test.lock|g" server-log-clean.sh
 # 测试入口使用隔离的项目目录。--help 只加载模块和校验版本，不读写日志。
-cp "$source_dir"/{server-logs.sh,server-logs.py,server-log-renew.py,server-install-cron.sh} .
+cp "$source_dir"/{server-logs.sh,server-logs.py,server-log-renew.py,server-alerts.py,backup-monitored.sh,server-install-cron.sh} .
 sed -i "s|^runtime=.*|runtime=$tmp/runtime|" server-logs.sh
-chmod +x server-log-db-clean.sh server-logs.sh server-logs.py server-log-clean.sh
+chmod +x backup-monitored.sh server-log-db-clean.sh server-logs.sh server-logs.py server-log-clean.sh
 ./server-logs.sh --help >/dev/null
 mkdir -p "$tmp/runtime/python/bin"
 if ./server-logs.sh --help >"$tmp/check" 2>&1; then exit 1; fi
@@ -49,6 +49,20 @@ grep -Fxq '15 2 * * * /opt/other' tasks
 [[ $(grep -Fxc "5 * * * * $SCRIPTS_DIR/server-log-db-clean.sh" tasks) == 1 ]]
 [[ $(grep -c 'backup-.*\.sh' tasks) == 5 ]]
 [[ $(grep -Fxc "0 * * * * $SCRIPTS_DIR/server-log-clean.sh" tasks) == 1 ]]
+[[ $(grep -Fc 'server-logs.sh --alerts' tasks) == 1 ]]
+[[ $(grep -Fc './backup-monitored.sh' tasks) == 1 ]]
+# 包装任务保留真实退出码，损坏的产物不能发布成功。
+cat > backup-mysql.sh <<'BACKUP'
+#!/usr/bin/env bash
+if [[ ${FAIL:-} ]]; then exit 23; fi
+if [[ ${BROKEN:-} ]]; then echo bad > fixture.gz; else echo sql | gzip > fixture.gz; fi
+echo "$PWD/fixture.gz"
+BACKUP
+./backup-monitored.sh
+grep -q ' OK ' "$SERVER_ROOT/log-status/backup"
+if BROKEN=1 ./backup-monitored.sh 2>/dev/null; then exit 1; fi
+grep -q ' FAILED ' "$SERVER_ROOT/log-status/backup"
+FAIL=1 ./backup-monitored.sh && exit 1 || [[ $? == 23 ]]
 cp tasks first-install
 PATH="$tmp/bin:$PATH" bash ./server-install-cron.sh >/dev/null
 cmp first-install tasks
@@ -69,11 +83,12 @@ case "$1" in
       echo pull >> "$EVENTS"
     elif [[ "$*" == *" up "* ]]; then
       echo up >> "$EVENTS"
-      echo "$APP_VERSION ${FITAPP_DIAGNOSTICS_ENABLED:-} ${FITAPP_DIAGNOSTICS_IDENTITY:-} ${*: -2}" >> "$ACTIONS"
+      echo "$APP_VERSION ${FITAPP_DIAGNOSTICS_ENABLED:-} ${FITAPP_DIAGNOSTICS_IDENTITY:-} ${FITAPP_LOGS_EXTRA_MIGRATE:-} ${FITAPP_LOGS_AUDIT:-} ${FITAPP_LOGS_RECEIVE:-} ${FITAPP_LOGS_PROBE:-} ${*: -2}" >> "$ACTIONS"
     fi ;;
   container)
     case "${!#}" in fit-app-web) echo web:retained ;; fit-app-server) echo server:retained ;; *) exit 2 ;; esac ;;
   image)
+    if [[ "$*" == *'io.fit-app.audit'* ]]; then echo legacy; exit 0; fi
     [[ "$*" == *'io.fit-app.logging'* && ${BAD_IMAGE:-} != inspect ]] || exit 2
     ref=${!#}
     if [[ "$ref" != *:0.46.0 && "${ref%:*}" != "${BAD_IMAGE:-}" ]]; then echo "${ref%:*}-v1"; fi ;;
@@ -110,6 +125,7 @@ SQL
         failed) echo 'partial'; exit 7 ;;
         empty) exit 0 ;;
         schema) echo 'CREATE TABLE `log_error_event` (' ;;
+        audit) printf 'CREATE TABLE `log_error_event` (\nCREATE TABLE `log_error_group` (\nCREATE TABLE `log_audit` (\n' ;;
         ok) echo 'SELECT 1;' ;;
       esac
     fi ;;
@@ -231,8 +247,20 @@ touch "$SERVER_ROOT/log-status/db-required"
 expect_block bash ./server-deploy.sh 1.1.0
 expect_block env DUMP_RESULT=schema bash ./server-rollback.sh 1.1.0
 grep -q '数据库清理检查失败' "$tmp/blocked"
-rm "$SERVER_ROOT/log-status/db-required"
 cp first-install tasks
+expect_block env DUMP_RESULT=audit bash ./server-deploy.sh 1.1.0
+grep -q '审计表和清理标记不一致' "$tmp/blocked"
+touch "$SERVER_ROOT/log-status/audit-required"
+# 单独验证镜像门禁，模拟成功的清理检查。
+(
+  mv server-log-db-clean.sh original-clean.sh
+  trap 'mv original-clean.sh server-log-db-clean.sh' EXIT
+  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >server-log-db-clean.sh
+  chmod +x server-log-db-clean.sh
+  expect_block env DUMP_RESULT=audit bash ./server-deploy.sh 1.1.0
+  grep -q '不能在注销时清理审计记录' "$tmp/blocked"
+)
+rm "$SERVER_ROOT/log-status/audit-required" "$SERVER_ROOT/log-status/db-required"
 # 即使不采集且目录为空，首次迁移也必须同时试跑两项清理。
 grep -v 'server-log-clean.sh' first-install > tasks
 expect_block env FITAPP_LOGS_MIGRATE=true bash ./server-deploy.sh 1.1.0
@@ -260,8 +288,9 @@ expect_block env BAD_IMAGE=web bash ./server-deploy.sh 1.1.0 fit-app-server
 expect_block env BAD_IMAGE=server bash ./server-deploy.sh 1.1.0 web
 printf '1.0.0\n1.1.0\n1.1.0\n' > "$HISTORY_FILE"
 echo 1.1.0 > "$VERSION_FILE"
-FITAPP_DIAGNOSTICS_ENABLED=true FITAPP_DIAGNOSTICS_IDENTITY=true bash ./server-rollback.sh > "$tmp/log"
-grep -Fxq '1.0.0 false false fit-app-server web' "$ACTIONS"
+FITAPP_LOGS_EXTRA_MIGRATE=true FITAPP_LOGS_AUDIT=true FITAPP_LOGS_RECEIVE=true FITAPP_LOGS_PROBE=true \
+  FITAPP_DIAGNOSTICS_ENABLED=true FITAPP_DIAGNOSTICS_IDENTITY=true bash ./server-rollback.sh > "$tmp/log"
+grep -Fxq '1.0.0 false false false false false false fit-app-server web' "$ACTIONS"
 [[ $(tail -1 "$HISTORY_FILE") == 1.0.0 ]]
 bash ./server-deploy.sh 1.2.0 fit-app-server > "$tmp/log"
 [[ ! -s $VERSION_FILE && $(tail -1 "$HISTORY_FILE") == 1.0.0 ]]

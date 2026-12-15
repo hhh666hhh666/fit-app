@@ -60,6 +60,7 @@ services:
       - /srv/fit-app/uploads:/data/uploads
       - /srv/fit-app/logs/current:/data/logs
       - /srv/fit-app/log-status:/data/log-status:ro
+      - /srv/fit-app/log-health:/data/log-health
     networks:
       default:
         # ⚠️ `server` 是**兼容层别名**：web 镜像内的 nginx 用它找后端（frontend/nginx.conf 的
@@ -90,6 +91,14 @@ services:
       FITAPP_RECOGNITION_REASONING_EFFORT: ${FITAPP_RECOGNITION_REASONING_EFFORT:-}
       TZ: ${TZ:-Asia/Shanghai}
       SERVER_PORT: 8080
+      FITAPP_LOGS_EXTRA_MIGRATE: ${FITAPP_LOGS_EXTRA_MIGRATE:-false}
+      FITAPP_LOGS_AUDIT: ${FITAPP_LOGS_AUDIT:-false}
+      FITAPP_LOGS_RECEIVE: ${FITAPP_LOGS_RECEIVE:-false}
+      FITAPP_LOGS_HMAC: ${FITAPP_LOGS_HMAC:-}
+      FITAPP_LOGS_PREVIOUS: ${FITAPP_LOGS_PREVIOUS:-}
+      FITAPP_LOGS_ASSETS: ${FITAPP_LOGS_ASSETS:-}
+      FITAPP_LOGS_PROBE: ${FITAPP_LOGS_PROBE:-false}
+      FITAPP_LOGS_PROBE_PASSWORD: ${FITAPP_LOGS_PROBE_PASSWORD:-}
       FITAPP_LOGS_QUERY: ${FITAPP_LOGS_QUERY:-false}
       FITAPP_LOGS_MIGRATE: ${FITAPP_LOGS_MIGRATE:-false}
       FITAPP_LOGS_INDEX: ${FITAPP_LOGS_INDEX:-false}

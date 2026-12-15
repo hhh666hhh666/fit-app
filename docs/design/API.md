@@ -139,3 +139,9 @@
 - **失败响应**：令牌校验失败返回真实的 HTTP 401（App 的接口是 HTTP 200 ＋ 业务码）；其余错误与全局约定一致。
 - **空值**：null 字段明确写出，不像全局配置那样省略。
 - **`history` 是流式写出的**：中途失败时状态码已发出，响应是残缺的 JSON，所以写出时关掉了 Jackson 的自动补全括号（见 `AgentDataService`）。
+
+### 客户端异常与必要审计
+
+登录后向 `POST /api/diagnostics/client` 发送不超过 32 KiB 的 JSON，前后端分别启用。`id` 为单次事件随机生成的 32 位小写十六进制编号。`type` 仅取 RENDER、SCRIPT、UNHANDLED_REJECTION，`version` 为构建版本，`route` 与 `actions` 只收[固定标识](../../backend/src/main/java/com/example/fitapp/diagnostics/ClientReports.java)，最多 20 步。`frames` 最多三项，每项只收 module、asset、line、column。版本清单外的产物拒收，未登记时只接受空数组。每账号每自然分钟 5 次，实例总计 100 次。成功仅表示入队，超限返回业务码 429，暂停或队列满返回 503。失败不重试。
+
+异常查询来源支持 SERVER 与 CLIENT，客户端详情附脱敏操作摘要，敏感操作无栈。启用审计后，日志中心各查询须在返回前记录类别，状态变更与审计同事务。审计失败拒绝返回摘要或回滚变更。

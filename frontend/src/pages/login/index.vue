@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { clearReports } from '@/api/clientReports'
 import { ref } from 'vue'
 import { login, register } from '@/api/auth'
 import { resetCaches } from '@/api/cache'
@@ -24,6 +25,7 @@ async function submit() {
   try {
     const doAuth = mode.value === 'login' ? login : register
     const res = await doAuth(u, password.value)
+    clearReports()
     uni.setStorageSync('fitapp_token', res.token)
     uni.setStorageSync('fitapp_username', res.username)
     // 换人就用：登录成功即清掉上一个人留下的数据/照片缓存（ADR 0035）

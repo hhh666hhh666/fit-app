@@ -43,7 +43,7 @@ public class AccountService {
             "food", "meal_log", "meal_photo", "diet_daily", "water_log", "user_setting", "food_recognition",
             "exercise", "agent_token", "workout", "food_combo", "preset_hidden", "plan",
             "week_schedule", "user_profile", "trash_item", "diary_entry", "diary_photo", "body_record",
-            "avatar", "bowel_record", "meal_pick_hidden");
+            "avatar", "bowel_record", "meal_pick_hidden", "log_audit");
 
     private final UserMapper userMapper;
     private final AccountDeletionMapper deletionMapper;
@@ -121,6 +121,7 @@ public class AccountService {
             throw new BusinessException(ResultCode.BAD_REQUEST, "用户名不对");
         }
         tx.executeWithoutResult(status -> {
+            if (deletionMapper.lockUser(userId) == null) throw new BusinessException(ResultCode.BAD_REQUEST, "账号不存在");
             deletionMapper.deleteWorkoutSets(userId);
             deletionMapper.deleteWorkoutBlocks(userId);
             deletionMapper.deletePlanExerciseSets(userId);
@@ -128,6 +129,8 @@ public class AccountService {
             deletionMapper.deleteFoodComboItems(userId);
             deletionMapper.deleteDiaryPhotoRefs(userId);
             for (String table : USER_TABLES) {
+                // 停用审计后仍删除历史行，仅未部署独立迁移时跳过。
+                if ("log_audit".equals(table) && deletionMapper.auditTables() == 0) continue;
                 deletionMapper.deleteByUser(table, userId);
             }
             deletionMapper.deleteUser(userId);

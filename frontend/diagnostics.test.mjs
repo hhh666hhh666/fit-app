@@ -38,7 +38,7 @@ function moduleUnderTest(path, modules, uni, fetch, window = {}) {
   })
   const exports = {}
   const run = new Function('exports', 'require', 'uni', 'fetch', 'location', 'window', outputText)
-  run(exports, name => modules[name] ?? {}, uni, fetch, { hostname: 'appassets.androidplatform.net' }, window)
+  run(exports, name => modules[name] ?? { remember() {}, clearReports() {} }, uni, fetch, { hostname: 'appassets.androidplatform.net' }, window)
   return exports
 }
 
@@ -126,8 +126,60 @@ test('账号页常驻提示和注销确认共用完整的删除及恢复日志�
   assert.match(page, /class="danger__hint">{{ deletionNotice }}<\/text>/)
   assert.match(page, /title: '确定注销？',\s+content: deletionNotice,/)
   const notice = page.match(/const deletionNotice = '([^']+)'/)[1]
-  for (const phrase of ['账号、在线业务数据和图片立即删除，不进回收站，无法恢复', '业务备份最多保留 30 天',
-    '含内部账号编号的应用访问日志最多保留 14 天', '异常明细不含账号编号，也最多保留 14 天',
-    '写入和删除异常明细', '可关联的记录', '恢复日志按 30 天配置过期', '日志轮转或数据库重启',
-    '没有确定的最长期限', '日志中心无法读取']) assert.ok(notice.includes(phrase), phrase)
+  assert.equal(notice, '注销后，账号、在线业务数据和图片将立即删除，且无法恢复。部分备份和技术日志仍会按规定保留。')
+})
+
+test('独立上报只发送白名单字段，换号、退出与网络错误不重试', async () => {
+  const source = readFileSync(new URL('./src/api/clientReports.ts', import.meta.url), 'utf8')
+    .replaceAll('import.meta.env.VITE_CLIENT_REPORTS', "'true'")
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  })
+  let token = ''
+  const location = { origin: 'https://example.invalid', hash: '' }
+  const calls = [], handlers = {}, exports = {}
+  const make = new Function('exports', 'require', 'uni', 'fetch', 'location', 'window', '__APP_VERSION__', outputText)
+  make(exports, () => ({ API_BASE: '/api' }), { getStorageSync: () => token }, async (url, init) => {
+    calls.push({ url, init })
+    throw Error('offline')
+  }, location, {
+    addEventListener: (name, callback) => { handlers[name] = callback }
+  }, '1.0.0')
+  const app = { config: {} }
+  exports.installReports(app)
+  const error = Error('secret')
+  error.stack = 'secret\n at a (https://example.invalid/assets/main-a.js:4:8)\n at b (https://foreign.invalid/assets/x.js:1:1)'
+  handlers.error({ error })
+  assert.equal(calls.length, 0)
+  token = 'A'
+  for (let i = 0; i < 22; i++) exports.remember('保存训练')
+  handlers.error({ error })
+  await Promise.resolve()
+  assert.equal(calls[0].url, '/api/diagnostics/client')
+  const body = JSON.parse(calls[0].init.body)
+  assert.equal(body.actions.length, 20)
+  assert.equal(body.frames.length, 1)
+  assert.doesNotMatch(calls[0].init.body, /secret|https|foreign/)
+  token = 'B'
+  error.stack = 'render@https://example.invalid/assets/main-a.js:8:4\nother@https://foreign.invalid/assets/x.js:1:1'
+  handlers.unhandledrejection({ reason: error })
+  await Promise.resolve()
+  assert.deepEqual(JSON.parse(calls[1].init.body).actions, [])
+  assert.deepEqual(JSON.parse(calls[1].init.body).frames,
+    [{ module: 'app', asset: 'assets/main-a.js', line: 8, column: 4 }])
+  location.hash = '#/pages/agent/index'
+  handlers.error({ error })
+  await Promise.resolve()
+  assert.equal(JSON.parse(calls[2].init.body).route, 'private')
+  assert.deepEqual(JSON.parse(calls[2].init.body).frames, [])
+  location.hash = ''
+  exports.remember('管理')
+  app.config.errorHandler(error)
+  assert.deepEqual(JSON.parse(calls[3].init.body).frames, [])
+  exports.clearReports()
+  assert.ok(calls[3].init.signal.aborted)
+  token = ''
+  handlers.error({ error })
+  await Promise.resolve()
+  assert.equal(calls.length, 4)
 })

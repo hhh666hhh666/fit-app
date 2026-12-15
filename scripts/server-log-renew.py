@@ -98,7 +98,10 @@ def inspect(now):
     backup = hashlib.sha256()
     for task in sorted(t for t in tasks if "backup" in t and not t.startswith("#")):
         backup.update(task.encode())
-    for name in ("backup-mysql.sh", "backup-system-mysql.sh", "backup-to-oss.sh", "backup-uploads.sh"):
+    scripts = ["backup-mysql.sh", "backup-system-mysql.sh", "backup-to-oss.sh", "backup-uploads.sh"]
+    if any("backup-monitored.sh" in task and not task.startswith("#") for task in tasks):
+        scripts.append("backup-monitored.sh")
+    for name in scripts:
         script = SCRIPTS / name
         if not script.is_file() or script.is_symlink():
             raise Stop("COPIES")

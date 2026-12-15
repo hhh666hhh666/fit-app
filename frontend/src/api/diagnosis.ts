@@ -1,7 +1,9 @@
+import { remember } from './clientReports'
 import { pushBack } from '@/utils/backStack'
 import { operation, failed, type Action } from '@/utils/diagnostics'
 
-export function begin(action: Action, allowed = true) {
+export function begin(action: Action, allowed = true, sensitive = false) {
+  if (allowed) remember(sensitive ? '管理' : action)
   return operation(action, location.hostname === 'appassets.androidplatform.net' ? 'ANDROID' : 'H5',
     typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev',
     allowed && import.meta.env.VITE_DIAGNOSTICS_ENABLED === 'true')

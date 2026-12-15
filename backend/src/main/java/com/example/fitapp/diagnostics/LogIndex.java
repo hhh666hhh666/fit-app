@@ -34,6 +34,11 @@ class LogIndex {
         private final RetentionProof proof;
         private Lease(RetentionProof proof) { this.proof = proof; }
 
+        void requireExtra() {
+            check();
+            if (!status.extraReady()) throw new Unavailable();
+        }
+
         void check() {
             if (requireReady() != this) throw new Unavailable();
         }
@@ -134,10 +139,19 @@ class LogIndex {
     }
 
     void offer(LogEvent event) {
-        var lease = active;
+        enqueue(event, active);
+    }
+
+    boolean receive(LogEvent event) {
+        var lease = requireReady();
+        lease.requireExtra();
+        return enqueue(event, lease);
+    }
+
+    private boolean enqueue(LogEvent event, Lease lease) {
         if (event == null || lease == null) {
             dropped.increment();
-            return;
+            return false;
         }
         try {
             writer.execute(() -> {
@@ -155,8 +169,10 @@ class LogIndex {
                     suspend(lease);
                 }
             });
+            return true;
         } catch (RejectedExecutionException full) {
             dropped.increment();
+            return false;
         }
     }
 

@@ -1,6 +1,7 @@
 package com.example.fitapp.module.account.mapper;
 
 import org.apache.ibatis.annotations.Delete;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Param;
 
 /**
@@ -11,6 +12,12 @@ import org.apache.ibatis.annotations.Param;
  * {@code AccountTablesCoverageTest} 会扫迁移脚本，漏了就红。
  */
 public interface AccountDeletionMapper {
+
+    @Select("SELECT id FROM `user` WHERE id=#{userId} FOR UPDATE")
+    Long lockUser(@Param("userId") Long userId);
+
+    @Select("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='log_audit'")
+    int auditTables();
 
     @Delete("""
             DELETE ws FROM workout_set ws

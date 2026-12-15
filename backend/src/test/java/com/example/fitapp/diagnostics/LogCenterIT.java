@@ -144,6 +144,10 @@ class LogCenterIT {
             guard.inspect();
             assertThat(guard.ready()).isTrue();
             var lease = guard.requireReady();
+            status.extraMigration = true;
+            assertThat(status.migrate(db.getDataSource())).isFalse();
+            org.assertj.core.api.Assertions.assertThatThrownBy(lease::requireExtra).isInstanceOf(IllegalStateException.class);
+            status.extraMigration = false;
             var first = event("get.account","1.0.0",now);
             try (var requests = Executors.newFixedThreadPool(10)) {
                 requests.submit(() -> guard.offer(first));
@@ -200,6 +204,56 @@ class LogCenterIT {
             assertThat(db.queryForObject("SELECT state FROM log_error_group WHERE fingerprint=?",
                     String.class,group)).isEqualTo("IGNORED");
         } finally {
+            guard.close();
+        }
+        verifyExtra(status);
+    }
+
+    @Autowired com.example.fitapp.module.account.service.AccountService accounts;
+
+    private void verifyExtra(LogStatus status) throws Exception {
+        long now = System.currentTimeMillis(), at = now / 1000;
+        var guard = new LogIndex(status, index, true);
+        try {
+            Files.createFile(root.resolve("extra-approved"));
+            Files.writeString(root.resolve("retention"), "recovery-v1 " + at + " " + (at+3600) + " 2592000 0 0 0 0 0 0");
+            status.extraMigration = true;
+            assertThat(status.migrate(db.getDataSource())).isTrue();
+            Files.createFile(root.resolve("audit-required"));
+            Files.writeString(root.resolve("retention"), "auto-v1 " + at + " " + at + " " + (at+3600) + " " + at + " OK");
+            guard.inspect();
+            var lease = guard.requireReady();
+            var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(ReportingTest.BODY);
+            var client = ReportingTest.client();
+            var sample = client.parse(json, now);
+            db.update("UPDATE log_error_group SET empty_ms=1 WHERE occurrences=0 LIMIT 1");
+            assertThat(index.append(sample, lease)).isEqualTo(ErrorIndex.Saved.EVICTED);
+            client.previous = client.key;
+            client.key = "b".repeat(64);
+            assertThat(index.append(client.parse(json, now), lease)).isEqualTo(ErrorIndex.Saved.DUPLICATE);
+            var filter = new ErrorIndex.Filter(now-1,now+1,"CLIENT",null,null,null,null,null,1,10,sample.fingerprint());
+            assertThat(index.search(filter,System.currentTimeMillis()).rows()).hasSize(1);
+
+            var hash = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("fixture123");
+            db.update("INSERT INTO user(id,username,password_hash,admin) VALUES(81,'actor',?,1),(82,'other',?,1)",hash,hash);
+            com.example.fitapp.security.UserContext.setUserId(82L);
+            index.audit(ErrorIndex.Action.STATUS, now, lease);
+            com.example.fitapp.security.UserContext.setUserId(81L);
+            var update = new ErrorIndex.Change(sample.fingerprint(), ErrorIndex.State.RESOLVED, 1L);
+            db.execute("RENAME TABLE log_audit TO fixture_unavailable");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> index.auditedChange(update,now,lease))
+                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            db.execute("RENAME TABLE fixture_unavailable TO log_audit");
+            assertThat(index.auditedChange(update,now,lease)).isTrue();
+            var dto = new com.example.fitapp.module.account.dto.DeleteAccountDTO();
+            dto.setUsername("actor");
+            dto.setPassword("fixture123");
+            accounts.delete(81L, dto);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> index.audit(ErrorIndex.Action.STATUS,now,lease))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(db.queryForList("SELECT user_id FROM log_audit",Long.class)).containsExactly(82L);
+        } finally {
+            com.example.fitapp.security.UserContext.clear();
             guard.close();
         }
     }

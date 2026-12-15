@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { clearReports } from '@/api/clientReports'
 import { computed, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import {
@@ -27,7 +28,7 @@ import FtListRow from '@/components/FtListRow.vue'
 import FtPageHeader from '@/components/FtPageHeader.vue'
 import FtSheet from '@/components/FtSheet.vue'
 
-const deletionNotice = '注销后，账号、在线业务数据和图片立即删除，不进回收站，无法恢复。已有业务备份最多保留 30 天。含内部账号编号的应用访问日志最多保留 14 天。异常明细不含账号编号，也最多保留 14 天。写入和删除异常明细时，数据库恢复日志都可能留下可关联的记录。恢复日志按 30 天配置过期，实际清除取决于日志轮转或数据库重启，可能更晚，没有确定的最长期限。日志中心无法读取这些恢复日志。'
+const deletionNotice = '注销后，账号、在线业务数据和图片将立即删除，且无法恢复。部分备份和技术日志仍会按规定保留。'
 
 // ── 账号（ADR 0050）：头像与历史头像（ADR 0051）、昵称、用户名、密码、退出登录、注销 ──
 //    和「设置」分开：设置放的是怎么用这个 App，这里放的是这个账号是谁。
@@ -263,6 +264,7 @@ function confirmDelete() {
 }
 
 function clearLocal() {
+  clearReports()
   uni.removeStorageSync('fitapp_token')
   uni.removeStorageSync('fitapp_username')
   // 换人就用：数据缓存与照片缓存一并清掉（ADR 0035），别把上一个人的东西留在内存里

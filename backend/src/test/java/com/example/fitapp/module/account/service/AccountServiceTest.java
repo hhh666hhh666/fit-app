@@ -142,6 +142,8 @@ class AccountServiceTest {
         dto.setPassword("secret123");
         dto.setUsername("lzh");
 
+        when(deletionMapper.lockUser(7L)).thenReturn(7L);
+        when(deletionMapper.auditTables()).thenReturn(1);
         service().delete(7L, dto);
 
         for (String t : AccountService.USER_TABLES) {

@@ -26,14 +26,14 @@ class AccountTablesCoverageTest {
             "workout_set", "workout_block", "plan_exercise_set", "plan_exercise", "food_combo_item", "diary_photo_ref");
 
     /** 不属于任何用户的表：用户表本身最后单独删；example_item 是骨架遗留的示例表。 */
-    private static final Set<String> NOT_USER_DATA = Set.of("user", "example_item");
+    private static final Set<String> NOT_USER_DATA = Set.of("user", "example_item", "log_error_event", "log_error_group");
 
     private static final Pattern CREATE = Pattern.compile("CREATE TABLE (?:IF NOT EXISTS )?`?([a-z_]+)`?", Pattern.CASE_INSENSITIVE);
 
     @Test
     void 迁移脚本里的每张表都被注销流程覆盖() throws IOException {
         Set<String> tables = new TreeSet<>();
-        try (Stream<Path> files = Files.list(Path.of("src/main/resources/db/migration"))) {
+        try (Stream<Path> files = Files.walk(Path.of("src/main/resources/db"))) {
             for (Path f : files.filter(p -> p.toString().endsWith(".sql")).toList()) {
                 Matcher m = CREATE.matcher(Files.readString(f));
                 while (m.find()) {

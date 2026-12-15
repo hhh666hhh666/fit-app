@@ -1,3 +1,4 @@
+import { clearReports } from '@/api/clientReports'
 import { begin, offerCopy } from './diagnosis'
 import { failed } from '@/utils/diagnostics'
 import type { Result } from '@/types'
@@ -27,7 +28,9 @@ function send<T>(
   return new Promise((resolve, reject) => {
     const token = (uni.getStorageSync('fitapp_token') as string) || ''
     const training = method === 'POST' && url === '/workouts'
-    const op = begin(training ? '保存训练' : '请求', !['/auth/login', '/auth/register', '/agent/docs'].includes(url))
+    const sensitive = /^\/(account|agent|auth|profile|body|bowel|diary)(\/|$)/.test(url)
+    const allowed = !['/auth/login', '/auth/register', '/agent/docs'].includes(url)
+    const op = begin(training ? '保存训练' : '请求', allowed, sensitive)
     uni.request({
       url: buildUrl(url, params),
       method,
@@ -90,6 +93,7 @@ export async function unwrap<T>(promise: Promise<{ data: Result<T> }>): Promise<
     return body.data
   }
   if (body.code === 401) {
+    clearReports()
     uni.removeStorageSync('fitapp_token')
     for (const fn of authFailHooks) fn()
     uni.reLaunch({ url: '/pages/login/index' })
