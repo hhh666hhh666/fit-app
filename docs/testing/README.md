@@ -91,7 +91,7 @@ bash scripts/check-todo-archive.sh
 
 [工作流脚本测试](../../scripts/ai/workflow.test.mjs)使用临时 Git 仓库和模拟的 GitHub 返回值，检查影响范围、验证顺序、复用失效、提交限制和远端任务判定。实际运行方法见[工作流脚本手册](../ai-workflow/handbook/local-pr.md)。
 
-[发布回归](../../scripts/ai/release.test.mjs)在临时 Git 仓库和本机裸仓库间推送测试提交和标签，模拟主线推送中断、恢复和重复执行。远端任务和生产探测使用模拟结果。Linux 下运行 `bash scripts/test-log-deploy.sh`，验证宽松的默认权限下临时备份和正式文件均为 `0600`。上线前另按[发布手册](../ai-workflow/handbook/release.md)核实真实环境。
+[发布回归](../../scripts/ai/release.test.mjs)在临时 Git 仓库和本机裸仓库间推送测试提交和标签，模拟主线推送中断、恢复和重复执行。远端任务和生产探测使用模拟结果。日志用例覆盖具名步骤和 `UNKNOWN STEP`，验证部署与演练属于同一任务，拒绝错版本、跨步骤拼接、重复和缺失的证据。Linux 下运行 `bash scripts/test-log-deploy.sh`，验证宽松的默认权限下临时备份和正式文件均为 `0600`。上线前另按[发布手册](../ai-workflow/handbook/release.md)核实真实环境。
 
 ## 已知盲区
 
