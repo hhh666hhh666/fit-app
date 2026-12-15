@@ -7,7 +7,7 @@
     "dev:h5": "uni",
     "build:h5": "uni build",
     "typecheck": "vue-tsc --noEmit",
-    "test:photo": "node --experimental-strip-types --test photo-upload.test.mjs diagnostics.test.mjs"
+    "test:photo": "node --experimental-strip-types --test photo-upload.test.mjs diagnostics.test.mjs circuit.test.mjs"
   },
   "dependencies": {
     "@dcloudio/uni-app": "3.0.0-alpha-5030120260930001",
