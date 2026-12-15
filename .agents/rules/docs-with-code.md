@@ -22,7 +22,7 @@ description: 行为变更同步文档，按受众写作，提交前核对引用�
 | 领域词汇 | `CONTEXT.md` |
 | 架构决策记录（ADR） | `docs/adr/README.md`、`docs/requirements/scope.md` |
 | 受众、语气、产品定位 | `PRODUCT.md` |
-| RFC 实施、验收与发布 | 对应 RFC 的「实施进度」 |
+| RFC 实施、验收与发布 | 按[进度规则](../../docs/ai-workflow/handbook/design-review.md#记录实施进度)同步阶段记录、文首摘要和 [RFC 索引](../../docs/rfc/README.md) |
 | 迭代交付项 | `CHANGELOG.md` |
 
 外部技能沿用 `CONTEXT.md` 表格，不新建 `GLOSSARY.md`。新增 ADR 遵循[收录标准与格式](../../docs/adr/README.md)，备选方案写在同一份记录。待办按[登记规则](./unresolved-items.md)处理。
