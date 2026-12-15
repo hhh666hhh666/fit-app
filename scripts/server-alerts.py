@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import smtplib
 import ssl
 import stat
@@ -104,10 +105,17 @@ def job(now, name):
         kind, stamp, ended, last, result, count = read(STATUS / name).split()
         stamp, ended, last = int(stamp), int(ended), int(last)
         if (kind == name and stamp == due and stamp <= ended <= now and 0 <= last <= ended
-                and count.isdigit() and result in ("OK", "FAILED", "TIMEOUT")):
-            if result != "OK":
+                and count.isdigit()):
+            if name == "db" and result == "DISABLED" and last == 0 and count == "0":
+                try:
+                    (STATUS / "db-required").lstat()
+                except FileNotFoundError:
+                    return None
+                # 已要求清理，或标记是失效软链，均不能视为合法停用。
                 return True
-            if last == ended:
+            if result in ("FAILED", "TIMEOUT"):
+                return True
+            if result == "OK" and last == ended:
                 return False
     except (OSError, ValueError):
         pass
@@ -195,8 +203,21 @@ def advance(item, name, bad, now, generation):
     return None
 
 
+ROUND_SECONDS = 52
+
+
+class DeliveryTimeout(Exception):
+    pass
+
+
+def expire_delivery(signum, frame):
+    raise DeliveryTimeout()
+
+
 def tick(now, c, state):
+    deadline = time.monotonic() + ROUND_SECONDS
     signals = collect(now, state)
+    pending = []
     version = state.get("version", "unknown")
     events = state.setdefault("events", {})
     for name, bad in signals.items():
@@ -204,20 +225,33 @@ def tick(now, c, state):
         item = events.setdefault(key, {})
         generation = state.get("generation") if name in ("database", "errors") else None
         result = advance(item, name, bad, now, generation)
-        if result is None:
-            continue
-        if notify(c, name, version, item["start"], now, result == "recovery"):
-            if result == "fault":
-                item["sent"] = now
-            else:
-                item.pop("sent")
-                item["closed"] = now
-        else:
-            state["send_failures"] = state.get("send_failures", 0) + 1
-        atomic(STATE, json.dumps(state))
+        if result is not None:
+            pending.append((name, item, result))
     state["events"] = {key: item for key, item in events.items()
                        if now - item["minute"] * 60 < 7 * 86400}
+    # 所有信号先落盘。DNS、TLS 和重试等待共用整轮预算，超时后下轮按新样本重评。
     atomic(STATE, json.dumps(state))
+    for name, item, result in pending:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        previous = signal.signal(signal.SIGALRM, expire_delivery)
+        try:
+            signal.setitimer(signal.ITIMER_REAL, remaining)
+            sent = notify(c, name, version, item["start"], now, result == "recovery")
+        except DeliveryTimeout:
+            sent = False
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous)
+        if not sent:
+            state["send_failures"] = state.get("send_failures", 0) + 1
+        elif result == "fault":
+            item["sent"] = now
+        else:
+            item.pop("sent")
+            item["closed"] = now
+        atomic(STATE, json.dumps(state))
 
 
 def main():
@@ -226,7 +260,10 @@ def main():
     if not c:
         return
     with open(ROOT / "log-alert.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
         try:
             state = json.loads(read(STATE, 131072, True))
         except FileNotFoundError:

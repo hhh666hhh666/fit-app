@@ -65,6 +65,38 @@ class Tests(unittest.TestCase):
                 alerts.atomic(alerts.STATUS / name, f"{name} {due} {due} {due} {code} 0")
                 self.assertEqual(alerts.job(due, name), code != "OK")
 
+    def test_disabled_db_is_neither_failure_nor_recovery_before_migration(self):
+        due, limit = alerts.recent(self.now, "db")
+        now = due + limit
+        path = alerts.STATUS / "db"
+        for last, count in [(due, 0), (0, 1)]:
+            alerts.atomic(path, f"db {due} {due} {last} DISABLED {count}")
+            self.assertTrue(alerts.job(now, "db"))
+        alerts.atomic(path, f"db {due} {due} 0 DISABLED 0")
+        self.assertIsNone(alerts.job(now, "db"))
+        marker = alerts.STATUS / "db-required"
+        marker.touch()
+        self.assertTrue(alerts.job(now, "db"))
+        marker.unlink()
+        marker.symlink_to(self.root / "missing")
+        self.assertTrue(alerts.job(now, "db"))
+
+    def test_smtp_timeout_preserves_all_counters_and_releases_lock(self):
+        signals = {"disk": True, "file": True, "database": True}
+        with patch.object(alerts, "collect", return_value=signals), \
+                patch.object(alerts, "ROUND_SECONDS", 0.2), \
+                patch.object(alerts, "notify", side_effect=lambda *_: alerts.time.sleep(5)) as notify:
+            alerts.main()
+            self.assertEqual(notify.call_count, 1)
+            state = json.loads(alerts.STATE.read_text())
+            self.assertEqual(state["send_failures"], 1)
+            self.assertEqual([item["bad"] for item in state["events"].values()], [1, 1, 1])
+            with patch.object(alerts.time, "time", return_value=(state["minute"] + 1) * 60), \
+                    patch.object(alerts, "notify", return_value=True):
+                alerts.main()
+            state = json.loads(alerts.STATE.read_text())
+            self.assertEqual([item["bad"] for item in state["events"].values()], [2, 2, 2])
+
     def test_windows(self):
         item = {}
         for i in range(7):

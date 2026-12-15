@@ -42,9 +42,11 @@ final class ClientReports {
             minute = current;
             total = 0;
         }
-        if (total >= 100) return false;
+        int used = counts.getOrDefault(actor, 0);
+        if (total >= 100 || used >= 5) return false;
+        counts.put(actor, used + 1);
         total++;
-        return counts.merge(actor, 1, Integer::sum) <= 5;
+        return true;
     }
 
     @PostMapping(value = "/api/diagnostics/client", consumes = "application/json")

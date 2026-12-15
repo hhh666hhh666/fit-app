@@ -136,12 +136,13 @@ test('独立上报只发送白名单字段，换号、退出与网络错误不�
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   })
   let token = ''
+  const location = { origin: 'https://example.invalid', hash: '' }
   const calls = [], handlers = {}, exports = {}
   const make = new Function('exports', 'require', 'uni', 'fetch', 'location', 'window', '__APP_VERSION__', outputText)
   make(exports, () => ({ API_BASE: '/api' }), { getStorageSync: () => token }, async (url, init) => {
     calls.push({ url, init })
     throw Error('offline')
-  }, { origin: 'https://example.invalid', hash: '' }, {
+  }, location, {
     addEventListener: (name, callback) => { handlers[name] = callback }
   }, '1.0.0')
   const app = { config: {} }
@@ -160,16 +161,25 @@ test('独立上报只发送白名单字段，换号、退出与网络错误不�
   assert.equal(body.frames.length, 1)
   assert.doesNotMatch(calls[0].init.body, /secret|https|foreign/)
   token = 'B'
+  error.stack = 'render@https://example.invalid/assets/main-a.js:8:4\nother@https://foreign.invalid/assets/x.js:1:1'
   handlers.unhandledrejection({ reason: error })
   await Promise.resolve()
   assert.deepEqual(JSON.parse(calls[1].init.body).actions, [])
+  assert.deepEqual(JSON.parse(calls[1].init.body).frames,
+    [{ module: 'app', asset: 'assets/main-a.js', line: 8, column: 4 }])
+  location.hash = '#/pages/agent/index'
+  handlers.error({ error })
+  await Promise.resolve()
+  assert.equal(JSON.parse(calls[2].init.body).route, 'private')
+  assert.deepEqual(JSON.parse(calls[2].init.body).frames, [])
+  location.hash = ''
   exports.remember('管理')
   app.config.errorHandler(error)
-  assert.deepEqual(JSON.parse(calls[2].init.body).frames, [])
+  assert.deepEqual(JSON.parse(calls[3].init.body).frames, [])
   exports.clearReports()
-  assert.ok(calls[2].init.signal.aborted)
+  assert.ok(calls[3].init.signal.aborted)
   token = ''
   handlers.error({ error })
   await Promise.resolve()
-  assert.equal(calls.length, 3)
+  assert.equal(calls.length, 4)
 })

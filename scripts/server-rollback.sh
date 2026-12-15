@@ -27,6 +27,7 @@ fi
 
 # 本次重建强制关闭采集。宿主 .env 仍需由运维同步，清理任务继续运行。
 export FITAPP_LOGS_QUERY=false FITAPP_LOGS_MIGRATE=false FITAPP_LOGS_INDEX=false FITAPP_LOGS_CHANGE=false
+export FITAPP_LOGS_EXTRA_MIGRATE=false FITAPP_LOGS_AUDIT=false FITAPP_LOGS_RECEIVE=false FITAPP_LOGS_PROBE=false
 export FITAPP_DIAGNOSTICS_ENABLED=false FITAPP_DIAGNOSTICS_IDENTITY=false
 echo "==> 回滚到 $TARGET（追踪和身份采集关闭）"
 bash ./server-deploy.sh "$TARGET" all

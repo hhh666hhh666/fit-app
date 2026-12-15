@@ -42,10 +42,23 @@ class ReportingTest {
             assertThatThrownBy(() -> c.parse(json.readTree(bad),1)).isInstanceOf(IllegalArgumentException.class);
         c.previous = "";
         assertThatThrownBy(() -> c.parse(node, 2)).isInstanceOf(IllegalStateException.class);
-        for (int i = 0; i < 5; i++) assertThat(c.permit(1, 1)).isTrue();
-        assertThat(c.permit(1, 1)).isFalse();
-        assertThat(c.permit(2, 1)).isTrue();
-        assertThat(c.permit(1, 60001)).isTrue();
+    }
+
+    @Test void rejectedAttemptsDoNotConsumeSharedQuota() {
+        var c = client();
+        for (int i = 0; i < 100; i++) assertThat(c.permit(1, 1)).isEqualTo(i < 5);
+        for (int actor = 2; actor <= 20; actor++)
+            for (int i = 0; i < 5; i++) assertThat(c.permit(actor, 1)).isTrue();
+        assertThat(c.permit(21, 59999)).isFalse();
+        assertThat(c.permit(1, 60000)).isTrue();
+        assertThat(c.permit(21, 59999)).isFalse();
+    }
+
+    @Test void heartbeatRealignsAfterEveryProbe() {
+        for (long end : new long[]{60000, 61999, 62000, 65001, 119999}) {
+            assertThat(end + HealthPublisher.nextDelay(end)).isEqualTo(122000);
+        }
+        assertThat(122000 + HealthPublisher.nextDelay(122000)).isEqualTo(182000);
     }
 
     @Test void requireFiveFullMinutes() {

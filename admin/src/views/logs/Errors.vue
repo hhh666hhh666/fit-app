@@ -7,7 +7,7 @@ import { bounds, recent, stamp, useLoad } from './logs'
 
 interface Group {
   group: string; revision: number; state: string; latest: number; route: string
-  type: string; matches: number; total: number; server: string; client: string
+  source: 'SERVER' | 'CLIENT'; type: string; matches: number; total: number; server: string; client: string
 }
 interface Search<T> { page: { rows: T[]; more: boolean }; editable: boolean; dropped: number; evicted: number }
 type Detail = Record<string, string | number>
@@ -83,7 +83,8 @@ function copy(row: Detail) {
     const group = selected.value?.group
     const fresh = await api.post<Search<Detail>>(endpoint, { ...applied, group, page:detailPage.value, size:5 })
     if (!active() || selected.value?.group !== group) return
-    const verified = fresh.page.rows.find(x => x.time === row.time && x.traceId === row.traceId)
+    // 同毫秒可能有多条无 traceId 的客户端事件，复核所有将复制的字段。
+    const verified = fresh.page.rows.find(x => Object.keys(labels).every(key => x[key] === row[key]))
     if (!verified) {
       conflict.value = true
       return

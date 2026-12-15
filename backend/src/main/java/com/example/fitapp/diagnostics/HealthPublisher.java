@@ -33,7 +33,18 @@ final class HealthPublisher {
     }
 
     @PostConstruct void start() {
-        clock.scheduleAtFixedRate(this::publish, 60000 - System.currentTimeMillis() % 60000, 60000, MILLISECONDS);
+        clock.schedule(this::sample, Math.floorMod(2000 - System.currentTimeMillis(), 60000), MILLISECONDS);
+    }
+
+    // 以墙钟重新对齐下一分钟的第 2 秒，避开整分边界，给宿主第 10 秒采样留出探活时间。
+    static long nextDelay(long now) {
+        return 62000 - now % 60000;
+    }
+
+    private void sample() {
+        publish();
+        if (!clock.isShutdown())
+            clock.schedule(this::sample, nextDelay(System.currentTimeMillis()), MILLISECONDS);
     }
 
     private boolean probe() {

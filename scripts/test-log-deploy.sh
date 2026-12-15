@@ -83,7 +83,7 @@ case "$1" in
       echo pull >> "$EVENTS"
     elif [[ "$*" == *" up "* ]]; then
       echo up >> "$EVENTS"
-      echo "$APP_VERSION ${FITAPP_DIAGNOSTICS_ENABLED:-} ${FITAPP_DIAGNOSTICS_IDENTITY:-} ${*: -2}" >> "$ACTIONS"
+      echo "$APP_VERSION ${FITAPP_DIAGNOSTICS_ENABLED:-} ${FITAPP_DIAGNOSTICS_IDENTITY:-} ${FITAPP_LOGS_EXTRA_MIGRATE:-} ${FITAPP_LOGS_AUDIT:-} ${FITAPP_LOGS_RECEIVE:-} ${FITAPP_LOGS_PROBE:-} ${*: -2}" >> "$ACTIONS"
     fi ;;
   container)
     case "${!#}" in fit-app-web) echo web:retained ;; fit-app-server) echo server:retained ;; *) exit 2 ;; esac ;;
@@ -288,8 +288,9 @@ expect_block env BAD_IMAGE=web bash ./server-deploy.sh 1.1.0 fit-app-server
 expect_block env BAD_IMAGE=server bash ./server-deploy.sh 1.1.0 web
 printf '1.0.0\n1.1.0\n1.1.0\n' > "$HISTORY_FILE"
 echo 1.1.0 > "$VERSION_FILE"
-FITAPP_DIAGNOSTICS_ENABLED=true FITAPP_DIAGNOSTICS_IDENTITY=true bash ./server-rollback.sh > "$tmp/log"
-grep -Fxq '1.0.0 false false fit-app-server web' "$ACTIONS"
+FITAPP_LOGS_EXTRA_MIGRATE=true FITAPP_LOGS_AUDIT=true FITAPP_LOGS_RECEIVE=true FITAPP_LOGS_PROBE=true \
+  FITAPP_DIAGNOSTICS_ENABLED=true FITAPP_DIAGNOSTICS_IDENTITY=true bash ./server-rollback.sh > "$tmp/log"
+grep -Fxq '1.0.0 false false false false false false fit-app-server web' "$ACTIONS"
 [[ $(tail -1 "$HISTORY_FILE") == 1.0.0 ]]
 bash ./server-deploy.sh 1.2.0 fit-app-server > "$tmp/log"
 [[ ! -s $VERSION_FILE && $(tail -1 "$HISTORY_FILE") == 1.0.0 ]]

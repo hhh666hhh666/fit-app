@@ -40,7 +40,7 @@ export function remember(action: Action) {
 function frames(error: unknown) {
   if (!(error instanceof Error) || !error.stack) return []
   const result = []
-  for (const line of error.stack.slice(0, 4096).split('\n').slice(1)) {
+  for (const line of error.stack.slice(0, 4096).split('\n')) {
     const match = /(?:^|[\s(@])((?:https?:\/\/[^/\s]+)\/(assets\/[a-zA-Z0-9_-]{1,80}\.js)):(\d{1,7}):(\d{1,7})\)?$/.exec(line)
     if (!match || new URL(match[1]).origin !== location.origin) continue
     const row = Number(match[3]), column = Number(match[4])
@@ -58,7 +58,7 @@ async function send(type: string, error: unknown) {
   let timeout: ReturnType<typeof setTimeout> | undefined
   try {
     if (!enabled || !session() || pending) return
-    const sensitive = /\/pages\/(account|login|profile|body|bowel|diary)(?:[/?#-]|$)/.test(location.hash)
+    const sensitive = /\/pages\/(account|agent|login|profile|body|bowel|diary)(?:[/?#-]|$)/.test(location.hash)
     const route = sensitive ? 'private' : steps[steps.length - 1] || 'client.app'
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
     const payload = { id, type, route, version: __APP_VERSION__, actions: steps.slice(),
