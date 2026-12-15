@@ -11,10 +11,11 @@
 | **domain-modeling** | 讨论中挑战术语、补边界场景、随时更新术语表，按需提议 ADR | 改术语表 / 写 ADR 时 |
 | **writing-for-agents** | 编写技能、客户端入口和面向 AI 的上下文指引 | 改技能或 `AGENTS.md`、`CLAUDE.md` 等入口时 |
 | **wrap-up** | 核对差异、验证、待办和 PR 交接 | 复杂任务、跨模块变更、发 PR 前或明确调用时 |
+| **release** | 发布预检、发版、监控、恢复和验收 | 维护者要求发版、查询发布计划、继续或复验发布时 |
 
 ## 来源
 
-[`wrap-up`](../../.agents/skills/wrap-up/SKILL.md) 由项目维护。其余四项来自 [mattpocock/skills](https://github.com/mattpocock/skills)（MIT）。更新 `grill-with-docs` 时同时核对 `grilling` 和 `domain-modeling`。
+[`wrap-up`](../../.agents/skills/wrap-up/SKILL.md) 和 [`release`](../../.agents/skills/release/SKILL.md) 由项目维护。其余四项来自 [mattpocock/skills](https://github.com/mattpocock/skills)（MIT）。更新 `grill-with-docs` 时同时核对 `grilling` 和 `domain-modeling`。
 
 | Skill | 仓库内目录 |
 |---|---|
@@ -42,3 +43,4 @@
 - 2026-12-10：补充 `writing-for-agents`，用于维护技能及客户端入口。沿用外部技能的本地安装方式。
 - 2026-12-14：四项外部工作流技能及其附属文件纳入版本管理，免去逐个工作树安装。
 - 2026-12-15：`wrap-up` 接入[工作流脚本](../ai-workflow/handbook/local-pr.md)，减少重复检查和轮询。
+- 2026-12-15：新增 `release`，统一[发布命令与中断恢复](../ai-workflow/handbook/release.md)。

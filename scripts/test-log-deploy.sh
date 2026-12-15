@@ -120,6 +120,9 @@ SQL
     fi
     if [[ "$*" == *"SHOW TABLES"* ]]; then echo food; fi
     if [[ "$*" == *" mysqldump "* ]]; then
+      if [[ ${CHECK_PRIVATE:-} == yes ]]; then
+        [[ $(stat -c %a "$BACKUP_DIR"/fit_app-*.part) == 600 ]] || exit 1
+      fi
       echo dump >> "$EVENTS"
       case "${DUMP_RESULT:-ok}" in
         failed) echo 'partial'; exit 7 ;;
@@ -228,7 +231,8 @@ done
 grep -v 'server-log-db-clean.sh' first-install > tasks
 # 成功时备份先于拉取及重建，保留原有的整套、单端和回退版本语义。
 : > "$EVENTS"
-bash ./server-deploy.sh 1.1.0 > "$tmp/log"
+(umask 000; CHECK_PRIVATE=yes bash ./server-deploy.sh 1.1.0 > "$tmp/log")
+[[ $(stat -c %a "$BACKUP_DIR"/fit_app-*.sql.gz) == 600 ]]
 printf 'dump\npull\nup\n' | cmp - "$EVENTS"
 [[ $(gzip -dc "$BACKUP_DIR"/fit_app-*.sql.gz) == 'SELECT 1;' ]]
 [[ $(cat "$VERSION_FILE") == 1.1.0 && $(tail -1 "$HISTORY_FILE") == 1.1.0 ]]

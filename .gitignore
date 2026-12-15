@@ -35,6 +35,7 @@ Thumbs.db
 !.agents/skills/web-design-guidelines/
 !.agents/skills/writing-for-agents/
 !.agents/skills/wrap-up/
+!.agents/skills/release/
 .agents/skills/impeccable/scripts/bin/
 .claude/skills/
 .claude/settings.local.json

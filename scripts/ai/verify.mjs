@@ -14,7 +14,7 @@ export const verifyOptions = {
   ...baseOptions, fresh: { type: 'boolean' }, session: { type: 'string' },
 };
 
-function bash() {
+export function bash() {
   if (!windows) return 'bash';
   // Windows 的 bash.exe 可能指向 WSL，使用当前 Git 随附的 Bash。
   const bin = path.resolve(git('--exec-path'), '../../../bin/bash.exe');
@@ -31,7 +31,7 @@ export function plan({ baseSha, modules }, shell) {
   const groups = [];
   const step = (name, argv, cwd = '.') => ({ name, argv, cwd });
   groups.push([step('docs-tests', [process.execPath, '--test', 'scripts/ai/check-docs.test.mjs',
-    'scripts/ai/workflow.test.mjs'])]);
+    'scripts/ai/workflow.test.mjs', 'scripts/ai/release.test.mjs'])]);
   for (const cwd of modules) {
     if (cwd === 'backend') {
       groups.push([step('backend/test', tool('mvn', ['-B', '-ntp', 'test']), cwd)]);
