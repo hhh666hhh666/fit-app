@@ -118,7 +118,8 @@ echo "部署前备份完成：$dump"
 LOG_ROOT="$SERVER_ROOT/logs"
 [[ ! -L "$LOG_ROOT" && ! -L "$LOG_ROOT/current" ]] || { echo "拒绝日志目录软链接"; exit 1; }
 [[ ! -L "$SERVER_ROOT/log-status" ]] || exit 1
-install -d -m 700 "$SERVER_ROOT/log-status"
+[[ ! -L "$SERVER_ROOT/log-health" ]] || exit 1
+install -d -m 700 "$SERVER_ROOT/log-status" "$SERVER_ROOT/log-health"
 install -d -m 700 "$LOG_ROOT" "$LOG_ROOT/current"
 # 在拉取和重建前用实际专用密码试连，并核对 Compose 渲染出的凭据。
 ENV_FILE="$ENV_FILE" MYSQL_CONTAINER="$MYSQL_CONTAINER" bash ./server-app-db.sh --check
@@ -152,6 +153,12 @@ if [[ $SCOPE == web ]]; then check_running_account; fi
 # 旧版本首次交付脚本时尚无数据库 cron。已落库后即使回退也必须继续清理。
 marker="$SERVER_ROOT/log-status/db-required"
 tables=$(gzip -dc "$dump" | awk '/^CREATE TABLE `log_error_(group|event)`/ {found++} END {print found+0}')
+audit_marker="$SERVER_ROOT/log-status/audit-required"
+audit_tables=$(gzip -dc "$dump" | awk '/^CREATE TABLE `log_audit`/ {found++} END {print found+0}')
+if [[ -L $audit_marker || ( $audit_tables != 0 && ! -f $audit_marker ) || ( $audit_tables == 0 && -e $audit_marker ) ]]; then
+  echo "审计表和清理标记不一致，停止部署" >&2
+  exit 1
+fi
 if [[ -L $marker || ( $tables != 0 && ! -f $marker ) ]]; then
   echo "已存在日志表，禁止跳过数据库清理" >&2
   exit 1
@@ -197,16 +204,30 @@ check_log_image() {
 }
 check_log_image fit-app-server "$server_image" fit-app-server server-v1
 check_log_image web "$web_image" fit-app-web web-v1
+if [[ $audit_tables != 0 ]]; then
+  ref=$server_image
+  if [[ $SCOPE == web ]]; then ref=$(docker container inspect --format '{{.Image}}' fit-app-server); fi
+  [[ $(docker image inspect --format '{{index .Config.Labels "io.fit-app.audit"}}' "$ref") == delete-v1 ]] ||
+    { echo "该镜像不能在注销时清理审计记录，禁止回退" >&2; exit 1; }
+fi
 
 # --no-deps：不动依赖链（fit-app-server/web 都在 SERVICES 里显式给出，不需要额外拉起谁）
 echo "==> 重建并启动：${SERVICES[*]}"
+maintenance="$SERVER_ROOT/log-status/maintenance"
+if [[ $SCOPE != web ]]; then
+  start=$(date +%s)
+  tmp=$(mktemp "$maintenance.XXXXXX")
+  printf '%s %s\n' "$start" "$((start+120))" > "$tmp"
+  mv -T "$tmp" "$maintenance"
+fi
 compose up -d --pull never --no-deps "${SERVICES[@]}" || fail "compose up 失败" "${SERVICES[@]}"
 
 # ---- 5. 等健康检查 ----
 echo "==> 等待容器就绪"
 # wait_ready 走 docker inspect，要用**容器名**；fail 里的 compose logs 用**服务名**
 case "$SCOPE" in
-  fit-app-server|all) wait_ready "fit-app-server" 180 || fail "后端未通过健康检查" fit-app-server ;;
+  fit-app-server|all) wait_ready "fit-app-server" 180 || fail "后端未通过健康检查" fit-app-server
+    rm -f -- "$maintenance" ;;
 esac
 case "$SCOPE" in
   web|all)    wait_ready "fit-app-web" 60    || fail "前端容器没起来" web ;;

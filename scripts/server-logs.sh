@@ -9,6 +9,9 @@ if [[ -e $runtime || -L $runtime ]]; then
 else
   python=python3
 fi
+if [[ ${1:-} == --alerts ]]; then
+  exec "$python" -IB ./server-alerts.py
+fi
 if [[ ${1:-} == --renew ]]; then
   shift
   exec "$python" -IB ./server-log-renew.py "$@"

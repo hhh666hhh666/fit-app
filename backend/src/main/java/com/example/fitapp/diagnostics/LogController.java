@@ -20,6 +20,13 @@ class LogController {
     private final LogStatus status;
     private final boolean query, change;
     private final String origin;
+    @Value("${fitapp.logs.audit:false}")
+    private boolean audit;
+
+    private Result<?> summary(ErrorIndex.Action action, long start, Object value) {
+        if (audit) errors.audit(action, start, guard.requireReady());
+        return Result.success(value);
+    }
 
     LogController(ObjectProvider<DiagnosticStore> store, LogIndex guard, ErrorIndex errors, RequestLookup lookup,
                   LogStatus status, @Value("${fitapp.logs.query:false}") boolean query,
@@ -44,17 +51,18 @@ class LogController {
         if (!query) return disabled();
         long now = System.currentTimeMillis();
         var current = store.getIfAvailable();
-        return Result.success(new Status(now, current == null ? null : current.health(),
+        return summary(ErrorIndex.Action.STATUS, now, new Status(now, current == null ? null : current.health(),
                 status.cleanup("file", now / 1000), status.cleanup("db", now / 1000),
                 guard.renewal(now / 1000), guard.enabled, guard.ready(), guard.dropped.sum(), guard.evicted.sum(), started));
     }
 
     @GetMapping("/overview")
     Result<?> overview() {
+        long now = System.currentTimeMillis();
         if (!query) return disabled();
         var current = store.getIfAvailable();
         return current == null ? Result.fail(503, "追踪已关闭，今日数据缺失")
-                : Result.success(current.overview.today(System.currentTimeMillis()));
+                : summary(ErrorIndex.Action.OVERVIEW, now, current.overview.today(now));
     }
 
     @PostMapping("/requests")
@@ -62,7 +70,7 @@ class LogController {
         if (!query) return disabled();
         var current = store.getIfAvailable();
         if (current == null || !current.healthy()) return degraded();
-        return Result.success(lookup.find(body));
+        return summary(ErrorIndex.Action.REQUESTS, System.currentTimeMillis(), lookup.find(body));
     }
 
     record Search(ErrorIndex.Page page, boolean editable, long dropped, long evicted) {}
@@ -71,9 +79,10 @@ class LogController {
     Result<?> search(@RequestBody ErrorIndex.Filter filter) {
         if (!query) return disabled();
         var lease = guard.requireReady();
-        var page = errors.search(filter, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        var page = errors.search(filter, now);
         lease.check();
-        return Result.success(new Search(page, change, guard.dropped.sum(), guard.evicted.sum()));
+        return summary(filter.group() == null ? ErrorIndex.Action.ERRORS : ErrorIndex.Action.DETAILS, now, new Search(page, change, guard.dropped.sum(), guard.evicted.sum()));
     }
 
     @PostMapping(value = "/state", consumes = "application/json")
@@ -87,7 +96,9 @@ class LogController {
         var update = new ErrorIndex.Change(body.get("group").textValue(),
                 ErrorIndex.State.valueOf(body.path("state").asText()), body.get("revision").longValue());
         var lease = guard.requireReady();
-        return errors.change(update, lease) ? Result.success() : Result.fail(409, "异常组已变化，请刷新后重新决定");
+        boolean changed = audit ? errors.auditedChange(update, System.currentTimeMillis(), lease)
+                : errors.change(update, lease);
+        return changed ? Result.success() : Result.fail(409, "异常组已变化，请刷新后重新决定");
     }
 
     static boolean trusted(HttpServletRequest request, String origin) {

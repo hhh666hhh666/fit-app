@@ -31,7 +31,8 @@ BEGIN="# >>> fit-app backup (managed by server-install-cron.sh)"
 END="# <<< fit-app backup (managed)"
 
 [[ -f "$SCRIPTS_DIR/server-log-renew.py" && -r "$SCRIPTS_DIR/server-log-renew.py" ]] || exit 1
-for f in server-log-db-clean.sh server-log-clean.sh server-logs.sh server-logs.py backup-mysql.sh backup-system-mysql.sh backup-uploads.sh backup-to-oss.sh; do
+[[ -r "$SCRIPTS_DIR/server-alerts.py" ]] || exit 1
+for f in backup-monitored.sh server-log-db-clean.sh server-log-clean.sh server-logs.sh server-logs.py backup-mysql.sh backup-system-mysql.sh backup-uploads.sh backup-to-oss.sh; do
   if [ ! -x "$SCRIPTS_DIR/$f" ]; then
     echo "❌ $SCRIPTS_DIR/$f 不存在或不可执行——先发一次版本，脚本会随部署送上来" >&2
     exit 1
@@ -72,7 +73,7 @@ printf '%s' "$existing" | awk -v b="$BEGIN" -v e="$END" '
   echo "27 3 * * * cd $SCRIPTS_DIR && ./backup-system-mysql.sh >> $LOG 2>&1"
   # 再备 fit-app：先图片、后数据库
   echo "30 3 * * * cd $SCRIPTS_DIR && ./backup-uploads.sh >> $LOG 2>&1"
-  echo "35 3 * * * cd $SCRIPTS_DIR && ./backup-mysql.sh  >> $LOG 2>&1"
+  echo "35 3 * * * cd $SCRIPTS_DIR && ./backup-monitored.sh  >> $LOG 2>&1"
   # 最后推异地
   echo "50 3 * * * cd $SCRIPTS_DIR && ./backup-to-oss.sh >> $LOG 2>&1"
   echo "$END"
@@ -80,6 +81,7 @@ printf '%s' "$existing" | awk -v b="$BEGIN" -v e="$END" '
   echo "0 * * * * $SCRIPTS_DIR/server-log-clean.sh"
   echo "5 * * * * $SCRIPTS_DIR/server-log-db-clean.sh"
   echo "17 * * * * $SCRIPTS_DIR/server-logs.sh --renew --cron >> $LOG 2>&1"
+  echo "* * * * * sleep 10 && $SCRIPTS_DIR/server-logs.sh --alerts >> $LOG 2>&1"
   echo "# <<< fit-app log cleanup"
 } | crontab -
 

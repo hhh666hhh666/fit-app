@@ -118,3 +118,4 @@ Status: accepted
 | [ADR 0073](./0073-log-error-index.md) | 低频异常异步入库，按留期核验结果启用，备份仅留结构 | 补充 [ADR 0072](./0072-technical-log-retention.md)（关联副本）<br>[ADR 0074](./0074-local-recovery-binlog.md) 修订本地恢复日志留期 |
 | [ADR 0074](./0074-local-recovery-binlog.md) | 仅原实例本地恢复日志可按 30 天配置过期，实际清除无确定上限 | 局部修订 [ADR 0072](./0072-technical-log-retention.md) 的注销告知和 [ADR 0073](./0073-log-error-index.md) 的副本留期 |
 | [ADR 0075](./0075-application-database-account.md) | 生产应用与 Flyway 共用本站库级账号，管理员凭据仅留宿主 | 局部修订 [ADR 0005](./0005-deploy-with-quizzy-infra.md) 的应用连接与首次建库 |
+| [ADR 0076](./0076-client-audit-retention.md) | 本地恢复日志例外覆盖客户端事件及审计，注销清除在线审计行 | 修订 [ADR 0074](./0074-local-recovery-binlog.md) 的范围与告知 |

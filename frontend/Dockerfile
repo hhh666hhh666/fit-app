@@ -21,6 +21,7 @@ COPY . .
 #    放到前面会让每次发版都白重装一遍依赖。
 ARG APP_VERSION=dev
 ARG VITE_DIAGNOSTICS_ENABLED=false
+ARG VITE_CLIENT_REPORTS=false
 ARG APP_COMMIT=unknown
 # apk 内置版的 API 基址来源（见下面第二、三次构建）。换环境时改这个 build-arg。
 ARG SITE_ROOT=https://fit.11-2.cn

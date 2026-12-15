@@ -15,7 +15,14 @@ import java.util.concurrent.TimeoutException;
 /** 只在系统失败时创建。接口表显式登记 MVC 模板，不接收请求地址。 */
 record LogEvent(String key, String route, String type, String reason, long started, long terminal,
                 String server, String client, int http, Integer biz, long duration, String frames,
-                String errorId, String traceId, String operationId) {
+                String errorId, String traceId, String operationId, Client report) {
+    record Client(String site, String actions, String previousKey) {}
+    LogEvent(String key, String route, String type, String reason, long started, long terminal,
+             String server, String client, int http, Integer biz, long duration, String frames,
+             String errorId, String traceId, String operationId) {
+        this(key, route, type, reason, started, terminal, server, client, http, biz, duration,
+                frames, errorId, traceId, operationId, null);
+    }
     static final Map<String, String> ROUTES = Map.ofEntries(
             Map.entry("GET /api/account", "get.account"),
             Map.entry("PUT /api/account/nickname", "put.account.nickname"),
@@ -163,8 +170,8 @@ record LogEvent(String key, String route, String type, String reason, long start
     }
 
     String fingerprint() {
-        // 当前没有单独登记的业务捕获点，位置固定为空。各受控值均不含分隔符。
-        String input = String.join("|", "SERVER", route, type, "", reason);
+        String input = report == null ? String.join("|", "SERVER", route, type, "", reason)
+                : String.join("|", "CLIENT", route, type, report.site, reason);
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(input.getBytes(StandardCharsets.US_ASCII)));

@@ -99,9 +99,13 @@ ENV_FILE="$PWD/wrong" deny --check
 [[ $(<result) != *"$pw"* ]]
 bash /source/scripts/backup-mysql.sh >/dev/null
 app < /source/backend/src/main/resources/db/log-index/V1__error_index.sql
+app < /source/backend/src/main/resources/db/log-extra/V2__client_audit.sql
+mkdir -p log-status
+touch log-status/audit-required
 mysql -uroot fit_app <<'SQL'
-CREATE TABLE log_audit(id INT);
-INSERT INTO log_audit VALUES(1);
+INSERT INTO log_audit VALUES('keep',1,'STATUS','OK',1,1,4102444800000);
+INSERT INTO log_audit WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<201)
+SELECT MD5(i),2,'STATUS','OK',1,1,1 FROM seq;
 CREATE TABLE linked(food_id INT REFERENCES food(id));
 INSERT INTO linked VALUES(7);
 SET time_zone='+08:00';
@@ -112,12 +116,13 @@ WITH RECURSIVE seq(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM seq WHERE i<401),
 times AS (SELECT i,IF(i<201,1704153300000,1704153900000) t FROM seq)
 SELECT MD5(i),IF(i<201,'a','b'),t,t,t,LEAST(t+1209600000,(t DIV 86400000 + 13)*86400000),'SERVER','private','','IO','UNKNOWN' FROM times;
 CREATE USER 'fit_log_clean'@'localhost' IDENTIFIED BY 'fixture';
+GRANT SELECT,DELETE ON fit_app.log_audit TO 'fit_log_clean'@'localhost';
 GRANT SELECT,DELETE ON fit_app.log_error_event TO 'fit_log_clean'@'localhost';
 GRANT SELECT,DELETE,UPDATE(empty_ms) ON fit_app.log_error_group TO 'fit_log_clean'@'localhost';
 SQL
 echo fixture > log-clean.password
 chmod 600 log-clean.password
-[[ $(bash /source/scripts/server-log-db-clean.sh --batch) == 202 ]]
+[[ $(bash /source/scripts/server-log-db-clean.sh --batch) == 403 ]]
 [[ $(mysql -uroot -BN fit_app -e "SELECT COUNT(*) FROM log_error_event WHERE fingerprint='b'") == 201 ]]
 [[ $(mysql -uroot -BN fit_app -e "SELECT COUNT(*) FROM log_error_event WHERE fingerprint='a'") == 0 ]]
 [[ $(mysql -uroot -BN fit_app -e "SELECT empty_ms FROM log_error_group WHERE fingerprint='a'") == 1705190400000 ]]

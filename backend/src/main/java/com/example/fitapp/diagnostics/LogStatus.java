@@ -17,6 +17,8 @@ import java.util.Set;
 @Component
 class LogStatus {
     private final Path root;
+    @org.springframework.beans.factory.annotation.Value("${fitapp.logs.extra.migrate:false}")
+    boolean extraMigration;
 
     LogStatus() { this(Path.of("/data/log-status")); }
     LogStatus(Path root) { this.root = root; }
@@ -87,6 +89,10 @@ class LogStatus {
         }
     }
 
+    boolean extraReady() {
+        return Files.isRegularFile(root.resolve("audit-required"), LinkOption.NOFOLLOW_LINKS);
+    }
+
     RetentionProof ready(long now, long failed) {
         return Files.isRegularFile(root.resolve("db-required"), LinkOption.NOFOLLOW_LINKS)
                 && cleanup("db", now).code.equals("OK") ? checkedProof(now, failed) : null;
@@ -121,7 +127,10 @@ class LogStatus {
                 || !cleanup("db", now).code.equals("DISABLED") || !proof.equals(proof(now, 0))) {
             return false;
         }
-        Flyway.configure().dataSource(source).locations("classpath:db/log-index")
+        if (extraMigration && (!tables || !Files.isRegularFile(root.resolve("extra-approved"), LinkOption.NOFOLLOW_LINKS))) return false;
+        var paths = extraMigration ? new String[]{"classpath:db/log-index", "classpath:db/log-extra"}
+                : new String[]{"classpath:db/log-index"};
+        Flyway.configure().dataSource(source).locations(paths)
                 .table("flyway_log_history").baselineOnMigrate(true).baselineVersion("0").load().migrate();
         return true;
     }

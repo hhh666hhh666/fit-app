@@ -2,6 +2,8 @@
 
 Status: accepted · 2026-12-14
 
+2026-12-15 由 [ADR 0076](./0076-client-audit-retention.md) 扩展到客户端事件与审计，简化注销提示。下文保留原决策。
+
 根据 [RFC 0003 v2](../rfc/0003-recovery-binlog.md)，局部修订 [ADR 0072](./0072-technical-log-retention.md) 的注销告知与 [ADR 0073](./0073-log-error-index.md) 的留期前提。共享 MySQL 仅供数据库恢复的本地二进制日志可以按 30 天配置过期，例外只覆盖第二阶段两张异常索引表产生的记录。写入和删除明细都可能留下可关联的记录。实际清除依赖轮转或重启，可能更晚，没有确定上限。
 
 ## Considered Options

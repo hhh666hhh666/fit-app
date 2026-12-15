@@ -10,6 +10,17 @@ final class Overview {
             errors = new long[MINUTES], slow = new long[MINUTES];
     private final long started;
 
+    synchronized Long failures(long now) {
+        long end = now / 60000;
+        if ((end - 5) * 60000 < started) return null;
+        long sum = 0;
+        for (long m = end - 5; m < end; m++) {
+            int slot = (int) (m % MINUTES);
+            if (stamp[slot] == m) sum += errors[slot];
+        }
+        return sum;
+    }
+
     Overview(long started) { this.started = started; }
 
     synchronized void record(long at, Trace.Outcome outcome, boolean isSlow) {

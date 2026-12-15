@@ -6,6 +6,8 @@
 
 ## 实施进度
 
+2026-12-15 维护者决定将原实例本地恢复例外扩展到第三阶段。现行范围与注销提示见 [ADR 0076](../adr/0076-client-audit-retention.md)，原 v2 提案保留供追溯。
+
 | 阶段 | 实施状态 | 更新日期 | 验收结果或未完成项 | 上线版本与日期 | 相关记录 |
 |---|---|---|---|---|---|
 | 第二阶段留期例外 | 已完成 | 2026-12-14 | [v2 复审通过](https://github.com/hhh666hhh666/fit-app/pull/23#issuecomment-7691918194)。[实施复审通过](https://github.com/hhh666hhh666/fit-app/pull/24#issuecomment-7692973734)，隔离验证通过。维护者已确认单人告知覆盖及未启用快照等副本。两套应用均已隔离账号，首份清单无已到期关闭分片。已核验迁移、清理和运行巡检 | v0.48.1 · 2026-12-14 已启用，首份证明有效至北京时间 2027-01-13 20:53:54，后续已切换自动模式 | [专用账号 PR #25](https://github.com/hhh666hhh666/fit-app/pull/25) · [v0.48.1 发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49251946321/attempts/2) · [实施 PR #24](https://github.com/hhh666hhh666/fit-app/pull/24) · [合并提交 1fd3fcd](https://github.com/hhh666hhh666/fit-app/commit/1fd3fcd95c8462994e88395a65ad1c46fb5b476d) · [设计 PR #23](https://github.com/hhh666hhh666/fit-app/pull/23) · [验收归档](../todo/archive/2026-12-14-TODO-日志中心验收.md) |

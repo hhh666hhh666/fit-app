@@ -1,3 +1,4 @@
+import { clearReports } from '@/api/clientReports'
 import request, { unwrap } from './request'
 import { mutating, read } from './cache'
 import type { LoginResult } from './auth'
@@ -51,6 +52,7 @@ export async function updateUsername(username: string, password: string) {
 /** 改密码：换上返回的新令牌，本机继续登录；其他设备的旧令牌已经失效。 */
 export async function changePassword(oldPassword: string, newPassword: string) {
   const res = await unwrap(request.put<LoginResult>('/account/password', { oldPassword, newPassword }))
+  clearReports()
   uni.setStorageSync('fitapp_token', res.token)
   return res
 }
