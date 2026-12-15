@@ -1,5 +1,9 @@
 # RFC 0002 · 日志系统与请求追踪
 
+**实施状态**　已完成　·　**完成日期**　2026-12-15　·　**上线版本**　v0.49.1
+
+第四阶段按维护者决定仅保留邮件告警和必要探测，取消性能分析与 B6。交付结果见[实施进度](#实施进度)。下文的复审说明记录 v5 提案时的情况。
+
 提案 v5 · 2026-12-14 · 编写方 Codex
 
 目标分支 `master` · 设计基线 `e2da205c7884c10755ec94c167fc7804a76c40b1`
@@ -16,8 +20,8 @@ v5 根据 [v4 审阅意见](https://github.com/hhh666hhh666/fit-app/pull/19#issu
 | 1b 存储和入口 | 已完成 | 2026-12-14 | 双层代理、每小时清理、备份隔离和回退演练通过。A7 采用 Docker 限额对照，未实测同规格整机。 | v0.47.1 · 2026-12-14 复核代理与清理任务正常 | [PR #14](https://github.com/hhh666hhh666/fit-app/pull/14) · [PR #15](https://github.com/hhh666hhh666/fit-app/pull/15) · [PR #16](https://github.com/hhh666hhh666/fit-app/pull/16) · [验收归档](../todo/archive/2026-12-13-TODO-日志首期验收.md) · [发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49137314445) |
 | 1c 客户端 | 已完成 | 2026-12-14 | 浏览器和 MuMu 模拟器的 WebView 验收通过，未测实体手机。旧版等效告知仅覆盖当前单人自用范围。 | v0.47.1 · 2026-12-14 构建时开启诊断 | [PR #12](https://github.com/hhh666hhh666/fit-app/pull/12) · [PR #17](https://github.com/hhh666hhh666/fit-app/pull/17) · [验收归档](../todo/archive/2026-12-13-TODO-日志首期验收.md) · [发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49137314445) |
 | 2 日志管理后台 | 已完成 | 2026-12-14 | B1–B3、B7–B9 验收通过。两套应用均已隔离账号，依据[本地恢复日志例外](./0003-recovery-binlog.md#实施进度)核验留期。线上验证四页、双层代理同源修改、到期删除及备份恢复。[验收归档](../todo/archive/2026-12-14-TODO-日志中心验收.md) | v0.48.1 · 2026-12-14 已完成一次性迁移，依次启用索引、查询和状态修改，保留首期诊断 | [专用账号 PR #25](https://github.com/hhh666hhh666/fit-app/pull/25) · [实施 PR #20](https://github.com/hhh666hhh666/fit-app/pull/20) · [独立复审](https://github.com/hhh666hhh666/fit-app/pull/20#issuecomment-7689214469) · [合并提交 cab8725](https://github.com/hhh666hhh666/fit-app/commit/cab8725d6edfd0baad02c8af602f28bbcb752b42) · [v0.48.0 发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49229674199) · [v0.48.1 发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49251946321/attempts/2) |
-| 3 客户端上报与必要审计 | 已完成 | 2026-12-15 | B2–B5 按调整后的留期和告知范围验收，注销并发与合成异常在隔离环境验证。 | v0.49.0 迁移并启用接收及审计，v0.49.1 开启端侧发送 · 2026-12-15 | [实施 PR #28](https://github.com/hhh666hhh666/fit-app/pull/28) · [ADR 0076](../adr/0076-client-audit-retention.md) · [验收归档](../todo/archive/2026-12-15-TODO-日志上报审计与告警验收.md) |
-| 4 性能分析与邮件告警 | 已完成 | 2026-12-15 | 维护者取消性能分析与 B6。按 B10、B11 隔离验证故障与恢复，生产验证八项信号，获准启用邮件，服务商接受测试邮件。 | v0.49.0 启用，v0.49.1 复核 · 2026-12-15 | [实施 PR #28](https://github.com/hhh666hhh666/fit-app/pull/28) · [验收归档](../todo/archive/2026-12-15-TODO-日志上报审计与告警验收.md) |
+| 3 客户端上报与必要审计 | 已完成 | 2026-12-15 | B2–B5 按调整后的留期和告知范围验收，注销并发与合成异常在隔离环境验证。 | v0.49.0 迁移并启用接收及审计，v0.49.1 开启端侧发送 · 2026-12-15 | [实施 PR #28](https://github.com/hhh666hhh666/fit-app/pull/28) · [v0.49.1 发布](https://github.com/hhh666hhh666/fit-app/actions/runs/49467136469) · [ADR 0076](../adr/0076-client-audit-retention.md) · [验收归档](../todo/archive/2026-12-15-TODO-日志上报审计与告警验收.md) |
+| 4 性能分析与邮件告警 | 已完成 | 2026-12-15 | 维护者将范围收窄至告警与必要探测，取消性能分析与 B6，未另述原因。按 B10、B11 隔离验证故障与恢复，生产验证八项信号，获准启用邮件，服务商接受测试邮件。 | v0.49.0 启用，v0.49.1 复核 · 2026-12-15 | [实施 PR #28](https://github.com/hhh666hhh666/fit-app/pull/28) · [验收归档](../todo/archive/2026-12-15-TODO-日志上报审计与告警验收.md) |
 
 2026-12-13 [首次部署 v0.47.0](https://github.com/hhh666hhh666/fit-app/actions/runs/49126278489) 时，追踪、身份采集和客户端诊断均关闭。2026-12-14 按 [PR #17 复审确认的范围](https://github.com/hhh666hhh666/fit-app/pull/17#issuecomment-7676141507) 完成首期验收，随 v0.47.1 分步启用。后续版本仍需在构建前核对客户端诊断开关。
 
