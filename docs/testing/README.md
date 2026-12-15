@@ -82,7 +82,7 @@ npm run build
 
 ```bash
 node --test scripts/ai/check-docs.test.mjs
-node --test scripts/ai/workflow.test.mjs
+node --test scripts/ai/workflow.test.mjs scripts/ai/release.test.mjs
 node scripts/ai/check-docs.mjs
 bash scripts/check-todo-archive.sh
 ```
@@ -90,6 +90,8 @@ bash scripts/check-todo-archive.sh
 [回归测试](../../scripts/ai/check-docs.test.mjs)使用临时 Git 仓库，覆盖[文件大小与措辞边界](../ai-workflow/README.md#入口与规则的检查范围)、断链、新增密钥及[待办登记](../todo/README.md#提交前检查)。成功与失败用例均核对文件和 Git 状态。工作区与暂存区内容不同时，可额外运行 `node scripts/ai/check-docs.mjs --staged` 检查暂存版本。待办检查始终读取工作区。
 
 [工作流脚本测试](../../scripts/ai/workflow.test.mjs)使用临时 Git 仓库和模拟的 GitHub 返回值，检查影响范围、验证顺序、复用失效、提交限制和远端任务判定。实际运行方法见[工作流脚本手册](../ai-workflow/handbook/local-pr.md)。
+
+[发布回归](../../scripts/ai/release.test.mjs)在临时 Git 仓库和本机裸仓库间推送测试提交和标签，模拟主线推送中断、恢复和重复执行。远端任务和生产探测使用模拟结果。Linux 下运行 `bash scripts/test-log-deploy.sh`，验证宽松的默认权限下临时备份和正式文件均为 `0600`。上线前另按[发布手册](../ai-workflow/handbook/release.md)核实真实环境。
 
 ## 已知盲区
 

@@ -19,8 +19,8 @@ export function inspect(pr, head) {
   return { id: [...ids][0] };
 }
 
-export function checkRun(run, head) {
-  if (run.headSha !== head || run.event !== 'pull_request' || run.workflowName !== 'CI') {
+export function checkRun(run, head, event = 'pull_request') {
+  if (run.headSha !== head || run.event !== event || run.workflowName !== 'CI') {
     throw Error('CI 事件、工作流或提交号不匹配');
   }
   if (run.status !== 'completed') return false;

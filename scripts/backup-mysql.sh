@@ -15,6 +15,7 @@
 # ⚠️ 库仍在**别人的容器**里（quizzy-mysql，ADR 0005）：dump 走 `docker exec`，
 #    不连宿主的 3306（那是 quizzy 自己的映射）。
 set -euo pipefail
+umask 077
 
 SERVER_ROOT="${SERVER_ROOT:-/srv/fit-app}"
 ENV_FILE="${ENV_FILE:-$SERVER_ROOT/.env}"
@@ -55,7 +56,7 @@ fi
 
 mkdir -p "$BACKUP_DIR"
 OUT="$BACKUP_DIR/${DB}-$(date +%Y%m%d-%H%M%S).sql.gz"
-TMP="$OUT.part"
+TMP=$(mktemp -- "$OUT.XXXXXXXX.part")
 # 失败（含管道中途断掉）时把半成品删掉：目录里只允许出现校验过的正式文件。
 trap 'rm -f "$TMP"' EXIT
 

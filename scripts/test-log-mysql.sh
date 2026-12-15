@@ -130,7 +130,8 @@ chmod 600 log-clean.password
 export BACKUP_DIR="$PWD/after"
 if PARTIAL=1 bash /source/scripts/backup-mysql.sh; then exit 1; fi
 [[ -z $(ls -A "$BACKUP_DIR") ]]
-dump=$(bash /source/scripts/backup-mysql.sh --print-path)
+dump=$(umask 000; bash /source/scripts/backup-mysql.sh --print-path)
+[[ $(stat -c %a "$dump") == 600 ]]
 bash /source/scripts/restore-verify.sh "$dump" >/dev/null
 mysql -uroot -e 'CREATE DATABASE restored'
 gunzip -c "$dump" | mysql -uroot restored
