@@ -1,0 +1,169 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { affected, command } from './preflight.mjs';
+import { dependencies, inputKey, plan, reusable, schedule, summarize } from './verify.mjs';
+import { validate } from './create-pr.mjs';
+import { checkRun, inspect, jobs, watch } from './watch-ci.mjs';
+
+const all = ['frontend', 'admin', 'backend'];
+
+test('用户可见日志、共享字段和跨模块影响扩大检查范围', () => {
+  assert.deepEqual(affected(['README.md']), []);
+  assert.deepEqual(affected(['CHANGELOG.md']), ['frontend']);
+  assert.deepEqual(affected(['admin/src/App.vue']), ['admin']);
+  assert.deepEqual(affected(['backend/pom.xml']), ['backend']);
+  assert.deepEqual(affected(['frontend/src/utils/food-fields.ts']), ['frontend', 'admin']);
+  for (const files of [['frontend/x', 'backend/y'], ['.github/workflows/ci.yml'],
+    ['.agents/skills/wrap-up/SKILL.md'], ['scripts/ai/verify.mjs']]) assert.deepEqual(affected(files), all);
+  assert.deepEqual(affected(['README.md'], true), all);
+});
+
+test('验证覆盖仓库守卫和各工程，工作流名称与 CI 同步', () => {
+  const yaml = fs.readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.deepEqual([...yaml.matchAll(/^    name: (.+)$/gm)].map(m => m[1]).sort(), [...jobs].sort());
+  const groups = plan({ baseSha: 'abc', modules: all }, 'bash');
+  const names = groups.flat().map(s => s.name);
+  assert.ok(groups.flat().some(s => s.argv.includes('--diff-base') && s.argv.includes('abc')));
+  assert.ok(groups.flat().some(s => s.argv.includes('--strict')));
+  for (const [, name] of yaml.matchAll(/run: bash scripts\/check-([\w-]+)\.sh/g)) assert.ok(names.includes(name));
+  assert.deepEqual(names.filter(n => n.startsWith('frontend/')), ['frontend/ci', 'frontend/typecheck',
+    'frontend/test:photo', 'frontend/build:h5']);
+  assert.ok(names.includes('backend/test') && names.includes('admin/build'));
+});
+
+test('摘要保留测试数量和去重后的警告，忽略测试标题中的提醒', () => {
+  const result = summarize('✔ 措辞提醒\n提醒 配置\n[WARNING] 选项\n[WARNING] 选项\n# pass 10\n');
+  assert.deepEqual(result, { tests: '# pass 10', warnings: ['提醒 配置', '[WARNING] 选项'], warningCount: 2 });
+});
+
+test('独立组最多四路并行，步骤按序，失败不再领取工作', async () => {
+  const started = [];
+  let active = 0, peak = 0;
+  const results = await schedule([[1, 2], [3], [4], [5], [6]], async n => {
+    peak = Math.max(peak, ++active);
+    await Promise.resolve();
+    active--;
+    return n;
+  });
+  assert.equal(peak, 4);
+  assert.ok(results.indexOf(2) > results.indexOf(1));
+  await assert.rejects(schedule([[1, 2], [3], [4], [5], [6]], async n => {
+    started.push(n);
+    if (n === 1) throw Error('failed');
+  }), /failed/);
+  assert.deepEqual(started, [1, 3, 4, 5]);
+});
+
+test('基线、暂存树、会话、命令或依赖变化使记录失效，缺项和失败不复用', () => {
+  const state = { branch: 'topic', baseSha: 'abc', tree: 'xyz', modules: [] };
+  const groups = [[{ name: 'test' }]];
+  const key = inputKey(state, 'one', groups);
+  const record = { key, dependencies: 'deps', results: [{ name: 'test', code: 0 }] };
+  assert.ok(reusable(record, key, groups, 'deps'));
+  for (const patch of [{ baseSha: 'new' }, { tree: 'new' }, { branch: 'other' }]) {
+    assert.notEqual(inputKey({ ...state, ...patch }, 'one', groups), key);
+  }
+  assert.notEqual(inputKey(state, 'two', groups), key);
+  assert.notEqual(inputKey(state, 'one', []), key);
+  assert.ok(!reusable(record, key, groups, 'other'));
+  assert.ok(!reusable(record, key, groups, null));
+  assert.ok(!reusable(record, key, [...groups, [{ name: 'more' }]], 'deps'));
+  record.results[0].code = 1;
+  assert.ok(!reusable(record, key, groups, 'deps'));
+});
+
+test('工作树实测：预检区分未跟踪和未暂存，提交前后复用，配置变化、独立审阅和失败均失效', t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fit-check-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const run = (name, ...args) => command(name, args, { cwd, env });
+  const git = (...args) => run('git', ...args);
+  const script = (name, ...args) => JSON.parse(run(process.execPath,
+    fileURLToPath(new URL('./' + name + '.mjs', import.meta.url)), '--base', 'baseline', ...args));
+  const verify = (...args) => script('verify', '--session', 'fixture', ...args);
+  const write = (file, data) => fs.writeFileSync(path.join(cwd, file), data);
+  git('init', '-q', '-b', 'topic');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'core.autocrlf', 'false');
+  fs.mkdirSync(path.join(cwd, 'scripts/ai'), { recursive: true });
+  for (const group of plan({ modules: [], baseSha: 'unused' }, 'bash')) {
+    for (const file of group.flatMap(s => s.argv).filter(s => s.startsWith('scripts/'))) write(file, '');
+  }
+  write('.gitignore', '.env\nnode_modules/\n');
+  git('add', '.');
+  git('commit', '-qm', 'fixture');
+  git('branch', 'baseline');
+  write('说明.md', 'v1\n');
+  assert.deepEqual(script('preflight').untracked, ['说明.md']);
+  git('add', '说明.md');
+  write('说明.md', 'v2\n');
+  assert.deepEqual(script('preflight').unstaged, ['说明.md']);
+  assert.throws(() => verify(), /未暂存/);
+  git('add', '说明.md');
+  assert.equal(verify().recorded, true);
+  git('commit', '-qm', 'docs: test');
+  assert.equal(verify().reused, true);
+  write('.env', 'VITE_MODE=test\n');
+  assert.equal(verify().reused, false);
+  assert.equal(verify('--fresh').recorded, false);
+  assert.equal(verify().reused, false);
+  write('scripts/check-doc-links.sh', 'exit 9\n');
+  assert.throws(() => verify('--fresh'), /未暂存/);
+  git('add', 'scripts/check-doc-links.sh');
+  // 保持纯文档增量，避免在夹具中触发工程安装。
+  git('commit', '-qm', 'fixture update');
+  git('branch', '-f', 'baseline', 'HEAD');
+  assert.throws(() => verify(), /doc-links 失败 \(9\)/);
+  assert.throws(() => verify(), /doc-links 失败 \(9\)/);
+  fs.mkdirSync(path.join(cwd, 'node_modules'));
+  write('node_modules/dep', 'v1');
+  const before = dependencies([cwd]);
+  write('node_modules/dep', 'changed');
+  assert.notEqual(dependencies([cwd]), before);
+});
+
+test('发 PR 必须绑定已核对的任务树、分支、基线及提交信息', () => {
+  const state = { branch: 'topic', base: 'origin/master', tree: 'abc', staged: ['a'], baseUpToDate: true };
+  const options = { tree: 'abc', message: 'docs: example' };
+  validate(state, options);
+  for (const patch of [{ branch: 'master' }, { branch: '' }, { baseUpToDate: false }, { tree: null },
+    { base: 'origin/other' }, { tree: 'xyz' }]) assert.throws(() => validate({ ...state, ...patch }, options));
+  assert.throws(() => validate(state, { tree: 'abc' }));
+});
+
+const head = 'a'.repeat(40);
+const checks = jobs.map(name => ({ name, status: 'COMPLETED', conclusion: 'SUCCESS',
+  workflowName: 'CI', detailsUrl: 'https://example.org/actions/runs/42/job/1' }));
+const pr = { headRefOid: head, state: 'OPEN', statusCheckRollup: checks };
+const run = { headSha: head, workflowName: 'CI', event: 'pull_request', status: 'completed',
+  conclusion: 'success', jobs: jobs.map(name => ({ name, status: 'completed', conclusion: 'success' })) };
+
+test('CI 缺项、运行中、跳过、取消、失败、混合运行及过期提交都不能通过', () => {
+  const inspectChecks = list => inspect({ ...pr, statusCheckRollup: list }, head);
+  assert.deepEqual(inspectChecks([]).pending, jobs);
+  assert.equal(inspectChecks(checks.slice(1)).pending.length, 1);
+  assert.ok(inspectChecks([{ ...checks[0], status: 'IN_PROGRESS' }, ...checks.slice(1)]).pending);
+  for (const conclusion of ['FAILURE', 'SKIPPED', 'CANCELLED']) {
+    assert.throws(() => inspectChecks([{ ...checks[0], conclusion }, ...checks.slice(1)]));
+  }
+  assert.throws(() => inspectChecks([{ ...checks[0], detailsUrl: '/actions/runs/1' }, ...checks.slice(1)]));
+  assert.throws(() => inspect(pr, 'other'));
+  for (const patch of [{ headSha: 'other' }, { event: 'push' }, { jobs: [] }, { conclusion: 'failure' },
+    { jobs: [...run.jobs, { status: 'completed', conclusion: 'skipped' }] }]) {
+    assert.throws(() => checkRun({ ...run, ...patch }, head));
+  }
+});
+
+test('等待结束再核对一次 PR，提交变化时停止', async () => {
+  const input = { pr: '30', head };
+  const responses = [pr, run, pr];
+  assert.equal((await watch(input, () => responses.shift())).jobs.length, jobs.length);
+  responses.push(pr, run, { ...pr, headRefOid: 'other' });
+  await assert.rejects(watch(input, () => responses.shift()), /提交已变化/);
+});

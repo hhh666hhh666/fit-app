@@ -82,11 +82,14 @@ npm run build
 
 ```bash
 node --test scripts/ai/check-docs.test.mjs
+node --test scripts/ai/workflow.test.mjs
 node scripts/ai/check-docs.mjs
 bash scripts/check-todo-archive.sh
 ```
 
 [回归测试](../../scripts/ai/check-docs.test.mjs)使用临时 Git 仓库，覆盖[文件大小与措辞边界](../ai-workflow/README.md#入口与规则的检查范围)、断链、新增密钥及[待办登记](../todo/README.md#提交前检查)。成功与失败用例均核对文件和 Git 状态。工作区与暂存区内容不同时，可额外运行 `node scripts/ai/check-docs.mjs --staged` 检查暂存版本。待办检查始终读取工作区。
+
+[工作流脚本测试](../../scripts/ai/workflow.test.mjs)使用临时 Git 仓库和模拟的 GitHub 返回值，检查影响范围、验证顺序、复用失效、提交限制和远端任务判定。实际运行方法见[工作流脚本手册](../ai-workflow/handbook/local-pr.md)。
 
 ## 已知盲区
 
