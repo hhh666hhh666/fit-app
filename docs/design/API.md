@@ -107,24 +107,36 @@
 
 识别明细（[ADR 0053](../adr/0053-recognition-log-detail.md)）：`GET /api/food-recognition/logs` 分页列表不带 `rawOutput`、`requestJson`、`responseJson`；`GET /api/food-recognition/logs/{id}` 给一条的全部字段，外加 `price`（价格估算，只算 DeepSeek，按北京时间峰谷，[ADR 0054](../adr/0054-recognition-price-deepseek.md)），不是自己的返回 404。`GET /api/food-recognition/stats?range=all|month|week`（缺省或不认识的值按 `all`）给用量统计：合计（次数／成败、token 分项、估算金额及高峰／空闲拆分、未计价次数与 token）、平均每次、缓存命中率、`byModel`／`byKind` 分组、`daily` 逐日序列（没记录的天为 0）、放假表没覆盖的年份；金额按记录逐条估算后合计，时间按请求发出的时刻、北京时间划分。
 
+## 数据空间
+
+`/api/admin/space` 下每次请求均校验当前管理员，响应禁止缓存。原有查询接口的单次跨度与数据保留时间独立。
+
+| 接口 | 约定 |
+|---|---|
+| GET 根路径 | 返回采样时间、本站 MySQL 基表的数据与索引分配字节及估计行数、图片和当前日志目录的文件数、字节数及所在卷可用字节。不可读目录为空，不返回路径。 |
+| POST `/preview` | 提交 `category` 和北京时间 `before`（YYYY-MM-DD，不含当天，最晚明天）。返回一次性 `ticket`、本批 `count`、是否还有更多 `more`、归档字节 `fileBytes`。每批最多 5000 项，每位管理员仅最近一次预览有效，5 分钟过期。 |
+| POST `/clean` | 提交 `ticket` 和 `confirmation`（必须为“永久删除”）。仅删除预览选中的仍符合条件的记录或归档，返回 `removed` 与 `skipped`。确认无效返回业务码 409，需重新预览。 |
+
+`TRAFFIC` 按访问时间，`ERRORS` 和 `AUDIT` 按写入时间，`EMPTY_GROUPS` 按最后发生时间且须无明细。数据库按时间与主键排序。`ARCHIVES` 仅选截止时刻前已完整结束的 UTC 日压缩归档。类别以外的表、文件路径和主键不能作为清理目标。
+
 ## 日志中心接口
 
-`/api/admin/logs` 下所有接口先查令牌和当前管理员权限，响应禁止缓存。请求使用 JSON，时间范围为 Unix 毫秒，含起点不含终点。查询终点最多容许客户端时钟快 30 秒，实际查询截至服务端当前时刻，仍按原区间校验跨度。仅在请求体传诊断编号。业务码 409 要求刷新后重新决定，410 表示过期，503 表示功能关闭或降级。
+`/api/admin/logs` 下所有接口先查令牌和当前管理员权限，响应禁止缓存。请求使用 JSON，时间范围为 Unix 毫秒，含起点不含终点。查询终点最多容许客户端时钟快 30 秒，实际查询截至服务端当前时刻，仍按原区间校验跨度。仅在请求体传诊断编号。业务码 409 要求刷新后重新决定，503 表示功能关闭或降级。
 
 | 方法和路径 | 请求和结果 |
 |---|---|
 | GET `/overview` | 北京时间当天已覆盖区间的请求、异常、慢请求和逐小时异常次数。停采返回缺测 |
-| GET `/status` | 采集、磁盘、两类清理与本进程索引丢弃、淘汰摘要。清理时间用 Unix 秒。留期摘要 `renewal` 仅返回结果码 `code`、最近通过秒 `checked`、失效秒 `expires`，未知时间可空。见[复核处理](../../deploy/README.md#自动续期与恢复) |
+| GET `/status` | 采集、磁盘、两类巡检与本进程索引丢弃摘要。兼容字段 `evicted` 恒为 0。巡检时间用 Unix 秒。留期摘要 `renewal` 仅返回结果码 `code`、最近通过秒 `checked`、失效秒 `expires`，未知时间可空。见[复核处理](../../deploy/README.md#自动续期与恢复) |
 | POST `/errors` | `start,end` 最多 14 天。可选 `source,server,client,type,route,state` 等值筛选。`page` 从 1 开始，`size` 默认 50、最大 100。返回匹配次数、累计次数、最近匹配及当前版本。加 `group` 返回该组白名单明细，复制前重新请求 |
 | POST `/state` | 仅收 `group,state,revision`，目标状态为 `PENDING`、`RESOLVED` 或 `IGNORED`。必须带 Bearer、唯一可信 Origin，存在 Sec-Fetch-Site 时必须为 same-origin |
-| POST `/requests` | `kind` 取 TRACE、ERROR 或 OPERATION，`id` 为完整编号，`start,end` 按写入时间，最多 24 小时。返回访问终态，操作编号主体不明或扫描不全返回 UNVERIFIED。另有 OK、PARTIAL、EXPIRED、BUSY、TIMEOUT |
+| POST `/requests` | `kind` 取 TRACE、ERROR 或 OPERATION，`id` 为完整编号，`start,end` 按写入时间，最多 24 小时。返回访问终态，操作编号主体不明或扫描不全返回 UNVERIFIED。另有 OK、PARTIAL、BUSY、TIMEOUT |
 
 ## 管理端接口
 
 `/api/admin/**`（[ADR 0048](../adr/0048-admin-console-and-preset-archive.md)）给 `admin/` 管理端用，走登录态 JWT，字段以接口文档运行时为准。有四处要注意：
 
 - **鉴权多一道**：JWT 之后由 `security/AdminInterceptor.java` 查当前用户的管理员标记，不是管理员返回业务码 403「没有权限」（HTTP 仍是 200）。每次请求都查库，改了标记立即生效。
-- **没有删除接口**：预置的删除就是下架，`POST .../archive` 和 `.../unarchive` 都收 `{ ids }`，批量里混进非预置的 id 就整批拒绝。重新上架会清掉所有用户对它的隐藏。
+- **预置项下架**：预置的删除就是下架，`POST .../archive` 和 `.../unarchive` 都收 `{ ids }`，批量里混进非预置的 id 就整批拒绝。重新上架会清掉所有用户对它的隐藏。
 - **导入分两步**：`POST /api/admin/foods/import/preview` 只预检不写库，`POST /api/admin/foods/import` 重新预检一遍再在一个事务里写入；两者返回同一种结构（新增数、更新数、无效清单）。格式与 `GET /api/admin/foods/export` 一致，和 App 自建食物的 JSON 只多了 `id`、`category` 两个键（读取逻辑共用 `FoodJsonReader`）。
 - **动作资料与动图**（2026-11-11，[ADR 0055](../adr/0055-exercise-dataset-and-media.md)）：`GET /api/exercises/{id}` 给动作详情（含资料，自定义动作资料为空）；`GET /api/exercises/{id}/media?kind=gif|thumb` 直出动图或缩略图二进制（不走 Result 信封，要登录，没有文件按 404 语义返回）；`GET /api/exercises/count` 给动作库可见数。管理端多了 `GET /api/admin/exercises/export`、`POST /api/admin/exercises/import/preview`、`POST /api/admin/exercises/import`，请求体同预置食物导入（`{text}`）。
 - **食物别名与图片**（2026-11-15，[ADR 0056](../adr/0056-food-search-ranking-and-aliases.md)、[ADR 0057](../adr/0057-food-image.md)）：管理端食物的增改、导入导出都带 `aliases`（字符串数组，也收一个用顿号分隔的串）；列表的 `q` 同时搜名字和别名。`POST`／`DELETE /api/admin/foods/{id}/image` 设或去掉预置食物的图片（multipart 的 `file`，不给裁剪框就居中截取），`GET` 同路径直出图片供预览。

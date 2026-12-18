@@ -14,6 +14,7 @@ export const router = createRouter({
         { path: 'overview', name: 'overview', component: () => import('./views/Analytics.vue') },
         { path: 'analytics', redirect: '/analytics/access' },
         { path: 'analytics/:tab(access|users|features)', component: () => import('./views/Analytics.vue') },
+        { path: 'space', component: () => import('./views/Space.vue') },
         { path: 'security', redirect: '/security/logins' },
         { path: 'security/:tab(logins|audit|alerts|access|blocks)', component: () => import('./views/Security.vue') },
         {

@@ -20,11 +20,7 @@ import java.util.function.Function;
 
 /** 只由写线程使用。独立上下文防止 appender 故障回流到业务日志。 */
 final class DailyFiles implements AutoCloseable {
-    enum Channel {
-        running(100), access(200), error(100);
-        final int mib;
-        Channel(int mib) { this.mib = mib; }
-    }
+    enum Channel { running, access, error }
 
     private static final Pattern NAME = Pattern.compile(
             "(?:access|running|error|perf)-([0-9]{4}-[0-9]{2}-[0-9]{2})[.][0-9]+[.]log(?:[.]gz|[.][0-9]+[.]tmp)?");
@@ -43,7 +39,7 @@ final class DailyFiles implements AutoCloseable {
         var matcher = NAME.matcher(name);
         if (!matcher.matches()) return false;
         var date = LocalDate.parse(matcher.group(1));
-        return !date.isAfter(today) && date.isAfter(today.minusDays(13));
+        return !date.isAfter(today);
     }
 
     boolean inspect(LocalDate today) throws IOException {
@@ -135,8 +131,7 @@ final class DailyFiles implements AutoCloseable {
         policy.setParent(appender);
         policy.setFileNamePattern(root + "/" + channel + "-%d{yyyy-MM-dd,UTC}.%i.log.gz");
         policy.setMaxFileSize(FileSize.valueOf("10MB"));
-        policy.setTotalSizeCap(FileSize.valueOf(channel.mib + "MB"));
-        policy.setMaxHistory(13);
+        // 按天和大小分片，只由管理员清理归档。
         policy.start();
         appender.setRollingPolicy(policy);
         var encoder = new EncoderBase<ILoggingEvent>() {

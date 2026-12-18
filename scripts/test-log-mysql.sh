@@ -126,11 +126,10 @@ GRANT SELECT,DELETE,UPDATE(empty_ms) ON fit_app.log_error_group TO 'fit_log_clea
 SQL
 echo fixture > log-clean.password
 chmod 600 log-clean.password
-[[ $(bash /source/scripts/server-log-db-clean.sh --batch) == 403 ]]
-[[ $(mysql -uroot -BN fit_app -e "SELECT COUNT(*) FROM log_error_event WHERE fingerprint='b'") == 201 ]]
-[[ $(mysql -uroot -BN fit_app -e "SELECT COUNT(*) FROM log_error_event WHERE fingerprint='a'") == 0 ]]
-[[ $(mysql -uroot -BN fit_app -e "SELECT empty_ms FROM log_error_group WHERE fingerprint='a'") == 1705190400000 ]]
-[[ $(mysql -uroot -BN fit_app -e 'SELECT COUNT(*) FROM log_audit') == 1 ]]
+[[ $(bash /source/scripts/server-log-db-clean.sh --batch) == 0 ]]
+[[ $(mysql -uroot -BN fit_app -e "SELECT COUNT(*) FROM log_error_event") == 402 ]]
+[[ $(mysql -uroot -BN fit_app -e "SELECT COUNT(*) FROM log_error_group") == 3 ]]
+[[ $(mysql -uroot -BN fit_app -e 'SELECT COUNT(*) FROM log_audit') == 202 ]]
 export BACKUP_DIR="$PWD/after"
 if PARTIAL=1 bash /source/scripts/backup-mysql.sh; then exit 1; fi
 [[ -z $(ls -A "$BACKUP_DIR") ]]

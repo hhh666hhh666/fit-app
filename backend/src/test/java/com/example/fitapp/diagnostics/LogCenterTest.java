@@ -128,8 +128,8 @@ class LogCenterTest {
     void gatesAreIndependentAndExpire() throws Exception {
         long hour = 1705190400;
         var status = new LogStatus(root);
-        assertThat(ErrorIndex.expiry(1704153300000L,1704153300000L)).isEqualTo(hour*1000);
-        assertThat(ErrorIndex.expiry(1704153900000L,1704153900000L)).isEqualTo(hour*1000+ErrorIndex.DAY);
+        assertThat(ErrorIndex.expiry(1704153300000L,1704153300000L)).isEqualTo(Long.MAX_VALUE);
+        assertThat(ErrorIndex.expiry(1704153900000L,1704153900000L)).isEqualTo(Long.MAX_VALUE);
         assertThatThrownBy(() -> ErrorIndex.expiry(1,3600002)).isInstanceOf(IllegalArgumentException.class);
         assertThat(status.cleanup("file",hour).code()).isEqualTo("UNKNOWN");
         Files.writeString(root.resolve("file"),"file 1705190400 1705190410 1705190410 OK 1");
@@ -176,8 +176,8 @@ class LogCenterTest {
         }
         assertThatThrownBy(() -> lookup.find(new RequestLookup.Query(query.kind(),"../",query.start(),end)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> lookup.find(new RequestLookup.Query(query.kind(),op,end-14*ErrorIndex.DAY,end-14*ErrorIndex.DAY+1)))
-                .isInstanceOf(ErrorIndex.Expired.class);
+        assertThat(lookup.find(new RequestLookup.Query(query.kind(),op,end-14*ErrorIndex.DAY,end-14*ErrorIndex.DAY+1))
+                .rows()).isEmpty();
         Files.move(current,root.resolve("isolated"));
         Files.createDirectory(current);
         assertThat(lookup.find(query).rows()).isEmpty();

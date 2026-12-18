@@ -78,7 +78,7 @@ class DiagnosticsTest {
             Files.delete(probe);
             for (LocalDate date : java.util.List.of(today.plusDays(1), today.minusDays(13))) {
                 Path invalid = Files.createFile(dir.resolve("access-" + date + ".0.log"));
-                assertFalse(files.checkDirectory(today));
+                assertEquals(date.isBefore(today), files.checkDirectory(today));
                 Files.delete(invalid);
             }
             assertTrue(files.checkDirectory(today));
@@ -147,13 +147,13 @@ class DiagnosticsTest {
     }
 
     @Test
-    void deadlineUsesStartAndUtcBucketNotLastModified() {
+    void writeWindowUsesStartButOldArchivesRemainValid() {
         Instant start = Instant.parse("2026-11-30T23:59:55Z");
         assertTrue(DiagnosticStore.withinWindow(start, start.plusSeconds(3600)));
         assertFalse(DiagnosticStore.withinWindow(start, start.plusSeconds(3600).plusNanos(1)));
         assertFalse(DiagnosticStore.withinWindow(start, start.minusSeconds(1)));
         LocalDate day = LocalDate.parse("2026-12-14");
-        assertFalse(DailyFiles.current("error-2026-12-01.0.log.gz", day));
+        assertTrue(DailyFiles.current("error-2026-12-01.0.log.gz", day));
         assertTrue(DailyFiles.current("access-2026-12-02.0.log", day));
         assertFalse(DailyFiles.current("access-2026-12-15.0.log", day));
     }

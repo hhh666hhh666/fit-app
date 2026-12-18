@@ -12,7 +12,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.server.*;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.*;
@@ -105,10 +104,5 @@ class TrafficMonitor implements WebMvcConfigurer, HandlerInterceptor, ResponseBo
             // 账号刚注销等情况下丢弃事件，不改变已经完成的业务结果。
             dropped.increment();
         }
-    }
-
-    @Scheduled(fixedDelay = 60000)
-    void cleanup() {
-        db.update("DELETE FROM traffic_event WHERE happened < ? ORDER BY happened LIMIT 5000", now().minusDays(31));
     }
 }

@@ -26,6 +26,95 @@ class TrafficIT {
     @Autowired JwtUtil jwt;
     @Autowired org.apache.ibatis.session.SqlSession session;
 
+    @org.junit.jupiter.api.BeforeAll
+    static void prepareLogTables(@Autowired javax.sql.DataSource source) {
+        org.flywaydb.core.Flyway.configure().dataSource(source)
+                .locations("classpath:db/log-index", "classpath:db/log-extra")
+                .table("flyway_log_history").baselineOnMigrate(true).baselineVersion("0").load().migrate();
+    }
+
+    @Test
+    void logsCanBeClearedSeparatelyWithoutDeletingActiveGroups() throws Exception {
+        db.update("INSERT INTO user(id,username,password_hash,admin) VALUES(79,'reviewer','x',1)");
+        db.update("INSERT INTO log_error_group(fingerprint,first_ms,last_ms) VALUES('a',1,1),('b',1,1)");
+        db.update("""
+                INSERT INTO log_error_event(event_key,fingerprint,started_ms,terminal_ms,written_ms,expires_ms,
+                    source,route_key,site_key,error_type,reason_code)
+                VALUES ('event','a',1,1,1,1,'SERVER','private','','IO','UNKNOWN')
+                """);
+        db.update("INSERT INTO log_audit VALUES ('old',79,'STATUS','OK',1,1,1)");
+        String auth = "Bearer " + jwt.generateToken(79L, 0);
+        for (String category : java.util.List.of("EMPTY_GROUPS", "AUDIT", "ERRORS", "EMPTY_GROUPS")) {
+            var response = mvc.perform(post("/api/admin/space/preview").header("Authorization",auth)
+                    .contentType("application/json").content("""
+                            {"category":"%s","before":"2020-01-01"}
+                            """.formatted(category)))
+                    .andExpect(jsonPath("$.data.count").value(1)).andReturn().getResponse();
+            String ticket = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.getContentAsByteArray())
+                    .at("/data/ticket").asText();
+            mvc.perform(post("/api/admin/space/clean").header("Authorization",auth)
+                    .contentType("application/json").content("""
+                            {"ticket":"%s","confirmation":"永久删除"}
+                            """.formatted(ticket))).andExpect(jsonPath("$.data.removed").value(1));
+        }
+        assertThat(db.queryForList("SELECT * FROM log_audit")).isEmpty();
+        assertThat(db.queryForList("SELECT * FROM log_error_group")).isEmpty();
+        assertThat(db.queryForObject("SELECT admin FROM user WHERE id=79", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void cleanupOnlyRemovesPreviewedHistoryOnceForSameAdmin() throws Exception {
+        db.update("INSERT INTO user(id,username,password_hash,admin) VALUES(76,'regular','x',0),(77,'admin','x',1),(78,'second','x',1)");
+        var insert = "INSERT INTO traffic_event(happened,kind,ip,action,result_code) VALUES(?,'API','','fixture',0)";
+        db.update(insert, "2020-01-01");
+        db.update(insert, "2021-01-01");
+        String url = "/api/admin/space/";
+        var admin = "Bearer " + jwt.generateToken(77L, 0);
+        var body = """
+                {"category":"TRAFFIC","before":"2021-01-01"}
+                """;
+        for (String table : java.util.List.of("user","trash_item","ip_block","workout","uploads","backup")) {
+            mvc.perform(post(url+"preview").header("Authorization", admin)
+                    .contentType("application/json").content(body.replace("TRAFFIC",table)))
+                    .andExpect(jsonPath("$.code").value(400));
+        }
+        var preview = mvc.perform(post(url+"preview").header("Authorization", admin)
+                .contentType("application/json").content(body))
+                .andExpect(jsonPath("$.data.count").value(1)).andReturn();
+        var ticket = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(preview.getResponse().getContentAsByteArray()).at("/data/ticket").asText();
+        String confirm = """
+                {"ticket":"%s","confirmation":"永久删除"}
+                """.formatted(ticket);
+        for (long id : new long[]{76,78}) {
+            mvc.perform(post(url+"clean").header("Authorization","Bearer " + jwt.generateToken(id, 0))
+                    .contentType("application/json").content(confirm))
+                    .andExpect(jsonPath("$.code").value(id == 76 ? 403 : 409));
+        }
+        db.update(insert, "2019-01-01");
+        mvc.perform(post(url+"clean").header("Authorization",admin).contentType("application/json")
+                .content(confirm.replace("永久删除",""))).andExpect(jsonPath("$.code").value(409));
+        mvc.perform(post(url+"clean").header("Authorization",admin).contentType("application/json")
+                .content(confirm)).andExpect(jsonPath("$.data.removed").value(1));
+        mvc.perform(post(url+"clean").header("Authorization",admin).contentType("application/json")
+                .content(confirm)).andExpect(jsonPath("$.code").value(409));
+        assertThat(db.queryForList("SELECT YEAR(happened) FROM traffic_event WHERE action='fixture' ORDER BY id",
+                Integer.class)).containsExactly(2021,2019);
+    }
+
+    @Test
+    void spaceRequiresAdminAndOnlyShowsCurrentSchema() throws Exception {
+        db.update("INSERT INTO user(id,username,password_hash,admin) VALUES(76,'member','x',0),(77,'owner','x',1)");
+        String path = "/api/admin/space";
+        mvc.perform(get(path)).andExpect(jsonPath("$.code").value(401));
+        mvc.perform(get(path).header("Authorization", "Bearer " + jwt.generateToken(76L, 0)))
+                .andExpect(jsonPath("$.code").value(403));
+        mvc.perform(get(path).header("Authorization", "Bearer " + jwt.generateToken(77L, 0)))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.tables[?(@.name == 'traffic_event')].dataBytes").isNotEmpty())
+                .andExpect(jsonPath("$.data.tables[?(@.name == 'global_grants')]").isEmpty());
+    }
+
     @Test
     void firstReportAndRefreshExcludeAccountsRegisteredBeforeCollection() throws Exception {
         db.update("INSERT INTO user(id,username,password_hash,admin,created_at) VALUES(73,'early','x',1,?)",

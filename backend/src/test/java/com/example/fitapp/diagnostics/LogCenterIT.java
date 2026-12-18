@@ -178,7 +178,7 @@ class LogCenterIT {
                     INSERT INTO log_error_group(fingerprint,first_ms,last_ms)
                     WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<999)
                     SELECT SHA2(i,256),1,1 FROM seq""");
-            assertThat(index.append(event("private","dev",now),lease)).isEqualTo(ErrorIndex.Saved.FULL);
+            // 超过旧的 1000 组和 20000 行上限仍可保存，不淘汰已有记录。
             db.update("UPDATE log_error_group SET empty_ms=1 WHERE occurrences=0 LIMIT 1");
             assertThat(index.append(event("private","dev",now),lease)).isEqualTo(ErrorIndex.Saved.OK);
             db.update("""
@@ -186,8 +186,8 @@ class LogCenterIT {
                     source,route_key,site_key,error_type,reason_code)
                     SELECT MD5(CONCAT(a.fingerprint,b.fingerprint)),?,1,1,1,?,'SERVER','get.account','','IO','UNKNOWN'
                     FROM log_error_group a CROSS JOIN log_error_group b LIMIT 19897""",group,now+3600000);
-            assertThat(index.append(event("get.account","dev",now),lease)).isEqualTo(ErrorIndex.Saved.EVICTED);
-            assertThat(db.queryForObject("SELECT COUNT(*) FROM log_error_event",Integer.class)).isEqualTo(20000);
+            assertThat(index.append(event("get.account","dev",now),lease)).isEqualTo(ErrorIndex.Saved.OK);
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM log_error_event",Integer.class)).isEqualTo(20001);
             // 只重置自增值时必须先撤销证明，旧索引仍有数据也不可访问。
             Files.delete(root.resolve("retention"));
             assertThat(guard.ready()).isFalse();
@@ -227,7 +227,7 @@ class LogCenterIT {
             var client = ReportingTest.client();
             var sample = client.parse(json, now);
             db.update("UPDATE log_error_group SET empty_ms=1 WHERE occurrences=0 LIMIT 1");
-            assertThat(index.append(sample, lease)).isEqualTo(ErrorIndex.Saved.EVICTED);
+            assertThat(index.append(sample, lease)).isEqualTo(ErrorIndex.Saved.OK);
             client.previous = client.key;
             client.key = "b".repeat(64);
             assertThat(index.append(client.parse(json, now), lease)).isEqualTo(ErrorIndex.Saved.DUPLICATE);

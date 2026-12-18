@@ -8,11 +8,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** 单实例单写队列。清理只减不增，状态修改与累计共用行锁和版本。 */
+/** 单实例单写队列。状态修改与累计共用行锁和版本。 */
 @Repository
 class ErrorIndex {
     static final long DAY = 86_400_000L;
-    private static final int GROUPS = 1000, EVENTS = 20_000;
     private final JdbcTemplate db;
 
     ErrorIndex(JdbcTemplate db) { this.db = db; }
@@ -23,40 +22,22 @@ class ErrorIndex {
     public void inspect(long now, RetentionProof proof) {
         if (!Boolean.TRUE.equals(db.queryForObject(RetentionProof.VARIABLES, (row, n) -> proof.matches(row))))
             throw new ConfigurationChanged();
-        Long first = db.queryForObject("SELECT MIN(expires_ms) FROM log_error_event", Long.class);
-        // UTC 00:05 开始的清理轮次须在 00:55 前完成。
-        if (first != null && first + 55 * 60_000L <= now) throw new IllegalStateException();
-        if (hasAudit()) {
-            Long audit = db.queryForObject("SELECT MIN(expires_ms) FROM log_audit", Long.class);
-            if (audit != null && audit + 55 * 60_000L <= now) throw new IllegalStateException();
-        }
-        Long empty = db.queryForObject("SELECT MIN(empty_ms) FROM log_error_group", Long.class);
-        // 空组可在任意分钟到期，检查其后首个已到截止时间的整轮。
-        long due = ((now - 55 * 60000L) / 3600000L) * 3600000L + 5 * 60000L;
-        if (empty != null && empty + 90 * DAY <= due) throw new IllegalStateException();
-        capacity("log_error_group", GROUPS);
-        capacity("log_error_event", EVENTS);
-    }
-
-    private boolean hasAudit() {
-        return Integer.valueOf(1).equals(db.queryForObject("""
+        // 保留对索引表和读取权限的巡检。旧行的到期字段只作兼容，不再参与筛选。
+        db.queryForList("SELECT event_key FROM log_error_event LIMIT 1");
+        db.queryForList("SELECT fingerprint FROM log_error_group LIMIT 1");
+        if (Integer.valueOf(1).equals(db.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.tables
-                WHERE table_schema=DATABASE() AND table_name='log_audit'""", Integer.class));
-    }
-
-    private boolean capacity(String table, int max) {
-        Long count = db.queryForObject("SELECT COUNT(*) FROM " + table, Long.class);
-        if (count == null || count < 0 || count > max) throw new IllegalStateException();
-        return count == max;
+                WHERE table_schema=DATABASE() AND table_name='log_audit'""", Integer.class)))
+            db.queryForList("SELECT event_key FROM log_audit LIMIT 1");
     }
 
     static long expiry(long started, long written) {
         if (started <= 0 || written < started || written - started > 3_600_000L)
             throw new IllegalArgumentException();
-        return Math.min(started + 14 * DAY, (written / DAY + 13) * DAY);
+        return Long.MAX_VALUE;
     }
 
-    enum Saved { OK, DUPLICATE, EVICTED, FULL }
+    enum Saved { OK, DUPLICATE }
 
     @Transactional(timeout = 3)
     public Saved append(LogEvent e, LogIndex.Lease lease) {
@@ -70,26 +51,11 @@ class ErrorIndex {
         String group = e.fingerprint();
         if (!db.queryForList("SELECT event_key FROM log_error_event WHERE event_key=?", e.key()).isEmpty())
             return Saved.DUPLICATE;
-        long now = System.currentTimeMillis();
         if (db.queryForList("SELECT fingerprint FROM log_error_group WHERE fingerprint=? FOR UPDATE", group).isEmpty()) {
-            if (capacity("log_error_group", GROUPS)
-                    && db.update("DELETE FROM log_error_group WHERE empty_ms<=? ORDER BY empty_ms LIMIT 1",
-                    now - 90 * DAY) == 0) return Saved.FULL;
             db.update("INSERT INTO log_error_group(fingerprint,first_ms,last_ms) VALUES(?,?,?)",
                     group, e.terminal(), e.terminal());
         }
-        boolean evict = capacity("log_error_event", EVENTS);
-        if (evict) {
-            var oldest = db.queryForMap("""
-                    SELECT event_key,fingerprint FROM log_error_event
-                    ORDER BY written_ms,event_key LIMIT 1 FOR UPDATE""");
-            db.update("DELETE FROM log_error_event WHERE event_key=?", oldest.get("event_key"));
-            db.update("""
-                    UPDATE log_error_group SET empty_ms=? WHERE fingerprint=? AND NOT EXISTS
-                    (SELECT 1 FROM log_error_event WHERE fingerprint=?)""",
-                    now, oldest.get("fingerprint"), oldest.get("fingerprint"));
-        }
-        now = System.currentTimeMillis();
+        long now = System.currentTimeMillis();
         long expires = expiry(e.started(), now);
         lease.check();
         if (report != null) {
@@ -114,7 +80,7 @@ class ErrorIndex {
                 revision=revision+1,state=IF(state='RESOLVED','PENDING',state) WHERE fingerprint=?""",
                 e.terminal(), group);
         lease.check();
-        return evict ? Saved.EVICTED : Saved.OK;
+        return Saved.OK;
     }
 
     enum Action { STATUS, OVERVIEW, REQUESTS, ERRORS, DETAILS, STATE }
@@ -157,8 +123,8 @@ class ErrorIndex {
         boolean changed = db.update("""
                 UPDATE log_error_group g SET state=?, revision=revision+1
                 WHERE fingerprint=? AND revision=? AND EXISTS
-                (SELECT 1 FROM log_error_event e WHERE e.fingerprint=g.fingerprint AND expires_ms>?)""",
-                change.state.name(), change.group, change.revision, System.currentTimeMillis()) == 1;
+                (SELECT 1 FROM log_error_event e WHERE e.fingerprint=g.fingerprint)""",
+                change.state.name(), change.group, change.revision) == 1;
         lease.check();
         return changed;
     }
@@ -178,7 +144,7 @@ class ErrorIndex {
     @Transactional(readOnly = true, timeout = 3)
     public Page search(Filter f, long now) {
         int page = f.page == null ? 1 : f.page, size = f.size == null ? 50 : f.size;
-        if (page < 1 || page > EVENTS || size < 1 || size > 100 || f.start >= f.end
+        if (page < 1 || page > 20_000 || size < 1 || size > 100 || f.start >= f.end
                 || f.end > now + 30_000 || f.start > now || f.start <= 0 || f.end - f.start > 14 * DAY
                 || f.source != null && !Set.of("SERVER","CLIENT").contains(f.source)
                 || f.type != null && !TYPES.contains(f.type) && !ClientReports.TYPES.contains(f.type)
@@ -186,11 +152,10 @@ class ErrorIndex {
                 || f.group != null && !f.group.matches("[a-f0-9]{64}")
                 || f.client != null && !Trace.version(f.client).equals(f.client)
                 || f.server != null && !Trace.version(f.server).equals(f.server)) throw new IllegalArgumentException();
-        if (f.start < now - 14 * DAY - 1000 || f.end <= (now / DAY - 12) * DAY - 3_600_000L) throw new Expired();
         StringBuilder where = new StringBuilder("""
                 FROM log_error_event e JOIN log_error_group g USING(fingerprint)
-                WHERE e.terminal_ms>=? AND e.terminal_ms<? AND e.expires_ms>?""");
-        List<Object> args = new ArrayList<>(List.of(f.start, Math.min(f.end, now + 1), now));
+                WHERE e.terminal_ms>=? AND e.terminal_ms<?""");
+        List<Object> args = new ArrayList<>(List.of(f.start, Math.min(f.end, now + 1)));
         String[] columns = {"source","server_version","client_version","error_type","route_key","state","fingerprint"};
         Object[] values = {f.source,f.server,f.client,f.type,f.route,f.state == null ? null : f.state.name(),f.group};
         for (int i = 0; i < columns.length; i++) {
@@ -229,6 +194,4 @@ class ErrorIndex {
         }, args.toArray());
         return new Page(rows.subList(0, Math.min(size, rows.size())), rows.size() > size);
     }
-
-    static class Expired extends RuntimeException {}
 }

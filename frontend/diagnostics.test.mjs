@@ -126,7 +126,7 @@ test('账号页常驻提示和注销确认共用完整的删除及恢复日志�
   assert.match(page, /class="danger__hint">{{ deletionNotice }}<\/text>/)
   assert.match(page, /title: '确定注销？',\s+content: deletionNotice,/)
   const notice = page.match(/const deletionNotice = '([^']+)'/)[1]
-  assert.equal(notice, '注销后，账号、在线业务数据和图片将立即删除，且无法恢复。同时删除已关联账号的访问记录。匿名访问和登录失败记录含完整 IP，保留约 31 天。IP 黑名单保留至解封。备份和技术日志仍按原期限保留。')
+  assert.equal(notice, '注销后，账号、在线业务数据和图片将立即删除，且无法恢复。同时删除已关联账号的访问记录。匿名访问和登录失败记录含完整 IP。未关联的访问记录和技术日志默认永久保存，可由管理员清理。IP 黑名单保留至解封。备份按原期限轮换。')
 })
 
 test('独立上报只发送白名单字段，换号、退出与网络错误不重试', async () => {

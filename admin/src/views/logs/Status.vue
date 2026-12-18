@@ -14,7 +14,7 @@ interface Status {
 const outcomes: Record<string, string> = { OK:'成功', DISABLED:'未启用', TIMEOUT:'超时', FAILED:'失败', UNKNOWN:'未知，请检查调度' }
 const renewalLabels: Record<string, string> = {
   OK: '自动复核通过', MANUAL: '人工续期', RETRY: '暂时无法核实，保留原有效期，每小时重试',
-  CLEANUP: '清理未通过，暂停读写，等待自动复检', EXPIRED: '证明已过期，暂停读写，请检查复核任务',
+  CLEANUP: '巡检未通过，暂停读写，等待自动复检', EXPIRED: '证明已过期，暂停读写，请检查复核任务',
   WAITING: '运行巡检失败，等待宿主重新核验',
   STALE: '超过 26 小时未通过复核，请检查调度和重试结果', ACCESS: '数据库权限变化，需人工确认',
   COPIES: '日志配置或备份策略变化，需人工确认', INSTANCE: '数据库实例或分片设置变化，需人工确认',
@@ -36,7 +36,7 @@ onMounted(load)
 
 <template>
   <div class="toolbar">
-    <span class="page__hint">北京时间 · {{ status ? '查询于 ' + stamp(status.sampled) : '采集与清理' }}</span>
+    <span class="page__hint">北京时间 · {{ status ? '查询于 ' + stamp(status.sampled) : '采集与巡检' }}</span>
     <span class="toolbar__spacer" />
     <el-button :loading="busy" @click="load">刷新</el-button>
   </div>
@@ -58,7 +58,7 @@ onMounted(load)
         <el-descriptions-item label="巡检">{{ !status.indexing ? '未启用' : status.ready ? '通过' : '降级，已暂停读写' }}</el-descriptions-item>
         <el-descriptions-item label="起算时间">{{ stamp(status.since) }}</el-descriptions-item>
         <el-descriptions-item label="丢弃">{{ status.dropped }}</el-descriptions-item>
-        <el-descriptions-item label="提前淘汰">{{ status.evicted }}</el-descriptions-item>
+        <el-descriptions-item label="保留期限">默认永久</el-descriptions-item>
       </el-descriptions>
       <template v-if="status.indexing && status.renewal">
         <el-descriptions title="留期复核" :column="2" border>
@@ -72,7 +72,7 @@ onMounted(load)
     </div>
     <div class="card">
       <el-table :data="[{ name:'文件', ...status.file }, { name:'数据库', ...status.db }]">
-        <el-table-column prop="name" label="清理任务" />
+        <el-table-column prop="name" label="巡检任务" />
         <el-table-column label="结果" min-width="150"><template #default="{ row }">{{ outcomes[row.code] }}</template></el-table-column>
         <el-table-column v-for="(label, key) in { scheduled:'计划时间', finished:'完成时间', success:'上次成功' }"
           :key="key" :label="label" min-width="174"><template #default="{ row }">{{ time(row[key]) }}</template></el-table-column>
