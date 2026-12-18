@@ -89,7 +89,7 @@ class TrafficTest {
 
     @Test
     void existingIpsKeepTheirQuotaWhenTheMinuteIsFull() {
-        var views = new Views(null, null);
+        var views = new Views(null, null, null);
         var current = Clock.fixed(Instant.ofEpochSecond(119), ZoneOffset.UTC);
         var next = Clock.fixed(Instant.ofEpochSecond(120), ZoneOffset.UTC);
         for (int n = 0; n < 4096; n++) assertThat(views.allowed("ip" + n, current)).isTrue();

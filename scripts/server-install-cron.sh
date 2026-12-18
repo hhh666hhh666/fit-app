@@ -30,8 +30,7 @@ QUIZZY_ENV="${QUIZZY_ENV:-/srv/quizzy/.env}"
 BEGIN="# >>> fit-app backup (managed by server-install-cron.sh)"
 END="# <<< fit-app backup (managed)"
 
-[[ -f "$SCRIPTS_DIR/server-log-renew.py" && -r "$SCRIPTS_DIR/server-log-renew.py" ]] || exit 1
-[[ -r "$SCRIPTS_DIR/server-alerts.py" ]] || exit 1
+[[ -r "$SCRIPTS_DIR/server-alerts.py" && -r "$SCRIPTS_DIR/backup-schema.sh" ]] || exit 1
 for f in backup-monitored.sh server-log-db-clean.sh server-log-clean.sh server-logs.sh server-logs.py backup-mysql.sh backup-system-mysql.sh backup-uploads.sh backup-to-oss.sh; do
   if [ ! -x "$SCRIPTS_DIR/$f" ]; then
     echo "❌ $SCRIPTS_DIR/$f 不存在或不可执行——先发一次版本，脚本会随部署送上来" >&2
@@ -80,11 +79,10 @@ printf '%s' "$existing" | awk -v b="$BEGIN" -v e="$END" '
   echo "# >>> fit-app log cleanup"
   echo "0 * * * * $SCRIPTS_DIR/server-log-clean.sh"
   echo "5 * * * * $SCRIPTS_DIR/server-log-db-clean.sh"
-  echo "17 * * * * $SCRIPTS_DIR/server-logs.sh --renew --cron >> $LOG 2>&1"
   echo "* * * * * sleep 10 && $SCRIPTS_DIR/server-logs.sh --alerts >> $LOG 2>&1"
   echo "# <<< fit-app log cleanup"
 } | crontab -
 
 echo "✅ 已安装每日备份计划（quizzy / 系统库 / 图片 / fit_app 库 / 异地）："
 crontab -l | sed -n "/>>> fit-app backup/,/<<< fit-app backup/p" | sed 's/^/  /'
-echo "   日志：$LOG，已安装每小时技术日志清理"
+echo "   日志：$LOG，已安装每小时日志巡检"

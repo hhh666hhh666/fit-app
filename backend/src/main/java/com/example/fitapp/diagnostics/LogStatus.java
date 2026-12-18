@@ -13,7 +13,7 @@ import java.nio.file.*;
 import java.time.Instant;
 import java.util.Set;
 
-/** 只读宿主证明与清理结果。时间单位为 Unix 秒。 */
+/** 只读宿主巡检结果与运维暂停标记。时间单位为 Unix 秒。 */
 @Component
 class LogStatus {
     private final Path root;
@@ -32,40 +32,6 @@ class LogStatus {
             if (bytes.length > 256) throw new IOException();
             return new String(bytes, StandardCharsets.US_ASCII);
         }
-    }
-
-    RetentionProof proof(long now, long failed) {
-        try {
-            return RetentionProof.parse(read("retention"), now, failed);
-        } catch (IOException | SecurityException invalid) {
-            return null;
-        }
-    }
-
-    record RenewalStatus(String code, Long checked, Long expires) {}
-
-    RenewalStatus renewal(long now) {
-        try {
-            String raw = read("retention");
-            if (raw.startsWith("auto-v1")) {
-                var r = RetentionProof.Renewal.read(raw, now);
-                if (r != null) {
-                    String code = r.code();
-                    if (code.equals("OK") || code.equals("RETRY")) {
-                        if (now >= r.expires()) code = "EXPIRED";
-                        else if (now - r.checked() > 26 * 3600) code = "STALE";
-                    }
-                    return new RenewalStatus(code, r.checked(), r.expires());
-                }
-            } else if (RetentionProof.parse(raw, now, 0) != null) {
-                var fields = raw.strip().split(" ");
-                int offset = raw.startsWith("recovery-v1") ? 1 : 0;
-                return new RenewalStatus("MANUAL", Long.valueOf(fields[offset]), Long.valueOf(fields[offset+1]));
-            }
-        } catch (IOException | SecurityException invalid) {
-            // 仅返回固定状态，不暴露文件或宿主信息。
-        }
-        return new RenewalStatus("UNKNOWN", null, null);
     }
 
     record Cleanup(String code, Long scheduled, Long finished, Long success, Long count) {}
@@ -93,15 +59,10 @@ class LogStatus {
         return Files.isRegularFile(root.resolve("audit-required"), LinkOption.NOFOLLOW_LINKS);
     }
 
-    RetentionProof ready(long now, long failed) {
+    boolean enabled(long now) {
         return Files.isRegularFile(root.resolve("db-required"), LinkOption.NOFOLLOW_LINKS)
-                && cleanup("db", now).code.equals("OK") ? checkedProof(now, failed) : null;
-    }
-
-    private RetentionProof checkedProof(long now, long failed) {
-        var proof = proof(now, failed);
-        if (proof != null && proof.automatic() && !cleanup("file", now).code.equals("OK")) return null;
-        return proof;
+                && Files.notExists(root.resolve("index-paused"), LinkOption.NOFOLLOW_LINKS)
+                && cleanup("file", now).code.equals("OK") && cleanup("db", now).code.equals("OK");
     }
 
     @Bean
@@ -116,17 +77,16 @@ class LogStatus {
 
     boolean migrate(DataSource source) {
         long start = Instant.now().getEpochSecond();
-        var proof = proof(start, 0);
-        if (proof == null) return false;
-        var tables = MigrationCheck.run(source, proof);
+        if (!cleanup("file", start).code.equals("OK")
+                || !Files.notExists(root.resolve("index-paused"), LinkOption.NOFOLLOW_LINKS)) return false;
+        var tables = MigrationCheck.run(source);
         long now = Instant.now().getEpochSecond();
-        if (tables == null || now < start || !cleanup("file", now).code.equals("OK")) return false;
+        if (tables == null || now < start || !cleanup("file", now).code.equals("OK")
+                || !Files.notExists(root.resolve("index-paused"), LinkOption.NOFOLLOW_LINKS)) return false;
         if (tables) {
-            if (!proof.equals(ready(now, 0))) return false;
-        } else if (proof.automatic() || !Files.notExists(root.resolve("db-required"), LinkOption.NOFOLLOW_LINKS)
-                || !cleanup("db", now).code.equals("DISABLED") || !proof.equals(proof(now, 0))) {
-            return false;
-        }
+            if (!enabled(now)) return false;
+        } else if (!Files.notExists(root.resolve("db-required"), LinkOption.NOFOLLOW_LINKS)
+                || !cleanup("db", now).code.equals("DISABLED")) return false;
         if (extraMigration && (!tables || !Files.isRegularFile(root.resolve("extra-approved"), LinkOption.NOFOLLOW_LINKS))) return false;
         var paths = extraMigration ? new String[]{"classpath:db/log-index", "classpath:db/log-extra"}
                 : new String[]{"classpath:db/log-index"};

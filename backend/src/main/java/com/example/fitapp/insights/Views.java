@@ -52,6 +52,7 @@ class Views {
             Map.entry("pages/account/index", "账号"));
     private final JdbcTemplate db;
     private final ClientAddress address;
+    private final TrafficMonitor monitor;
     private final Map<String, Integer> rates = new HashMap<>();
     private long minute;
 
@@ -77,6 +78,7 @@ class Views {
         if (page == null) return Result.fail(400, "未知页面");
         String ip = address.get(req);
         if (!allowed(ip, Clock.systemUTC())) return Result.fail(429, "上报频率过高");
+        if (monitor.skipOptional()) return Result.success();
         var time = now();
         Long actor = UserContext.getUserId();
         if (view.pulse()) {

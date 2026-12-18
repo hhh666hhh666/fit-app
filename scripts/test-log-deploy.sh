@@ -13,7 +13,7 @@ cd "$SCRIPTS_DIR"
 # 重定向锁位置，避免接触宿主 /run。实际清理另由 test-server-logs.py 在临时目录验证。
 sed -i "s|/run/fit-app-log-clean.lock|$tmp/test.lock|g; s|/run/fit-app-log-db-clean.lock|$tmp/db-test.lock|g" server-log-clean.sh
 # 测试入口使用隔离的项目目录。--help 只加载模块和校验版本，不读写日志。
-cp "$source_dir"/{server-logs.sh,server-logs.py,server-log-renew.py,server-alerts.py,backup-monitored.sh,server-install-cron.sh} .
+cp "$source_dir"/{backup-schema.sh,server-logs.sh,server-logs.py,server-alerts.py,backup-monitored.sh,server-install-cron.sh} .
 sed -i "s|^runtime=.*|runtime=$tmp/runtime|" server-logs.sh
 chmod +x backup-monitored.sh server-log-db-clean.sh server-logs.sh server-logs.py server-log-clean.sh
 ./server-logs.sh --help >/dev/null
@@ -45,6 +45,9 @@ esac
 CRON
 echo '15 2 * * * /opt/other' > tasks
 PATH="$tmp/bin:$PATH" bash ./server-install-cron.sh >/dev/null
+sed -i '/^# <<< fit-app log cleanup/i 17 * * * * /legacy/server-logs.sh --renew --cron' tasks
+PATH="$tmp/bin:$PATH" bash ./server-install-cron.sh >/dev/null
+! grep -q -- '--renew' tasks || exit 1
 grep -Fxq '15 2 * * * /opt/other' tasks
 [[ $(grep -Fxc "5 * * * * $SCRIPTS_DIR/server-log-db-clean.sh" tasks) == 1 ]]
 [[ $(grep -c 'backup-.*\.sh' tasks) == 5 ]]
@@ -66,7 +69,7 @@ FAIL=1 ./backup-monitored.sh && exit 1 || [[ $? == 23 ]]
 cp tasks first-install
 PATH="$tmp/bin:$PATH" bash ./server-install-cron.sh >/dev/null
 cmp first-install tasks
-[[ $(grep -Fc "17 * * * * $SCRIPTS_DIR/server-logs.sh --renew --cron " tasks) == 1 ]]
+if grep -qF -- "--renew" tasks; then exit 1; fi
 rm "$tmp/bin/python3" backup-{mysql,system-mysql,uploads,to-oss}.sh
 printf '%s\n' 'import os,sys' 'assert sys.flags.isolated and sys.dont_write_bytecode' 'sys.exit(int(os.getenv("CLEAN_EXIT","0")))' > server-logs.py
 printf '%s\n' '#!/usr/bin/env bash' 'cat "$SCRIPTS_DIR/tasks"' > "$tmp/bin/crontab"
@@ -119,6 +122,7 @@ SQL
       exit 0
     fi
     if [[ "$*" == *"SHOW TABLES"* ]]; then echo food; fi
+    if [[ "$*" == *"SHOW CREATE TABLE"* ]]; then echo "food CREATE TABLE food (id int)"; fi
     if [[ "$*" == *" mysqldump "* ]]; then
       if [[ ${CHECK_PRIVATE:-} == yes ]]; then
         [[ $(stat -c %a "$BACKUP_DIR"/fit_app-*.part) == 600 ]] || exit 1
@@ -153,13 +157,14 @@ expect_block() {
 echo 1.0.0 > "$VERSION_FILE"
 echo 1.0.0 > "$HISTORY_FILE"
 # 在发布 runner 上区分通过、超限跳过、恢复失败和连接失败，保留退出码。
-printf '%s\n' '#!/usr/bin/env bash' 'exit "$SSH_RC"' > "$tmp/bin/ssh"
+printf '%s\n' '#!/usr/bin/env bash' '[[ $2 == *"REQUIRE_MANIFEST=1"* && $2 == *"/srv/fit-app/backups/db/fit_app-20261218-010101.sql.gz"* ]] || exit 90' 'exit "$SSH_RC"' > "$tmp/bin/ssh"
 chmod +x "$tmp/bin/ssh"
+echo '部署前备份完成：/srv/fit-app/backups/db/fit_app-20261218-010101.sql.gz' > "$tmp/deploy.log"
 for code in 0 3 1 255; do
   : > "$tmp/summary"
   rc=0
   GITHUB_STEP_SUMMARY="$tmp/summary" SSH_RC="$code" \
-    bash "$source_dir/ci-verify-restore.sh" fixture > "$tmp/report" || rc=$?
+    bash "$source_dir/ci-verify-restore.sh" fixture "$tmp/deploy.log" > "$tmp/report" || rc=$?
   [[ $rc == "$code" ]]
   case "$code" in
     0) grep -q '恢复演练通过' "$tmp/summary"; [[ ! -s $tmp/report ]] ;;
@@ -167,6 +172,11 @@ for code in 0 3 1 255; do
     *) grep -q "恢复演练未通过（退出码 $code）" "$tmp/summary" ;;
   esac
   if (( code != 0 )); then grep -q '^::warning::' "$tmp/report"; fi
+done
+
+cat "$tmp/deploy.log" "$tmp/deploy.log" > "$tmp/multiple.log"
+for report in /dev/null "$tmp/multiple.log"; do
+  if GITHUB_STEP_SUMMARY="$tmp/summary" SSH_RC=0 bash "$source_dir/ci-verify-restore.sh" fixture "$report"; then exit 1; fi
 done
 
 # 临时备份目录中使用真实备份脚本和 gzip，模拟 Docker 的导出结果。
@@ -234,7 +244,7 @@ grep -v 'server-log-db-clean.sh' first-install > tasks
 (umask 000; CHECK_PRIVATE=yes bash ./server-deploy.sh 1.1.0 > "$tmp/log")
 [[ $(stat -c %a "$BACKUP_DIR"/fit_app-*.sql.gz) == 600 ]]
 printf 'dump\npull\nup\n' | cmp - "$EVENTS"
-[[ $(gzip -dc "$BACKUP_DIR"/fit_app-*.sql.gz) == 'SELECT 1;' ]]
+[[ $(gzip -dc "$BACKUP_DIR"/fit_app-*.sql.gz) == $'SELECT 1;\n\n-- fit-app-schema-v1 1 '* ]]
 [[ $(cat "$VERSION_FILE") == 1.1.0 && $(tail -1 "$HISTORY_FILE") == 1.1.0 ]]
 : > "$EVENTS"
 bash ./server-rollback.sh > "$tmp/log"

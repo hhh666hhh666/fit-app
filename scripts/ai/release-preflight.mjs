@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { cli, git, preflight } from './preflight.mjs';
 import { compare, gh, noConcurrentRelease, readRemote, remoteRefs, text, versionOf } from './release-lib.mjs';
 import { hostStatus, publicStatus } from './verify-release.mjs';
@@ -24,16 +22,6 @@ export function pendingNotes(source) {
   const parts = source.split(/^## \[未发布\][ \t]*\r?$/m);
   if (parts.length !== 2) throw Error('需要唯一的未发布章节');
   return parts[1].split(/^## /m)[0].trim();
-}
-
-export function checkBackupScripts(host, commit, read = file =>
-  execFileSync('git', ['show', commit + ':scripts/' + file + '.sh'])) {
-  if (host.retention !== 'auto') return;
-  for (const [name, hash] of Object.entries(host.scripts)) {
-    if (createHash('sha256').update(read(name)).digest('hex') !== hash) {
-      throw Error(`${name}.sh 与自动续期绑定的宿主脚本不一致。按部署手册暂停、核验并重新授权后再发布`);
-    }
-  }
 }
 
 export async function buildFlags() {
@@ -66,12 +54,10 @@ export async function releasePreflight({ version } = {}) {
   if (changes.breaking) issues.push('存在破坏兼容的变更，须单独评估版本与迁移范围');
   if (!changes.summary.length) issues.push('未发布章节为空，内部维护通常无需发版');
   const flags = await buildFlags();
-  const { scripts, ...host } = await hostStatus();
+  const host = await hostStatus();
   if (host.version !== refs.latest) issues.push('生产版本与最新标签不同，先核对上次发布');
   const client = await publicStatus(host.version, refs.tags[host.version]);
-  for (const check of [noConcurrentRelease, () => checkBackupScripts({ ...host, scripts }, refs.master)]) {
-    try { await check(); } catch (e) { issues.push(e.message); }
-  }
+  try { await noConcurrentRelease(); } catch (e) { issues.push(e.message); }
   return { branch: local.branch, master: refs.master, latest: refs.latest, version, commits, files,
     changes, flags, host, client, issues, ready: !issues.length };
 }

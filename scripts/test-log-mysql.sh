@@ -135,7 +135,20 @@ if PARTIAL=1 bash /source/scripts/backup-mysql.sh; then exit 1; fi
 [[ -z $(ls -A "$BACKUP_DIR") ]]
 dump=$(umask 000; bash /source/scripts/backup-mysql.sh --print-path)
 [[ $(stat -c %a "$dump") == 600 ]]
-bash /source/scripts/restore-verify.sh "$dump" >/dev/null
+verify() { bash /source/scripts/restore-verify.sh "$1" >/dev/null; }
+gzip -dc "$dump" | sed '/^-- fit-app-schema-/d' | gzip > legacy.sql.gz
+verify legacy.sql.gz
+mysql -uroot fit_app -e 'CREATE TABLE new_feature(id INT); ALTER TABLE linked ADD COLUMN note TEXT'
+if verify legacy.sql.gz; then exit 1; fi
+export REQUIRE_MANIFEST=1
+verify "$dump"
+for sql in 'DROP TABLE linked;' 'ALTER TABLE linked ADD COLUMN note TEXT;' 'INSERT INTO traffic_event SELECT * FROM fit_app.traffic_event;'; do
+  { gzip -dc "$dump"; echo "$sql"; } | gzip > broken.sql.gz
+  if verify broken.sql.gz; then exit 1; fi
+done
+if verify legacy.sql.gz; then exit 1; fi
+gzip -dc "$dump" | sed '/^-- fit-app-schema-/p' | gzip > duplicate.sql.gz
+if verify duplicate.sql.gz; then exit 1; fi
 mysql -uroot -e 'CREATE DATABASE restored'
 gunzip -c "$dump" | mysql -uroot restored
 [[ $(mysql -uroot -BN restored -e 'SELECT COUNT(*) FROM traffic_event') == 0 ]]

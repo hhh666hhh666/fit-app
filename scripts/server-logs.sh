@@ -12,8 +12,4 @@ fi
 if [[ ${1:-} == --alerts ]]; then
   exec "$python" -IB ./server-alerts.py
 fi
-if [[ ${1:-} == --renew ]]; then
-  shift
-  exec "$python" -IB ./server-log-renew.py "$@"
-fi
 exec "$python" -IB ./server-logs.py "$@"

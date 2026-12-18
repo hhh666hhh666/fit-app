@@ -22,6 +22,8 @@ class LogController {
     private final String origin;
     @Value("${fitapp.logs.audit:false}")
     private boolean audit;
+    @Value("${fitapp.logs.receive:false}")
+    private boolean receive;
 
     private Result<?> summary(ErrorIndex.Action action, long start, Object value) {
         if (audit) errors.audit(action, start, guard.requireReady());
@@ -43,7 +45,7 @@ class LogController {
     }
 
     record Status(long sampled, DiagnosticStore.Health capture, LogStatus.Cleanup file, LogStatus.Cleanup db,
-                  LogStatus.RenewalStatus renewal, boolean indexing, boolean ready, long dropped, long evicted, long since) {}
+                  boolean receive, boolean indexing, boolean ready, long dropped, long since) {}
     private final long started = System.currentTimeMillis();
 
     @GetMapping("/status")
@@ -51,9 +53,12 @@ class LogController {
         if (!query) return disabled();
         long now = System.currentTimeMillis();
         var current = store.getIfAvailable();
-        return summary(ErrorIndex.Action.STATUS, now, new Status(now, current == null ? null : current.health(),
+        boolean ready = guard.ready();
+        var result = new Status(now, current == null ? null : current.health(),
                 status.cleanup("file", now / 1000), status.cleanup("db", now / 1000),
-                guard.renewal(now / 1000), guard.enabled, guard.ready(), guard.dropped.sum(), guard.evicted.sum(), started));
+                receive, guard.enabled, ready, guard.dropped.sum(), started);
+        // 巡检失败时仍提供只读健康摘要；其他查询和修改继续要求有效审计。
+        return ready && status.extraReady() ? summary(ErrorIndex.Action.STATUS, now, result) : Result.success(result);
     }
 
     @GetMapping("/overview")

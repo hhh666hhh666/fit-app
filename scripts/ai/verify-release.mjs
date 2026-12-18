@@ -61,7 +61,7 @@ export async function verifyRelease({ version, head, timeout }, evidence) {
   if (!target || (head && target !== sha(head))) throw Error('未找到匹配的远端标签');
   const release = evidence || await watchRelease({ tag: 'v' + version, head: target, timeout });
   if (!release.restored || !release.backup || release.head !== target) throw Error('缺少本次发布的恢复证据');
-  const { scripts, ...host } = await hostStatus(release.backup);
+  const host = await hostStatus(release.backup);
   if (host.version !== version) throw Error('主机版本不符');
   const client = await publicStatus(version, target);
   return { release, host, client };

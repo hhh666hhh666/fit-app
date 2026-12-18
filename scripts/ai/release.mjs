@@ -1,14 +1,13 @@
 import { cli, git } from './preflight.mjs';
 import { flag, noConcurrentRelease, remoteRefs, text, versionOf } from './release-lib.mjs';
-import { buildFlags, checkBackupScripts, releasePreflight } from './release-preflight.mjs';
+import { buildFlags, releasePreflight } from './release-preflight.mjs';
 import { checkVersion, prepare, prepareOptions, releaseState, subject } from './prepare-release.mjs';
 import { watchPush, watchRelease } from './watch-release.mjs';
 import { hostStatus, publicStatus, verifyRelease } from './verify-release.mjs';
 
-async function guard(commit, previous, target, version) {
+async function guard(previous, target, version) {
   const host = await hostStatus();
   if (host.version !== previous) throw Error('生产环境已变化，请先核对版本');
-  checkBackupScripts(host, commit);
   await publicStatus(previous, target);
   const flags = await buildFlags();
   await noConcurrentRelease();
@@ -57,7 +56,7 @@ export async function release(options, io = live) {
   const state = io.state(version, !!resume, refs);
   const { branch, base, head, committed } = state;
   if (!apply) return { version, branch, head, base, dryRun: true, committed, pushed: committed && head === refs.master };
-  const precheck = () => io.guard(head, refs.latest, refs.tags[refs.latest], version);
+  const precheck = () => io.guard(refs.latest, refs.tags[refs.latest], version);
   const start = await precheck();
   if (start.master !== refs.master) throw Error('发布前主线已变化');
   const env = Object.fromEntries(Object.keys(start.flags).map(key => [key, process.env[key]]));

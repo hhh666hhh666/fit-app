@@ -16,13 +16,10 @@ class ErrorIndex {
 
     ErrorIndex(JdbcTemplate db) { this.db = db; }
 
-    static class ConfigurationChanged extends IllegalStateException {}
-
     @Transactional(readOnly = true, timeout = 3)
-    public void inspect(long now, RetentionProof proof) {
-        if (!Boolean.TRUE.equals(db.queryForObject(RetentionProof.VARIABLES, (row, n) -> proof.matches(row))))
-            throw new ConfigurationChanged();
-        // 保留对索引表和读取权限的巡检。旧行的到期字段只作兼容，不再参与筛选。
+    public void inspect() {
+        if (!Boolean.TRUE.equals(db.queryForObject(MigrationCheck.ACCESS, Boolean.class)))
+            throw new IllegalStateException();
         db.queryForList("SELECT event_key FROM log_error_event LIMIT 1");
         db.queryForList("SELECT fingerprint FROM log_error_group LIMIT 1");
         if (Integer.valueOf(1).equals(db.queryForObject("""

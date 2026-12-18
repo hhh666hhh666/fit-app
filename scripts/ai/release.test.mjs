@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { git } from './preflight.mjs';
 import { compare, parseRefs, versionOf } from './release-lib.mjs';
-import { impact, pendingNotes, checkBackupScripts } from './release-preflight.mjs';
+import { impact, pendingNotes } from './release-preflight.mjs';
 import { checkVersion, prepare, releaseState } from './prepare-release.mjs';
 import { assertCheckout, pushTag, release } from './release.mjs';
 import { jobs } from './watch-ci.mjs';
@@ -26,7 +26,7 @@ const job = '部署 · SSH 到服务器';
 const row = (step, text) => job + '\t' + step + '\t\uFEFF2026-12-15T13:28:19.3931914Z ' + text;
 const log = evidence.map(([step, text]) => row(step, text)).join('\n');
 const deployHeader = ['##[group]Run ssh "user@host" \\',
-  '^[[36;1m  "bash /srv/fit-app/compose/scripts/server-deploy.sh \'1.2.3\'"^[[0m', '##[endgroup]'];
+  '^[[36;1m  "bash /srv/fit-app/compose/scripts/server-deploy.sh \'1.2.3\'" | tee "$RUNNER_TEMP/fit-deploy.log"^[[0m', '##[endgroup]'];
 const restoreHeader = ['##[group]Run bash scripts/ci-verify-restore.sh "user@host"', '##[endgroup]'];
 const cleanup = ['##[group]Run rm -f key', '##[endgroup]'];
 const [dump, online, object, count, passed] = evidence.map(([, text]) => text);
@@ -53,12 +53,6 @@ test('数字版本比较、附注标签解引用、无发布内容及破坏兼�
   assert.equal(impact(version, [], ['docs: 更新'], '').suggested, null);
   assert.equal(impact(version, [], ['feat!: 变更'], notes).suggested, null);
   assert.equal(impact(version, [], ['fix: 修复'], '- 修复').suggested, '1.2.4');
-});
-
-test('自动续期绑定的备份脚本变更不能静默部署', () => {
-  const host = { retention: 'auto', scripts: { 'backup-mysql': createHash('sha256').update('ok').digest('hex') } };
-  checkBackupScripts(host, head, () => 'ok');
-  assert.throws(() => checkBackupScripts(host, head, () => 'change'), /重新授权/);
 });
 
 test('部署成功也须证明相同备份已恢复，拒绝跳过、错对象及缺表证据', () => {

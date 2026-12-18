@@ -1,6 +1,5 @@
 """由发布客户端通过 SSH 标准输入运行，只读本站状态，输出白名单字段。"""
 import datetime
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -24,27 +23,10 @@ def require(ok, code):
         raise ValueError(code)
 
 
-def read(path, private=False):
+def read(path):
     info = path.lstat()
     require(stat.S_ISREG(info.st_mode) and info.st_size <= 256, 'STATUS_FILE')
-    if private:
-        require(info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o600, 'STATUS_PERMISSION')
     return path.read_text(encoding='ascii').strip()
-
-
-def retention(now):
-    raw = read(STATUS / 'retention', True)
-    if raw.startswith('auto-v1 '):
-        require(re.fullmatch(r'auto-v1( [1-9][0-9]{0,11}){4} OK', raw), 'AUTO_PROOF')
-        approved, issued, expires, checked = map(int, raw.split()[1:5])
-        require(approved <= now and issued <= checked <= now and now - checked <= 26*3600, 'AUTO_REVIEW')
-        mode = 'auto'
-    else:
-        require(re.fullmatch(r'recovery-v1( [1-9][0-9]{0,11}){2} 2592000( 0){6}', raw), 'MANUAL_PROOF')
-        issued, expires = map(int, raw.split()[1:3])
-        mode = 'manual'
-    require(issued <= now < expires <= issued + 2592000, 'EXPIRED')
-    return mode, expires
 
 
 def image(role, version, running):
@@ -94,18 +76,16 @@ def probe(filename):
         kind, plan, end, last, status, count = read(STATUS / name).split()
         require(kind == name and status == 'OK' and end == last and count.isdigit()
                 and int(plan) % 3600 == offset and 0 < int(plan) <= int(end) <= now < int(plan)+6900-offset, 'CLEANUP')
-    mode, expires = retention(now)
-    scripts = {}
-    for script in ['backup-mysql', 'backup-system-mysql', 'backup-to-oss', 'backup-uploads', 'backup-monitored']:
+    require(not (STATUS / 'index-paused').exists() and not (STATUS / 'index-paused').is_symlink(), 'INDEX_PAUSED')
+    scripts = ['backup-schema', 'restore-verify'] if filename else []
+    for script in scripts + ['backup-mysql', 'backup-system-mysql', 'backup-to-oss', 'backup-uploads', 'backup-monitored']:
         path = ROOT / 'compose/scripts' / (script + '.sh')
-        require(stat.S_ISREG(path.lstat().st_mode), 'SCRIPT')
-        scripts[script] = hashlib.sha256(path.read_bytes()).hexdigest()
+        require(stat.S_ISREG(path.lstat().st_mode) and path.stat().st_size > 0, 'SCRIPT')
     stamp, generation, version, _, db = read(ROOT / 'log-health/sample').split()
     require(0 <= now-int(stamp) <= 90 and images['server'][1] <= int(generation) <= int(stamp)*1000+999
             and version == current and db == 'OK', 'HEARTBEAT')
     return dict(version=current, rollback=previous, images={k: v[0] for k, v in images.items()},
-                rollbackImages=fallback, backup=backup(filename), cleanup='OK', retention=mode,
-                expires=expires, scripts=scripts, healthy=True)
+                rollbackImages=fallback, backup=backup(filename), cleanup='OK', healthy=True)
 
 
 if __name__ == '__main__':

@@ -69,7 +69,7 @@ final class DailyFiles implements AutoCloseable {
             }
         }
         disk = new Disk(used, free, System.currentTimeMillis());
-        if (free < 100L * 1024 * 1024) return false;
+        if (free < (1L << 30)) return false;
         Path probe = Files.createTempFile(root, "probe-", ".tmp");
         Files.delete(probe);
         return true;

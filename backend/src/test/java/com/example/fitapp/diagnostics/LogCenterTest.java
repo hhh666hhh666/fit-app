@@ -48,22 +48,24 @@ class LogCenterTest {
     }
 
     @Test
-    void failedInspectionRequiresNewEvidence() throws Exception {
+    void failedInspectionAutomaticallyRecoversWithFreshLease() throws Exception {
         long now = Instant.now().getEpochSecond();
         Files.createFile(root.resolve("db-required"));
+        Files.writeString(root.resolve("file"), "file " + (now - now%3600) + " " + now + " " + now + " OK 0");
         Files.writeString(root.resolve("db"), "db " + (now - (now-300)%3600) + " " + now + " " + now + " OK 0");
-        Files.writeString(root.resolve("retention"), now + " " + (now+3600) + " 0 0 0 0 0 0 0");
         ErrorIndex db = org.mockito.Mockito.mock(ErrorIndex.class);
         var guard = new LogIndex(new LogStatus(root), db, true);
         try {
             guard.inspect();
             assertThat(guard.ready()).isTrue();
-            org.mockito.Mockito.doThrow(new IllegalStateException()).when(db).inspect(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any());
+            var stale = guard.requireReady();
+            org.mockito.Mockito.doThrow(new IllegalStateException()).when(db).inspect();
             guard.inspect();
             assertThat(guard.ready()).isFalse();
             org.mockito.Mockito.reset(db);
             guard.inspect();
-            assertThat(guard.ready()).isFalse();
+            assertThat(guard.ready()).isTrue();
+            assertThatThrownBy(stale::check).isInstanceOf(IllegalStateException.class);
         } finally {
             guard.close();
         }
@@ -140,10 +142,9 @@ class LogCenterTest {
         assertThat(status.cleanup("file",hour+6900).code()).isEqualTo("UNKNOWN");
         Files.writeString(root.resolve("db"),"db 1705190700 1705190710 1705190710 OK 0");
         Files.createFile(root.resolve("db-required"));
-        Files.writeString(root.resolve("retention"),"1705190400 1705191000 0 0 0 0 336 0 1");
-        assertThat(status.ready(hour+320,0)).isNotNull();
-        assertThat(status.ready(hour+320,hour)).isNull();
-        assertThat(status.ready(hour+600,0)).isNull();
+        assertThat(status.enabled(hour+320)).isTrue();
+        Files.createFile(root.resolve("index-paused"));
+        assertThat(status.enabled(hour+320)).isFalse();
     }
 
     @Test

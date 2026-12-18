@@ -29,10 +29,17 @@ class TrafficMonitor implements WebMvcConfigurer, HandlerInterceptor, ResponseBo
     private final JdbcTemplate db;
     private final ClientAddress address;
     private final ObjectMapper mapper;
+    private final Volume volume;
     private final LongAdder dropped = new LongAdder();
 
     static LocalDateTime now() {
         return LocalDateTime.now(ZoneId.of("Asia/Shanghai"));
+    }
+
+    boolean skipOptional() {
+        if (!volume.low()) return false;
+        dropped.increment();
+        return true;
     }
 
     long lost() {
@@ -90,6 +97,8 @@ class TrafficMonitor implements WebMvcConfigurer, HandlerInterceptor, ResponseBo
                 || req.getAttribute("traffic.audited") != null) return;
         int code = req.getAttribute(CODE) instanceof Integer c ? c : res.getStatus() >= 400 ? res.getStatus() : 0;
         if (code == 0 && route.equals("POST /api/account/delete")) return;
+        if (code == 0 && ex == null && route.startsWith("GET /api/") && !route.startsWith("GET /api/admin/")
+                && skipOptional()) return;
         long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
         record(req, "API", address.get(req), ex == null ? code : 500, elapsed);
     }

@@ -29,6 +29,11 @@ class Tests(unittest.TestCase):
                       username="fixture", password="synthetic")
         alerts.atomic(alerts.CONFIG, json.dumps(self.c))
 
+    def test_disk_thresholds(self):
+        self.assertTrue(alerts.disk_signal((2 << 30) - 1))
+        self.assertIsNone(alerts.disk_signal(2 << 30))
+        self.assertFalse(alerts.disk_signal(2304 << 20))
+
     def test_maintenance_and_heartbeat(self):
         now = self.now
         state = {}

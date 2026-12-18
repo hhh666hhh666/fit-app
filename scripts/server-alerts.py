@@ -22,8 +22,8 @@ CONFIG = ROOT / "log-alerts.json"
 STATE = ROOT / "log-alert-state"
 VERSION = r"(?:dev|unknown|v?[0-9]+\.[0-9]+\.[0-9]+)"
 TITLES = {"service": "后端健康", "monitor": "检测异常", "database": "数据库连接",
-          "errors": "系统错误突增", "disk": "日志磁盘空间", "file": "文件清理",
-          "db": "数据库清理", "backup": "数据库备份"}
+          "errors": "系统错误突增", "disk": "日志磁盘空间", "file": "文件巡检",
+          "db": "数据库巡检", "backup": "数据库备份"}
 
 
 def read(path, limit=256, private=False):
@@ -138,6 +138,10 @@ def container():
     return status, health, int(dt.datetime.fromisoformat(started.replace("Z", "+00:00")).timestamp() * 1000)
 
 
+def disk_signal(free):
+    return True if free < 2 << 30 else False if free >= 2304 << 20 else None
+
+
 def collect(now, state):
     signals = {key: None for key in TITLES}
     signals["monitor"] = True
@@ -170,7 +174,7 @@ def collect(now, state):
         signals["service"] = None
     try:
         free = shutil.disk_usage(ROOT / "logs" / "current").free
-        signals["disk"] = True if free < 200 << 20 else False if free > 300 << 20 else None
+        signals["disk"] = disk_signal(free)
     except OSError:
         pass
     for name in ("file", "db", "backup"):

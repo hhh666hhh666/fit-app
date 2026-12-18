@@ -136,14 +136,14 @@ mvn -B -ntp spring-boot:run
 | 配置 | 默认值 | 启用条件 |
 |---|---|---|
 | `FITAPP_LOGS_EXTRA_MIGRATE` | false | 搭配 MIGRATE、已安装的 V1 和宿主授权标记才执行 V2 |
-| `FITAPP_LOGS_AUDIT` | false | 查日志或改状态时记录操作者。依赖 V2、有效证明和清理 |
+| `FITAPP_LOGS_AUDIT` | false | 查日志或改状态时记录操作者。依赖 V2、权限和巡检 |
 | `FITAPP_LOGS_RECEIVE` | false | 接收登录客户端事件。与审计独立授权 |
 | `FITAPP_LOGS_HMAC`、`FITAPP_LOGS_PREVIOUS` | 空 | 当前、轮换前独立持久密钥，各 64 位小写十六进制。明确无旧键时后者填 NONE，缺失停收 |
 | `FITAPP_LOGS_ASSETS` | 空 | 逗号分隔的 `版本=assets/产物名.js` 发布清单。空清单拒收带栈上报 |
 | `VITE_CLIENT_REPORTS` | false | H5 和内置端构建期开关，同名仓库变量。详见[部署步骤](../../deploy/README.md#客户端异常和审计) |
 | `FITAPP_LOGS_PROBE`、`FITAPP_LOGS_PROBE_PASSWORD` | false、空 | 独立账号 fit_probe 密码。探测依赖追踪和查询。SMTP 配置只在[宿主](../../deploy/README.md#邮件告警)保存 |
 | `FITAPP_LOGS_QUERY` | false | 管理端只读入口。概览和文件查询依赖追踪 |
-| `FITAPP_LOGS_MIGRATE` | false | 仅本次启动申请独立 Flyway 迁移。须通过清理、告知及新旧两种证明之一的[留期核验](../../deploy/README.md#日志中心) |
+| `FITAPP_LOGS_MIGRATE` | false | 仅本次启动申请独立 Flyway 迁移。须通过巡检、告知及[迁移检查](../../deploy/README.md#日志中心) |
 | `FITAPP_LOGS_INDEX` | false | 单实例异步写入。每 270 秒核对 MySQL 配置与清理状态，换证待复检、关闭或失效均阻断索引读写 |
 | `FITAPP_LOGS_CHANGE` | false | 启用状态更新。依赖查询、索引及同源验证 |
 | `FITAPP_LOGS_ORIGIN` | 空 | 唯一可信管理端源，协议、主机和非默认端口，末尾不带斜杠。空值拒绝修改 |
@@ -152,8 +152,7 @@ mvn -B -ntp spring-boot:run
 | `FITAPP_DIAGNOSTICS_IDENTITY` | false | 依赖追踪开关。完成告知、清理与旧客户端验证后才允许开启 |
 | `VITE_DIAGNOSTICS_ENABLED` | false | 构建 H5、内置端和管理端时设为 true。发布流水线通过同名仓库变量传给 Web 构建，先部署兼容服务端 |
 
-迁移与巡检共用 `log-status/retention` 和 3 秒只读检查预算。`recovery-v1` 仅允许原实例本地恢复日志例外。旧九字段格式仍要求各项不超过 336 小时。两者都须核对外部副本，详见[签发与停用步骤](../../deploy/README.md#日志中心)。
+迁移与巡检使用 3 秒只读检查预算。检查应用账号、表和宿主巡检状态。紧急停用使用 `log-status/index-paused`，见[日志中心](../../deploy/README.md#日志中心)。
 
-[自动续期与恢复](../../deploy/README.md#自动续期与恢复)由宿主显式授权，不随部署或索引开关自动开启。应用只读留期证明。宿主不可见的事实沿用[长期有效的人工声明](../../deploy/README.md#长期有效的人工声明)。技术证明仍按期失效，须持续核验。
 
 开关变更需要重建对应容器或客户端。关闭采集不会删除既有文件，保留宿主清理。严禁向代理、备份、对象存储或其他采集器复制请求记录。

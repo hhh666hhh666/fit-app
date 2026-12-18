@@ -9,7 +9,7 @@
 #
 # ⚠️ 两道保险（2026-10-19 加，起因是容器被 OOM 时留下 2.8K 的半截备份）：
 #   ① 内存闸：备份前看 quizzy-mysql 的 cgroup 余量，低于阈值就明确失败，不去撞墙；
-#   ② 原子落盘：先写 `.part`，校验通过才改名——失败时备份目录里不会留下
+#   ② 原子落盘：先写 `.part`，校验通过才发布——失败时备份目录里不会留下
 #      「看着像备份」的半截文件（0 字节文件比没有备份更危险）。
 #
 # ⚠️ 库仍在**别人的容器**里（quizzy-mysql，ADR 0005）：dump 走 `docker exec`，
@@ -65,6 +65,9 @@ trap 'rm -f "$TMP"' EXIT
 export MYSQL_PWD="$ROOT_PW"
 client=(docker exec -e MYSQL_PWD "$MYSQL_CONTAINER")
 tables=$("${client[@]}" mysql -uroot -BN "$DB" -e 'SHOW TABLES')
+MY() { "${client[@]}" mysql -uroot --default-character-set=utf8mb4 "$@"; }
+source "$(dirname "$0")/backup-schema.sh"
+manifest=$(schema_manifest "$DB" "$tables")
 business=() schema=()
 while read -r table; do
   [[ $table =~ ^[a-zA-Z0-9_]+$ ]] || exit 1
@@ -80,13 +83,24 @@ if (( ${#schema[@]} )); then
   "${dump[@]}" --no-data "$DB" "${schema[@]}" | gzip >> "$TMP"
 fi
 [[ $tables == "$("${client[@]}" mysql -uroot -BN "$DB" -e 'SHOW TABLES')" ]] || exit 1
+[[ $manifest == "$(schema_manifest "$DB" "$tables")" ]] || exit 1
 unset MYSQL_PWD
 bytes=$(gzip -dc -- "$TMP" | wc -c)
 if (( bytes == 0 )); then
   echo "❌ 备份文件为空：$TMP" >&2
   exit 1
 fi
-mv "$TMP" "$OUT"
+# 元数据与 SQL 一起原子发布、轮换和异地复制。原生 mysql 恢复时将其当作注释。
+printf '\n-- fit-app-schema-v1 %s\n' "$manifest" | gzip >> "$TMP"
+gzip -t -- "$TMP"
+# 同秒启动的定时备份不得覆盖已经交给部署演练的文件。
+for attempt in 1 2 3; do
+  if ln -T -- "$TMP" "$OUT" 2>/dev/null; then break; fi
+  [[ -e $OUT && $attempt -lt 3 ]] || exit 1
+  sleep 1
+  OUT="$BACKUP_DIR/${DB}-$(date +%Y%m%d-%H%M%S).sql.gz"
+done
+rm -- "$TMP"
 trap - EXIT
 
 # 保留最近 $KEEP 份

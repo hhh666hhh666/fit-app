@@ -24,35 +24,32 @@ class MigrationCheckTest {
     private final ResultSet variables = mock(ResultSet.class);
     private final ResultSet tables = mock(ResultSet.class);
     private LogStatus status;
-    private String proof;
 
     @BeforeEach
     void setup() throws Exception {
         status = new LogStatus(root);
         long now = Instant.now().getEpochSecond();
-        proof = now + " " + (now+3600) + " 0 0 0 0 0 0 0";
-        Files.writeString(root.resolve("retention"), proof);
         Files.writeString(root.resolve("file"), "file " + (now - now%3600) + " " + now + " " + now + " OK 0");
         Files.writeString(root.resolve("db"), "db " + (now - (now-300)%3600) + " " + now + " 0 DISABLED 0");
         when(source.getConnection()).thenReturn(connection);
         when(connection.createStatement()).thenReturn(statement);
-        when(statement.executeQuery(RetentionProof.VARIABLES)).thenReturn(variables);
+        when(statement.executeQuery(MigrationCheck.ACCESS)).thenReturn(variables);
         when(variables.next()).thenReturn(true);
-        when(variables.getString(2)).thenReturn("ROW");
-        when(statement.executeQuery(contains("information_schema"))).thenReturn(tables);
+        when(variables.getBoolean(1)).thenReturn(true);
+        when(statement.executeQuery(contains("information_schema.tables"))).thenReturn(tables);
         when(tables.next()).thenReturn(true);
     }
 
     @Test
-    void missingEvidenceAndProofChangeDoNotStartFlyway() throws Exception {
-        Files.delete(root.resolve("retention"));
+    void missingChecksAndPauseDuringInspectionDoNotStartFlyway() throws Exception {
+        Files.createFile(root.resolve("index-paused"));
         assertThat(status.migrate(source)).isFalse();
         verifyNoInteractions(source);
-        Files.writeString(root.resolve("retention"), proof);
+        Files.delete(root.resolve("index-paused"));
         when(tables.getInt(1)).thenReturn(1, 2, 3);
         for (int i = 0; i < 3; i++) assertThat(status.migrate(source)).isFalse();
         when(tables.getInt(1)).thenAnswer(call -> {
-            Files.writeString(root.resolve("retention"), proof.substring(0, proof.length()-1) + "1");
+            Files.createFile(root.resolve("index-paused"));
             return 0;
         });
         assertThat(status.migrate(source)).isFalse();
@@ -60,19 +57,10 @@ class MigrationCheckTest {
     }
 
     @Test
-    void automaticProofCannotAuthorizeFirstMigration() throws Exception {
-        long now = Instant.now().getEpochSecond();
-        when(variables.getInt(1)).thenReturn(1);
-        when(variables.getInt(3)).thenReturn(1);
-        when(variables.getLong(4)).thenReturn(2592000L);
-        when(tables.getInt(1)).thenReturn(0);
-        for (String code : new String[]{"OK", "RETRY"}) {
-            Files.writeString(root.resolve("retention"),
-                    "auto-v1 " + now + " " + now + " " + (now+3600) + " " + now + " " + code);
-            assertThat(status.migrate(source)).isFalse();
-        }
-        verify(tables, times(2)).getInt(1);
-        verify(source, times(2)).getConnection();
+    void excessivePermissionsStopMigrationBeforeTableChecks() throws Exception {
+        when(variables.getBoolean(1)).thenReturn(false);
+        assertThat(status.migrate(source)).isFalse();
+        verifyNoInteractions(tables);
     }
 
     @Test
@@ -81,7 +69,7 @@ class MigrationCheckTest {
         var config = mock(Configuration.class);
         when(business.getConfiguration()).thenReturn(config);
         when(config.getDataSource()).thenReturn(source);
-        when(statement.executeQuery(RetentionProof.VARIABLES)).thenThrow(new SQLException("private-canary"));
+        when(statement.executeQuery(MigrationCheck.ACCESS)).thenThrow(new SQLException("private-canary"));
         status.logMigration().migrate(business);
         var order = inOrder(business, source);
         order.verify(business).migrate();
@@ -103,7 +91,7 @@ class MigrationCheckTest {
             return unused;
         });
         when(unused.createStatement()).thenReturn(mock(Statement.class));
-        when(statement.executeQuery(RetentionProof.VARIABLES)).thenAnswer(call -> {
+        when(statement.executeQuery(MigrationCheck.ACCESS)).thenAnswer(call -> {
             waitForRelease(release);
             return variables;
         });
@@ -122,7 +110,7 @@ class MigrationCheckTest {
             verify(connection, timeout(1000)).close();
             verify(late).getConnection();
             verify(source).getConnection();
-            verify(statement, never()).executeQuery(contains("information_schema"));
+            verify(statement, never()).executeQuery(contains("information_schema.tables"));
         }
     }
 
