@@ -26,7 +26,7 @@ class AccountTablesCoverageTest {
             "workout_set", "workout_block", "plan_exercise_set", "plan_exercise", "food_combo_item", "diary_photo_ref");
 
     /** 不属于任何用户的表：用户表本身最后单独删；example_item 是骨架遗留的示例表。 */
-    private static final Set<String> NOT_USER_DATA = Set.of("user", "example_item", "log_error_event", "log_error_group");
+    private static final Set<String> NOT_USER_DATA = Set.of("user", "example_item", "ip_block", "log_error_event", "log_error_group");
 
     private static final Pattern CREATE = Pattern.compile("CREATE TABLE (?:IF NOT EXISTS )?`?([a-z_]+)`?", Pattern.CASE_INSENSITIVE);
 

@@ -126,7 +126,7 @@ test('账号页常驻提示和注销确认共用完整的删除及恢复日志�
   assert.match(page, /class="danger__hint">{{ deletionNotice }}<\/text>/)
   assert.match(page, /title: '确定注销？',\s+content: deletionNotice,/)
   const notice = page.match(/const deletionNotice = '([^']+)'/)[1]
-  assert.equal(notice, '注销后，账号、在线业务数据和图片将立即删除，且无法恢复。部分备份和技术日志仍会按规定保留。')
+  assert.equal(notice, '注销后，账号、在线业务数据和图片将立即删除，且无法恢复。同时删除已关联账号的访问记录。匿名访问和登录失败记录含完整 IP，保留约 31 天。IP 黑名单保留至解封。备份和技术日志仍按原期限保留。')
 })
 
 test('独立上报只发送白名单字段，换号、退出与网络错误不重试', async () => {
@@ -182,4 +182,38 @@ test('独立上报只发送白名单字段，换号、退出与网络错误不�
   handlers.error({ error })
   await Promise.resolve()
   assert.equal(calls.length, 4)
+})
+
+test('浏览器首屏只算一次，心跳不增加浏览量，登录后换用认证上报', async () => {
+  const source = readFileSync(new URL('./src/api/traffic.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  })
+  let token = '', navigate, tick
+  const events = [], exports = {}
+  const make = new Function('exports', 'require', 'uni', 'fetch', 'location', 'window', 'document', 'localStorage', outputText)
+  const doc = { hidden: false, referrer: 'https://search.example/path?private', addEventListener() {} }
+  const storage = new Map()
+  make(exports, () => ({ API_BASE: '/api' }), { getStorageSync: () => token },
+    async (url, init) => events.push({ url, body: JSON.parse(init.body) }),
+    { origin: 'https://site.example' }, { setInterval(fn) { tick = fn } }, doc,
+    { getItem: key => storage.get(key), setItem: (key, id) => storage.set(key, id) })
+  const currentRoute = { value: { path: '/pages/login/index', fullPath: '/pages/login/index' } }
+  exports.trackViews({ currentRoute, afterEach(fn) { navigate = fn }, isReady: async () => {} })
+  navigate()
+  await Promise.resolve()
+  tick()
+  doc.hidden = true
+  tick()
+  doc.hidden = false
+  token = 'authenticated'
+  currentRoute.value = { path: '/pages/detail/index', fullPath: '/pages/detail/index?id=private' }
+  navigate(null, null, Error('cancelled'))
+  navigate()
+  assert.deepEqual(events.map(e => e.body.pulse), [false, true, false])
+  assert.equal(events[0].url, '/api/traffic/public')
+  assert.equal(events[2].url, '/api/traffic/view')
+  assert.equal(events[0].body.visitor, events[2].body.visitor)
+  assert.equal(events[2].body.source, 'search.example')
+  assert.doesNotMatch(JSON.stringify(events), /private|authenticated/)
 })

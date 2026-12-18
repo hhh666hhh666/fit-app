@@ -106,6 +106,10 @@ mysql -uroot fit_app <<'SQL'
 INSERT INTO log_audit VALUES('keep',1,'STATUS','OK',1,1,4102444800000);
 INSERT INTO log_audit WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<201)
 SELECT MD5(i),2,'STATUS','OK',1,1,1 FROM seq;
+CREATE TABLE traffic_event(id INT PRIMARY KEY);
+INSERT INTO traffic_event VALUES(9);
+CREATE TABLE ip_block(ip VARCHAR(45) PRIMARY KEY);
+INSERT INTO ip_block VALUES('192.0.2.1');
 CREATE TABLE linked(food_id INT REFERENCES food(id));
 INSERT INTO linked VALUES(7);
 SET time_zone='+08:00';
@@ -135,6 +139,8 @@ dump=$(umask 000; bash /source/scripts/backup-mysql.sh --print-path)
 bash /source/scripts/restore-verify.sh "$dump" >/dev/null
 mysql -uroot -e 'CREATE DATABASE restored'
 gunzip -c "$dump" | mysql -uroot restored
+[[ $(mysql -uroot -BN restored -e 'SELECT COUNT(*) FROM traffic_event') == 0 ]]
+[[ $(mysql -uroot -BN restored -e 'SELECT ip FROM ip_block') == 192.0.2.1 ]]
 [[ $(mysql -uroot -BN restored -e 'SELECT id FROM food JOIN linked ON id=food_id') == 7 ]]
 # 模拟时间点重放后的四种结果。仅在演练库事务中注入旧记录，不清除任何数据。
 counts='SELECT COUNT(*) FROM log_error_event; SELECT COUNT(*) FROM log_error_group;'

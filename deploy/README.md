@@ -144,6 +144,16 @@ tail -50 /var/log/fit-app-backup.log
 
 时钟跳变后，写线程暂停并丢弃队列。恢复需要两次间隔至少 30 秒的稳定巡检采样和正常目录检查。宿主按待删文件的链接数、路径、目录同步和句柄核验删除，允许活跃日志继续增长。空探针满 5 分钟且无占用时清理。归档中断后，原件仍在时可重建临时压缩件。若原件与已发布归档内容冲突，保留文件并报告故障。压缩文件截断时可查看完整行并按提示续查，无法确认完整性的操作编号查询拒绝拼接。
 
+### 访问统计与安全中心
+
+升级到 [V53](../backend/src/main/resources/db/migration/V53__traffic.sql) 后自动采集，独立于技术诊断开关。切流前完成以下核对。
+
+1. 先更新 [备份](../scripts/backup-mysql.sh)和[恢复校验](../scripts/restore-verify.sh)脚本，沿用自动续期的实例重新核对备份脚本签名及授权。更新用户端登录和注销告知。核实线上数据及数据库恢复副本的访问与留期。业务转储只留 traffic_event 结构，保留 ip_block 内容，恢复后核对黑名单和访问统计起点。
+2. 核实外层覆盖 X-Real-IP，仅允许宿主反代连接 Web。FITAPP_DIAGNOSTICS_PEER 要匹配实际 TCP 对端。失配或未配置时按直连对端记录，反代下可能把所有访客记为同一个地址。匹配但缺少有效的单值来源时显示未知。先用两个不同出口核实管理端当前 IP、完整访问记录与请求结果，再验证封禁。
+3. 用受控测试出口验证登录失败、封禁后 HTTP 403 和解封恢复，避开共享出口。若所有管理员都被同一规则阻挡，由获准运维核对并备份后仅删除 ip_block 内对应行。回退至旧后端将失去 API 封禁和事件清理，需在入口维持必要的封禁并安排过期清理，不要直接删除表。
+
+国家地区使用 [IPtoASN](https://iptoasn.com/) 的离线范围，来源为 [ip-location-db 发布数据](https://github.com/sapics/ip-location-db/releases/tag/latest)，许可见 [PDDL](https://opendatacommons.org/licenses/pddl/1-0/)。当前快照取自 2026-12-11 的 iptoasn-country-num.csv，SHA-256 为 `789b1c011dd968582ce69028528b7e45159e76a97979512f5626a92e798017c9`。更新时核实来源、许可和校验值，运行 `python scripts/build-ip-country.py <CSV路径>` 后检查两份压缩索引与地区测试。更新不涉及访客明细。注册地址与实际位置可能不同。
+
 ### 日志中心
 
 生产操作须获授权。沿用 [RFC 0002 第 2 节](../docs/rfc/0002-logging.md#2-现状与依据)，原实例本地恢复日志的例外见 [RFC 0003](../docs/rfc/0003-recovery-binlog.md)。禁止调整共享实例、强制轮转或清除共享日志。

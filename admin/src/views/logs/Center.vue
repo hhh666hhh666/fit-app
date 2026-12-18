@@ -20,6 +20,7 @@ onUnmounted(() => window.removeEventListener('storage', checkSession))
       <el-tab-pane label="日志概览" name="/logs/overview" />
       <el-tab-pane label="异常管理" name="/logs/errors" />
       <el-tab-pane label="请求查询" name="/logs/requests" />
+      <el-tab-pane label="接口性能" name="/logs/performance" />
       <el-tab-pane label="系统状态" name="/logs/status" />
     </el-tabs>
     <router-view />

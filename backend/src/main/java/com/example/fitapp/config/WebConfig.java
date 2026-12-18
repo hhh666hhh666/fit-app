@@ -45,12 +45,13 @@ public class WebConfig implements WebMvcConfigurer {
                 response.setHeader("Cache-Control", "no-store");
                 return true;
             }
-        }).addPathPatterns("/api/admin/logs/**");
+        }).addPathPatterns("/api/admin/**");
         registry.addInterceptor(jwtInterceptor)
                 .addPathPatterns("/api/**")
                 .excludePathPatterns(
                         "/api/auth/login",
                         "/api/auth/register",
+                        "/api/traffic/public",
                         // 外部 agent 取数只认 agent 令牌；/docs 公开、不含用户数据（ADR 0043）
                         "/api/agent/current",
                         "/api/agent/history",

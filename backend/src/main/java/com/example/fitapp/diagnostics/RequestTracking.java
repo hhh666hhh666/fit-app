@@ -61,7 +61,7 @@ public class RequestTracking {
 
     static boolean excluded(String path) {
         return path.equals("/api/admin/logs") || path.startsWith("/api/admin/logs/")
-                || path.equals("/api/diagnostics/client");
+                || path.equals("/api/diagnostics/client") || path.startsWith("/api/traffic/");
     }
 
     private static final String EXCLUDED = RequestTracking.class.getName() + ".excluded";

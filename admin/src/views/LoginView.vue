@@ -28,7 +28,7 @@ async function submit() {
       if (e instanceof ApiError && e.code === 403) ElMessage.error('这个账号没有管理权限')
       return
     }
-    void router.replace({ name: 'foods' })
+    void router.replace({ name: 'overview' })
   } catch {
     // api 层已经提示
   } finally {

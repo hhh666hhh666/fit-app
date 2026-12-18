@@ -95,6 +95,7 @@ async function submit() {
       <FtButton variant="primary" block :disabled="submitting" class="form__submit" @click="submit">
         {{ mode === 'login' ? '登录' : '注册' }}
       </FtButton>
+      <text class="login__sub">本站统计页面访问与功能使用。管理员可查看完整 IP、登录和操作记录，访问明细保留约 31 天。</text>
     </view>
   </view>
 </template>

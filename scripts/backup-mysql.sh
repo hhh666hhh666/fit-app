@@ -69,7 +69,7 @@ business=() schema=()
 while read -r table; do
   [[ $table =~ ^[a-zA-Z0-9_]+$ ]] || exit 1
   case "${table,,}" in
-    log_error_group|log_error_event|log_audit) schema+=("$table") ;;
+    log_error_group|log_error_event|log_audit|traffic_event) schema+=("$table") ;;
     *) business+=("$table") ;;
   esac
 done <<< "$tables"

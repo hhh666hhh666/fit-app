@@ -41,6 +41,7 @@ public class AdminInterceptor implements HandlerInterceptor {
         response.setStatus(HttpServletResponse.SC_OK);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType("application/json;charset=UTF-8");
+        request.setAttribute("traffic.code", userId == null ? 401 : 403);
         Trace.result(request, userId == null ? 401 : 403, response);
         objectMapper.writeValue(response.getWriter(),
                 userId == null ? Result.fail(ResultCode.UNAUTHORIZED) : Result.fail(ResultCode.FORBIDDEN, "没有权限"));

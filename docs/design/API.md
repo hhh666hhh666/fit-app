@@ -145,3 +145,13 @@
 登录后向 `POST /api/diagnostics/client` 发送不超过 32 KiB 的 JSON，前后端分别启用。`id` 为单次事件随机生成的 32 位小写十六进制编号。`type` 仅取 RENDER、SCRIPT、UNHANDLED_REJECTION，`version` 为构建版本，`route` 与 `actions` 只收[固定标识](../../backend/src/main/java/com/example/fitapp/diagnostics/ClientReports.java)，最多 20 步。`frames` 最多三项，每项只收 module、asset、line、column。版本清单外的产物拒收，未登记时只接受空数组。每账号每自然分钟 5 次，实例总计 100 次。成功仅表示入队，超限返回业务码 429，暂停或队列满返回 503。失败不重试。
 
 异常查询来源支持 SERVER 与 CLIENT，客户端详情附脱敏操作摘要，敏感操作无栈。启用审计后，日志中心各查询须在返回前记录类别，状态变更与审计同事务。审计失败拒绝返回摘要或回滚变更。
+
+## 访问分析与安全中心
+
+- 用户端 POST `/api/traffic/public` 上报匿名访问，POST `/api/traffic/view` 要求有效 JWT。字段为 32 位小写十六进制 `visitor`、固定路由 `page`、来源主机名 `source`、设备时区 `zone` 和心跳标记 `pulse`。心跳只更新最近出现时间。每来源每分钟最多 120 次，超限返回业务码 429。上报失败不重试。
+- GET `/api/admin/analytics?days=30` 返回浏览、活跃、注册、趋势和分布。所有时段含北京时间今天，仅支持 7 或 30 天。在线按最近 5 分钟的访客去重。活跃新用户是时段内注册且有登录态浏览的账号。次日和 7 日留存分别统计注册后第 1 和第 7 个自然日回访的账号，仅纳入采集期内注册且观察日已结束的样本。各分布最多 50 项。功能排行按成功新建请求计次，按计划训练单列现存记录。
+- GET `/api/admin/analytics/performance?days=7` 按接口模板统计次数、非零结果、平均与最大毫秒数、至少 1 秒的请求数。排除统计上报、诊断、分析及安全和日志查询。
+- POST `/api/admin/security/query` 接受 `tab`（logins、audit、alerts、access、blocks）、可选精确 `ip`、`days` 和上页返回的 `next` 作为 `before`。每页最多 50 条，返回当前来源 `current`。黑名单不限时段。异常按同一来源每 10 分钟固定窗口归组，满足登录失败至少 5 次、记录至少 120 条、命中黑名单任一条件即展示。操作审计覆盖管理请求与非登录的业务写入尝试。
+- POST `/api/admin/security/block` 接受 `ip` 和布尔 `blocked`。仅支持精确 IPv4 或 IPv6。封禁与解封同时写入审计。拒绝封禁当前来源。命中后 API 返回 HTTP 403，静态文件不受影响。
+
+管理接口逐次检查管理员权限，响应禁止缓存。数据范围见[访问事件](./数据模型.md#访问事件与黑名单)。
