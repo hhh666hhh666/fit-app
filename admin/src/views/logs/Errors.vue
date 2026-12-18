@@ -9,7 +9,7 @@ interface Group {
   group: string; revision: number; state: string; latest: number; route: string
   source: 'SERVER' | 'CLIENT'; type: string; matches: number; total: number; server: string; client: string
 }
-interface Search<T> { page: { rows: T[]; more: boolean }; editable: boolean; dropped: number; evicted: number }
+interface Search<T> { page: { rows: T[]; more: boolean }; editable: boolean; dropped: number }
 type Detail = Record<string, string | number>
 const states: Record<string,string> = { PENDING:'待处理', RESOLVED:'已解决', IGNORED:'已忽略' }
 const labels = { time:'北京时间', source:'来源', route:'接口', type:'异常类型', reason:'原因码',

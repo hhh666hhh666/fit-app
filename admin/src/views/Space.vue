@@ -150,7 +150,7 @@ onMounted(load)
           <strong>日志所在磁盘</strong>
           <template v-if="data.logs?.total">
             <span>可用 {{ size(data.logs.available) }}</span>
-            <span>已用 {{ size(data.logs.total - data.logs.available) }} / {{ size(data.logs.total) }}</span>
+            <span>已用 {{ size(Math.max(0, data.logs.total - data.logs.available)) }} / {{ size(data.logs.total) }}</span>
           </template>
           <span v-else>无法读取</span>
         </div>

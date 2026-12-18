@@ -16,7 +16,7 @@ class LogIndex {
     private final LogStatus status;
     private final ErrorIndex index;
     final boolean enabled;
-    final LongAdder dropped = new LongAdder(), evicted = new LongAdder();
+    final LongAdder dropped = new LongAdder();
     private final ClockGuard clock = new ClockGuard(System::currentTimeMillis, System::nanoTime);
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("log-index-watch").factory());

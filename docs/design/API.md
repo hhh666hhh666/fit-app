@@ -127,7 +127,7 @@
 |---|---|
 | GET `/overview` | 北京时间当天已覆盖区间的请求、异常、慢请求和逐小时异常次数。停采返回缺测 |
 | GET `/status` | 采集、磁盘、客户端上报开关 `receive`、两类巡检与本进程索引丢弃摘要。巡检时间用 Unix 秒。取消留期字段，索引暂停时仍可读取健康摘要。 |
-| POST `/errors` | `start,end` 最多 14 天。可选 `source,server,client,type,route,state` 等值筛选。`page` 从 1 开始，`size` 默认 50、最大 100。返回匹配次数、累计次数、最近匹配及当前版本。加 `group` 返回该组白名单明细，复制前重新请求 |
+| POST `/errors` | `start,end` 最多 14 天。可选 `source,server,client,type,route,state` 等值筛选。`page` 从 1 开始，`size` 默认 50、最大 100。返回匹配次数、累计次数、最近匹配及当前版本。加 `group` 返回该组白名单明细，复制前重新请求。兼容字段 `evicted` 恒为 0 |
 | POST `/state` | 仅收 `group,state,revision`，目标状态为 `PENDING`、`RESOLVED` 或 `IGNORED`。必须带 Bearer、唯一可信 Origin，存在 Sec-Fetch-Site 时必须为 same-origin |
 | POST `/requests` | `kind` 取 TRACE、ERROR 或 OPERATION，`id` 为完整编号，`start,end` 按写入时间，最多 24 小时。返回访问终态，操作编号主体不明或扫描不全返回 UNVERIFIED。另有 OK、PARTIAL、BUSY、TIMEOUT |
 

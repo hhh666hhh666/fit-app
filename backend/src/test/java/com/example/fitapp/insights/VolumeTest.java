@@ -10,6 +10,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class VolumeTest {
     @Test
+    void excessUsableSpaceDoesNotLoseTheDailySample(@TempDir Path root) throws Exception {
+        var file = root.resolve("volume");
+        var today = TrafficMonitor.now().toLocalDate();
+        var volume = new Volume(file);
+        volume.update(today, 2L << 30, 3L << 30);
+        assertThat(volume.low()).isFalse();
+        assertThat(new Volume(file).history()).containsExactly(new Volume.Sample(today, 0L));
+    }
+
+    @Test
     void dailySamplesAndPressureRecoverIndependently(@TempDir Path root) throws Exception {
         var file = root.resolve("volume");
         var today = TrafficMonitor.now().toLocalDate();

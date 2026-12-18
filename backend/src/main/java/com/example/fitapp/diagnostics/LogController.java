@@ -87,7 +87,9 @@ class LogController {
         long now = System.currentTimeMillis();
         var page = errors.search(filter, now);
         lease.check();
-        return summary(filter.group() == null ? ErrorIndex.Action.ERRORS : ErrorIndex.Action.DETAILS, now, new Search(page, change, guard.dropped.sum(), guard.evicted.sum()));
+        // 兼容旧管理端的 evicted 字段。索引已取消自动淘汰。
+        return summary(filter.group() == null ? ErrorIndex.Action.ERRORS : ErrorIndex.Action.DETAILS,
+                now, new Search(page, change, guard.dropped.sum(), 0L));
     }
 
     @PostMapping(value = "/state", consumes = "application/json")

@@ -38,7 +38,7 @@ class Volume {
         if (today.equals(recorded)) return;
         var days = read(today);
         if (!days.containsKey(today)) {
-            days.put(today, total - free);
+            days.put(today, Math.max(0L, total - free));
             var tmp = Files.createTempFile(history.getParent(), "volume-", ".tmp");
             try {
                 Files.write(tmp, days.entrySet().stream().map(e -> e.getKey() + " " + e.getValue()).toList());

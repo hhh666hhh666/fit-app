@@ -144,7 +144,7 @@ mvn -B -ntp spring-boot:run
 | `FITAPP_LOGS_PROBE`、`FITAPP_LOGS_PROBE_PASSWORD` | false、空 | 独立账号 fit_probe 密码。探测依赖追踪和查询。SMTP 配置只在[宿主](../../deploy/README.md#邮件告警)保存 |
 | `FITAPP_LOGS_QUERY` | false | 管理端只读入口。概览和文件查询依赖追踪 |
 | `FITAPP_LOGS_MIGRATE` | false | 仅本次启动申请独立 Flyway 迁移。须通过巡检、告知及[迁移检查](../../deploy/README.md#日志中心) |
-| `FITAPP_LOGS_INDEX` | false | 单实例异步写入。每 270 秒核对 MySQL 配置与清理状态，换证待复检、关闭或失效均阻断索引读写 |
+| `FITAPP_LOGS_INDEX` | false | 单实例异步写入。启动时检查，之后每 270 秒核验专用账号权限、索引表、时钟及文件和数据库巡检结果。关闭开关、存在 `index-paused` 标记或巡检失效时阻断索引读写 |
 | `FITAPP_LOGS_CHANGE` | false | 启用状态更新。依赖查询、索引及同源验证 |
 | `FITAPP_LOGS_ORIGIN` | 空 | 唯一可信管理端源，协议、主机和非默认端口，末尾不带斜杠。空值拒绝修改 |
 | `FITAPP_DIAGNOSTICS_ENABLED` | false | 后端请求追踪和结构化文件。先通过[宿主检查](../../deploy/README.md#技术日志) |
@@ -153,6 +153,5 @@ mvn -B -ntp spring-boot:run
 | `VITE_DIAGNOSTICS_ENABLED` | false | 构建 H5、内置端和管理端时设为 true。发布流水线通过同名仓库变量传给 Web 构建，先部署兼容服务端 |
 
 迁移与巡检使用 3 秒只读检查预算。检查应用账号、表和宿主巡检状态。紧急停用使用 `log-status/index-paused`，见[日志中心](../../deploy/README.md#日志中心)。
-
 
 开关变更需要重建对应容器或客户端。关闭采集不会删除既有文件，保留宿主清理。严禁向代理、备份、对象存储或其他采集器复制请求记录。
