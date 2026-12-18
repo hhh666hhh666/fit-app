@@ -7,7 +7,7 @@ interface Matches { code: string; rows: Record<string, unknown>[]; resume?: numb
 const hints: Record<string, string> = {
   PARTIAL: '扫描不完整，可能发生轮转、损坏或达到上限。请缩短时段重查',
   UNVERIFIED: '无法确认唯一主体或扫描不完整，请改用完整请求编号',
-  EXPIRED: '记录已过期', BUSY: '已有查询正在执行，请稍后重试',
+  BUSY: '已有查询正在执行，请稍后重试',
   TIMEOUT: '扫描超时，请缩短时段或改用完整请求编号'
 }
 const kind = ref('TRACE')
@@ -41,7 +41,7 @@ function search() {
     <el-alert v-if="message" type="warning" :closable="false" :title="message" />
     <template v-if="result">
       <el-alert v-if="result.code !== 'OK'" type="warning" :closable="false"
-        :title="hints[result.code] + (result.resume ? ' · 扫描位置 ' + stamp(result.resume) : '')" />
+        :title="(hints[result.code] ?? '查询未完成，请刷新后重试') + (result.resume ? ' · 扫描位置 ' + stamp(result.resume) : '')" />
       <el-table v-if="result.rows.length || result.code === 'OK'" :data="result.rows" empty-text="未找到匹配请求">
         <el-table-column label="写入时间" width="176"><template #default="{ row }">{{ stamp(row.time) }}</template></el-table-column>
         <el-table-column prop="route" label="环节" min-width="130" />

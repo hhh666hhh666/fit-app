@@ -34,6 +34,37 @@ class TrafficIT {
     }
 
     @Test
+    void invalidDatesAndUnreadableBodiesAreClientErrors() throws Exception {
+        db.update("INSERT INTO user(id,username,password_hash,admin) VALUES(80,'space_owner','x',1)");
+        String auth = "Bearer " + jwt.generateToken(80L, 0);
+        String path = "/api/admin/space/";
+        mvc.perform(post(path + "preview").header("Authorization", auth).contentType("application/json")
+                .content("""
+                        {"category":"TRAFFIC","before":"2025-02-29"}
+                        """)).andExpect(jsonPath("$.code").value(400));
+        for (String action : java.util.List.of("preview", "clean")) {
+            mvc.perform(post(path + action).header("Authorization", auth).contentType("application/json")
+                    .content("{")).andExpect(jsonPath("$.code").value(400));
+        }
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM traffic_event WHERE result_code=400", Integer.class))
+                .isEqualTo(3);
+    }
+
+    @Test
+    void performanceExcludesSpaceAndKeepsBusinessRequests() throws Exception {
+        db.update("INSERT INTO user(id,username,password_hash,admin) VALUES(81,'stats_owner','x',1)");
+        for (String action : java.util.List.of("GET /api/admin/space", "HEAD /api/admin/space",
+                "POST /api/admin/space/preview",
+                "POST /api/admin/space/clean", "GET /api/account")) {
+            db.update("INSERT INTO traffic_event(happened,kind,ip,action,result_code) VALUES(?,'API','',?,0)",
+                    TrafficMonitor.now(), action);
+        }
+        mvc.perform(get("/api/admin/analytics/performance").header("Authorization", "Bearer " + jwt.generateToken(81L, 0)))
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].action").value("GET /api/account"));
+    }
+
+    @Test
     void logsCanBeClearedSeparatelyWithoutDeletingActiveGroups() throws Exception {
         db.update("INSERT INTO user(id,username,password_hash,admin) VALUES(79,'reviewer','x',1)");
         db.update("INSERT INTO log_error_group(fingerprint,first_ms,last_ms) VALUES('a',1,1),('b',1,1)");

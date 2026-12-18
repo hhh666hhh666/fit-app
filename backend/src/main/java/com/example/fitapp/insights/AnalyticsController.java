@@ -140,6 +140,7 @@ class AnalyticsController {
                        SUM(elapsed_ms>=1000) FROM traffic_event
                 WHERE kind='API' AND happened>=? AND action NOT LIKE '% /api/admin/analytics%'
                 AND action NOT LIKE '% /api/admin/security/%' AND action NOT LIKE '% /api/admin/logs/%'
+                AND action NOT LIKE '% /api/admin/space' AND action NOT LIKE '% /api/admin/space/%'
                 GROUP BY action ORDER BY 4 DESC,2 DESC
                 """, (r, n) -> new Performance(r.getString(1), r.getLong(2), r.getLong(3),
                 r.getLong(4), r.getLong(5), r.getLong(6)), start(now().toLocalDate(), days)));
