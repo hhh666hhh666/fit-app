@@ -27,6 +27,24 @@ class TrafficIT {
     @Autowired org.apache.ibatis.session.SqlSession session;
 
     @Test
+    void firstReportAndRefreshExcludeAccountsRegisteredBeforeCollection() throws Exception {
+        db.update("INSERT INTO user(id,username,password_hash,admin,created_at) VALUES(73,'early','x',1,?)",
+                TrafficMonitor.now().minusDays(10));
+        String auth = "Bearer " + jwt.generateToken(73L, 0);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM traffic_event", Long.class)).isZero();
+        // 第一次请求完成后会写入首条事件，刷新仍然没有可观察的新用户。
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(get("/api/admin/analytics").header("Authorization", auth))
+                    .andExpect(jsonPath("$.data.retention[0].offset").value(1))
+                    .andExpect(jsonPath("$.data.retention[0].eligible").value(0))
+                    .andExpect(jsonPath("$.data.retention[0].returned").value(0))
+                    .andExpect(jsonPath("$.data.retention[1].offset").value(7))
+                    .andExpect(jsonPath("$.data.retention[1].eligible").value(0))
+                    .andExpect(jsonPath("$.data.retention[1].returned").value(0));
+        }
+    }
+
+    @Test
     void viewsRetentionAndRevocation() throws Exception {
         db.update("INSERT INTO user(id,username,password_hash,admin,created_at) VALUES(71,'fixture','x',1,?)",
                 TrafficMonitor.now().minusDays(9));
@@ -70,8 +88,14 @@ class TrafficIT {
                 .andExpect(jsonPath("$.code").value(401));
         mvc.perform(post(path).header("Authorization", auth).contentType("application/json")
                 .content(body.replace("192.0.2.3","127.0.0.1"))).andExpect(jsonPath("$.code").value(400));
-        mvc.perform(post(path).header("Authorization", auth).contentType("application/json").content(body))
-                .andExpect(jsonPath("$.code").value(0));
+        mvc.perform(post(path).header("Authorization", auth).contentType("application/json")
+                .content(body.replace("192.0.2.3", " 192.0.2.3 "))).andExpect(jsonPath("$.code").value(0));
+        mvc.perform(post("/api/admin/security/query").header("Authorization", auth)
+                .contentType("application/json").content("{\"tab\":\"blocks\",\"ip\":\" 192.0.2.3 \"}"))
+                .andExpect(jsonPath("$.data.rows[0].ip").value("192.0.2.3"));
+        mvc.perform(post("/api/admin/security/query").header("Authorization", auth)
+                .contentType("application/json").content("{\"tab\":\"alerts\"}"))
+                .andExpect(jsonPath("$.code").value(400));
         mvc.perform(post("/api/auth/login").with(req -> { req.setRemoteAddr("192.0.2.3"); return req; }))
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/admin/security/query").header("Authorization", auth)

@@ -31,8 +31,7 @@ class SecurityController {
     @PostMapping("/query")
     Result<Page> query(@RequestBody Search query, HttpServletRequest request) {
         String current = address.get(request);
-        String ip = query.ip() == null || query.ip().isBlank() ? "" : ClientAddress.require(query.ip().trim());
-        var from = AnalyticsController.start(now().toLocalDate(), query.days());
+        String ip = query.ip() == null || query.ip().isBlank() ? "" : ClientAddress.require(query.ip());
         long cursor = query.before() == null ? Long.MAX_VALUE : query.before();
         if ("blocks".equals(query.tab())) {
             var rows = db.query("""
@@ -42,6 +41,7 @@ class SecurityController {
                     "已封禁", null, 0, null, 1, true), ip, ip, query.before() == null ? 0 : Math.max(0, cursor));
             return page(current, rows, query.before() == null ? 50 : cursor + 50);
         }
+        var from = AnalyticsController.start(now().toLocalDate(), query.days());
         List<Entry> rows;
         if ("alerts".equals(query.tab())) {
             // 北京时间固定十分钟窗口。先按来源聚合，再按各组最新记录分页。

@@ -215,5 +215,15 @@ test('浏览器首屏只算一次，心跳不增加浏览量，登录后换用�
   assert.equal(events[2].url, '/api/traffic/view')
   assert.equal(events[0].body.visitor, events[2].body.visitor)
   assert.equal(events[2].body.source, 'search.example')
+  for (const referrer of ['https://[2001:db8::1]/private', 'invalid url', 'https://site.example/private',
+    'https://' + 'a'.repeat(45) + '.' + 'b'.repeat(45) + '.example/']) {
+    doc.referrer = referrer
+    const before = events.length
+    currentRoute.value = { path: '/pages/home/index', fullPath: '/pages/home/index?n=' + before }
+    navigate()
+    assert.equal(events.length, before + 1)
+    assert.equal(events[before].body.source, '')
+    assert.equal(events[before].body.pulse, false)
+  }
   assert.doesNotMatch(JSON.stringify(events), /private|authenticated/)
 })

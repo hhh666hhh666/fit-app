@@ -11,6 +11,17 @@ function visitorId() {
   return id
 }
 
+function sourceHost() {
+  if (!document.referrer) return ''
+  try {
+    const referrer = new URL(document.referrer)
+    if (referrer.origin !== location.origin && /^[a-zA-Z0-9.-]{1,80}$/.test(referrer.hostname)) {
+      return referrer.hostname
+    }
+  } catch { /* 来源格式异常时仍记录本次浏览 */ }
+  return ''
+}
+
 // 只看完成的路由切换。前台心跳更新在线时间，不增加 PV，不触发业务重试或登录跳转。
 export function trackViews(router: Router) {
   let last = ''
@@ -22,10 +33,8 @@ export function trackViews(router: Router) {
       else if (!pulse) return
       const page = route.path.slice(1) || 'pages/home/index'
       const token = uni.getStorageSync('fitapp_token')
-      const referrer = document.referrer && new URL(document.referrer)
-      const source = referrer && referrer.origin !== location.origin ? referrer.hostname.slice(0, 80) : ''
       const body = JSON.stringify({
-        visitor: visitorId(), page, source, zone: Intl.DateTimeFormat().resolvedOptions().timeZone || '', pulse
+        visitor: visitorId(), page, source: sourceHost(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone || '', pulse
       })
       last = route.fullPath
       void fetch(API_BASE + (token ? '/traffic/view' : '/traffic/public'), {

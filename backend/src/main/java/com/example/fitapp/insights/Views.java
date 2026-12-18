@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Clock;
 import java.time.ZoneId;
 import java.util.*;
 
@@ -59,13 +60,15 @@ class Views {
                 @NotNull @Pattern(regexp = "[a-zA-Z0-9.-]{0,80}") String source,
                 @NotNull @Size(max = 64) String zone, boolean pulse) {}
 
-    private synchronized boolean allowed(String ip) {
-        long bucket = System.currentTimeMillis() / 60000;
+    synchronized boolean allowed(String ip, Clock clock) {
+        // 持锁后再读时间，避免跨分钟排队的请求将计数窗口切回上一分钟。
+        long bucket = clock.millis() / 60000;
         if (minute != bucket) {
             rates.clear();
             minute = bucket;
         }
-        return rates.size() < 4096 && rates.merge(ip, 1, Integer::sum) <= 120;
+        if (rates.size() >= 4096 && !rates.containsKey(ip)) return false;
+        return rates.merge(ip, 1, Integer::sum) <= 120;
     }
 
     @PostMapping({"/api/traffic/public", "/api/traffic/view"})
@@ -73,7 +76,7 @@ class Views {
         String page = PAGES.get(view.page());
         if (page == null) return Result.fail(400, "未知页面");
         String ip = address.get(req);
-        if (!allowed(ip)) return Result.fail(429, "上报频率过高");
+        if (!allowed(ip, Clock.systemUTC())) return Result.fail(429, "上报频率过高");
         var time = now();
         Long actor = UserContext.getUserId();
         if (view.pulse()) {

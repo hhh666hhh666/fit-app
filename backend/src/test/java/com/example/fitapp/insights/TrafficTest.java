@@ -4,7 +4,10 @@ import com.example.fitapp.common.BusinessException;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -23,10 +26,39 @@ class TrafficTest {
     }
 
     @Test
+    void trustComparesNormalizedAddressesAndNeverTrustsInvalidPeers() {
+        var request = new MockHttpServletRequest();
+        request.addHeader("X-Real-IP", "203.0.113.9");
+        request.setRemoteAddr("2001:db8:0:0:0:0:0:1");
+        assertThat(new ClientAddress("2001:db8::1").get(request)).isEqualTo("203.0.113.9");
+        request.setRemoteAddr("2001:db8::1");
+        assertThat(new ClientAddress("2001:db8:0:0:0:0:0:1").get(request)).isEqualTo("203.0.113.9");
+        request.setRemoteAddr("invalid");
+        assertThat(new ClientAddress("invalid").get(request)).isEmpty();
+    }
+
+    @Test
+    void existingIpsKeepTheirQuotaWhenTheMinuteIsFull() {
+        var views = new Views(null, null);
+        var current = Clock.fixed(Instant.ofEpochSecond(119), ZoneOffset.UTC);
+        var next = Clock.fixed(Instant.ofEpochSecond(120), ZoneOffset.UTC);
+        for (int n = 0; n < 4096; n++) assertThat(views.allowed("ip" + n, current)).isTrue();
+        assertThat(views.allowed("extra", current)).isFalse();
+        for (int n = 1; n < 120; n++) assertThat(views.allowed("ip0", current)).isTrue();
+        assertThat(views.allowed("ip0", current)).isFalse();
+        assertThat(views.allowed("ip1", current)).isTrue();
+        assertThat(views.allowed("extra", next)).isTrue();
+        assertThat(views.allowed("ip0", next)).isTrue();
+    }
+
+    @Test
     void exactIpKeysAndInvalidInput() {
         assertThat(ClientAddress.require("2001:db8::1")).isEqualTo(ClientAddress.require("2001:db8:0:0:0:0:0:1"));
         assertThat(ClientAddress.require("::ffff:192.0.2.12")).isEqualTo("192.0.2.12");
-        for (String bad : new String[]{"localhost", "127.1", "300.2.3.4", "::1%en1", "0.0.0.0/0", ""}) {
+        assertThat(ClientAddress.require(" 255.0.255.1 ")).isEqualTo("255.0.255.1");
+        for (String bad : new String[]{"localhost", "127.1", "300.2.3.4", "999.999.999.999", "0.0.0.256",
+                "010.0.0.1", "1.00.2.3", "1.2.3.4.", "::ffff:192.0.2.256", "::ffff:010.0.0.1",
+                "1:::2", "::1%en1", "0.0.0.0/0", "", null}) {
             assertThatThrownBy(() -> ClientAddress.require(bad)).isInstanceOf(BusinessException.class);
         }
     }

@@ -82,11 +82,10 @@ class AnalyticsController {
             if (features.stream().noneMatch(item -> item.label().equals(feature))) features.add(new Item(feature, 0));
         }
         features.sort(Comparator.comparingLong(Item::total).reversed());
-        LocalDate cohort = first == null || first.toLocalDate().isBefore(from) ? from : first.toLocalDate();
         return Result.success(new Summary(measured, first, count("SELECT COUNT(*) FROM user"),
                 count("SELECT COUNT(DISTINCT visitor) FROM traffic_event WHERE last_seen>=?", measured.minusMinutes(5)),
                 totals[0], totals[1], totals[2], totals[3], List.copyOf(daily.values()),
-                List.of(retention(cohort, today, 1), retention(cohort, today, 7)),
+                retention(first, from, today),
                 distribution("action", from), distribution("source_name", from), distribution("device", from),
                 regions(from), distribution("zone_name", from), features, monitor.lost()));
     }
@@ -112,6 +111,12 @@ class AnalyticsController {
 
     private List<Item> items(String sql, LocalDate from) {
         return db.query(sql, (r, n) -> new Item(r.getString(1), r.getLong(2)), from);
+    }
+
+    private List<Retention> retention(LocalDateTime first, LocalDate from, LocalDate today) {
+        if (first == null) return List.of(new Retention(1, 0, 0), new Retention(7, 0, 0));
+        LocalDate cohort = first.toLocalDate().isBefore(from) ? from : first.toLocalDate();
+        return List.of(retention(cohort, today, 1), retention(cohort, today, 7));
     }
 
     private Retention retention(LocalDate from, LocalDate today, int offset) {
