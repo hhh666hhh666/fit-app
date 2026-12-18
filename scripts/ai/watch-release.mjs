@@ -38,7 +38,7 @@ function evidenceSteps(log, version) {
     if (header.startsWith('##[group]Run ssh ')) {
       // 命令续行可能带原始 ANSI 颜色码或 gh 转义后的 ^[[。
       const matches = group.slice(1, end).some(({ text }) =>
-        text.replace(/(?:\^\[|\x1b)\[[\d;]*m/g, '').trim() === command);
+        [command, command + ' | tee "$RUNNER_TEMP/fit-deploy.log"'].includes(text.replace(/(?:\^\[|\x1b)\[[\d;]*m/g, '').trim()));
       if (!matches) continue;
       step = deploy;
     } else if (header.startsWith('##[group]Run bash scripts/ci-verify-restore.sh ')) {

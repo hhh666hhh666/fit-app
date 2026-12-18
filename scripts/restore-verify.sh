@@ -11,7 +11,7 @@
 #
 # 判据（刻意不比对「行数与线上库相等」——备份比当前早，本来就该不同）：
 #   ① 导入全过程无错误（set -e + 管道失败可见）；
-#   ② 恢复出来的表数量与线上库一致（结构没漂）；
+#   ② 恢复出的表名及结构与备份时一致，旧备份仍严格比对当前库；
 #   ③ 预置数据表 food 非空（dump 若被截断成空壳，这里会兜住）。
 set -euo pipefail
 
@@ -20,7 +20,7 @@ ENV_FILE="${ENV_FILE:-$SERVER_ROOT/.env}"
 MYSQL_CONTAINER="${MYSQL_CONTAINER:-quizzy-mysql}"
 BACKUP_DIR="${BACKUP_DIR:-$SERVER_ROOT/backups/db}"
 DB="${DB_NAME:-fit_app}"
-VERIFY_DB="${VERIFY_DB:-fit_app_verify}"
+VERIFY_DB="${VERIFY_DB:-fit_app_verify_${BASHPID}_${RANDOM}}"
 
 ROOT_PW=$(sed -n 's/^MYSQL_ROOT_PASSWORD=//p' "$ENV_FILE" | head -1)
 if [ -z "$ROOT_PW" ]; then
@@ -32,7 +32,7 @@ DUMP="${1:-}"
 if [ -z "$DUMP" ]; then
   DUMP=$(ls -1t "$BACKUP_DIR"/${DB}-*.sql.gz 2>/dev/null | head -1 || true)
 fi
-if [ -z "$DUMP" ] || [ ! -f "$DUMP" ]; then
+if [ -z "$DUMP" ] || [ ! -f "$DUMP" ] || [ -L "$DUMP" ]; then
   echo "❌ 找不到要演练的备份文件（看 $BACKUP_DIR）" >&2
   exit 1
 fi
@@ -56,36 +56,42 @@ fi
 export MYSQL_PWD="$ROOT_PW"
 MY() { docker exec -i -e MYSQL_PWD "$MYSQL_CONTAINER" mysql -uroot --default-character-set=utf8mb4 "$@"; }
 
+source "$(dirname "$0")/backup-schema.sh"
+manifest=$(gzip -dc -- "$DUMP" | awk '/^-- fit-app-schema-/ {print}')
+if [[ -n $manifest ]]; then
+  [[ $manifest =~ ^--\ fit-app-schema-v1\ [1-9][0-9]*\ [0-9a-f]{64}$ ]] || { echo "备份结构摘要无效" >&2; exit 1; }
+elif [[ ${REQUIRE_MANIFEST:-0} == 1 ]]; then
+  echo "本次部署备份缺少结构摘要" >&2
+  exit 1
+fi
+
 # 临时库用完即删——异常路径也要清掉，别在共享实例上留垃圾
 cleanup() { MY -e "DROP DATABASE IF EXISTS \`$VERIFY_DB\`;" >/dev/null 2>&1 || true; }
-trap cleanup EXIT
 
 echo "==> 演练对象：$DUMP（$(du -h "$DUMP" | cut -f1)）"
 
-cleanup
 MY -e "CREATE DATABASE \`$VERIFY_DB\` DEFAULT CHARACTER SET utf8mb4;"
+trap cleanup EXIT
 
 echo "==> 灌入临时库 $VERIFY_DB"
 gunzip -c "$DUMP" | MY "$VERIFY_DB"
 
-# 判据 ②：表数量一致
-CUR_TABLES=$(MY -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$DB'")
-RES_TABLES=$(MY -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$VERIFY_DB'")
-if [ "$CUR_TABLES" != "$RES_TABLES" ]; then
-  echo "❌ 表数量不一致：线上库 $CUR_TABLES 张，恢复库 $RES_TABLES 张——dump 可能缺表" >&2
-  exit 1
+# 判据 ②：新版本增删表、改列均不影响本次备份的结构基线。
+names=$(MY -BN "$VERIFY_DB" -e 'SHOW TABLES')
+actual=$(schema_manifest "$VERIFY_DB" "$names")
+if [[ -z $manifest ]]; then
+  echo "旧备份无摘要，严格比对当前业务库"
+  live=$(MY -BN "$DB" -e 'SHOW TABLES')
+  expected=$(schema_manifest "$DB" "$live")
+else
+  expected=${manifest#-- fit-app-schema-v1 }
 fi
-names=$(MY -BN "$DB" -e 'SHOW TABLES')
-[[ "$names" == "$(MY -BN "$VERIFY_DB" -e 'SHOW TABLES')" ]] || exit 1
-ddl() { MY -BN "$1" -e "SHOW CREATE TABLE \`$2\`" | sed -E 's/ AUTO_INCREMENT=[0-9]+//g; s/ CHARACTER SET ([a-z0-9]+) COLLATE \1_/ COLLATE \1_/g'; }
-while read -r table; do
-  [[ $table =~ ^[a-zA-Z0-9_]+$ ]] || exit 1
-  original=$(ddl "$DB" "$table")
-  restored=$(ddl "$VERIFY_DB" "$table")
-  [[ $original == "$restored" ]] || { echo "结构不一致 $table" >&2; exit 1; }
+[[ $actual == "$expected" ]] || { echo "恢复库表数量或结构不一致" >&2; exit 1; }
+RES_TABLES=${actual%% *}
+while IFS= read -r table; do
   case "${table,,}" in
     log_error_group|log_error_event|log_audit|traffic_event)
-      [[ $(MY -BN "$VERIFY_DB" -e "SELECT COUNT(*) FROM $table") == 0 ]] || exit 1 ;;
+      [[ $(MY -BN "$VERIFY_DB" -e "SELECT COUNT(*) FROM $table" </dev/null) == 0 ]] || { echo "恢复库包含日志或访问明细" >&2; exit 1; } ;;
   esac
 done <<< "$names"
 echo "✅ 表数量一致：$RES_TABLES 张"
@@ -97,13 +103,5 @@ if [ "$FOOD_ROWS" -le 0 ]; then
   exit 1
 fi
 echo "✅ 预置食物库非空：$FOOD_ROWS 行"
-
-# 附：各表行数对照。**只展示、不判失败**——备份比当前早，条数本就该不同。
-echo "==> 各表行数（线上库 / 恢复库；不相等是正常的，仅供参考）"
-for t in $(MY -N -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$DB' ORDER BY table_name"); do
-  a=$(MY -N -e "SELECT COUNT(*) FROM \`$DB\`.\`$t\`")
-  b=$(MY -N -e "SELECT COUNT(*) FROM \`$VERIFY_DB\`.\`$t\`")
-  printf "  %-24s %8s / %8s\n" "$t" "$a" "$b"
-done
 
 echo "✅ 恢复演练通过：这份备份可以恢复成可用的库"

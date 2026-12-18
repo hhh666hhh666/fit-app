@@ -49,20 +49,11 @@ npm run build
 
 ## 技术日志
 
-第二阶段在 `backend` 执行 `mvn verify`，使用 Docker 启动一次性 MySQL，运行 [LogCenterIT](../../backend/src/test/java/com/example/fitapp/diagnostics/LogCenterIT.java) 和 [LogCenterTest](../../backend/src/test/java/com/example/fitapp/diagnostics/LogCenterTest.java)。另在仓库根执行 `bash scripts/test-log-mysql.sh`，验证巡检保留跨 UTC 日界和旧到期数据、转储失败、恢复结构和业务关联。生产启用及续期前须独立核验实际副本。见[第二阶段验收归档](../todo/archive/2026-12-14-TODO-日志中心验收.md)。
+第二阶段在 `backend` 执行 `mvn verify`，使用 Docker 启动一次性 MySQL，运行 [LogCenterIT](../../backend/src/test/java/com/example/fitapp/diagnostics/LogCenterIT.java) 和 [LogCenterTest](../../backend/src/test/java/com/example/fitapp/diagnostics/LogCenterTest.java)。另在仓库根执行 `bash scripts/test-log-mysql.sh`，验证巡检保留跨 UTC 日界和旧到期数据、转储失败、恢复结构和业务关联。生产启用前须独立核验实际副本。见[第二阶段验收归档](../todo/archive/2026-12-14-TODO-日志中心验收.md)。
 
 [数据空间单测](../../backend/src/test/java/com/example/fitapp/insights/TrafficTest.java)验证目录占用、文件替换、归档边界和按日期分批的顺序。[隔离库测试](../../backend/src/test/java/com/example/fitapp/insights/TrafficIT.java)在业务迁移后另外加载日志迁移，覆盖权限、凭证重放、跨管理员、截止日期、无效日期和 JSON、预览后新增项、空组约束及性能排行排除数据空间接口。只在专用测试库运行。
 
-[留期测试](../../backend/src/test/java/com/example/fitapp/diagnostics/RetentionProofTest.java)覆盖格式边界、换证、队列和迟到巡检。[迁移测试](../../backend/src/test/java/com/example/fitapp/diagnostics/MigrationCheckTest.java)模拟连接阻塞、SQL 拒绝和检查中换证。集成测试仅在一次性 MySQL 中切换过期参数、自动清理、普通和慢日志，另起关闭 binlog 的实例验证旧证明。禁止在共享实例运行配置变化实验。
-
-按[签发规则](../../deploy/README.md#留期证明的签发和续期)用合成清单演练。假设其余项有完整证据，按 UTC 整天比较，针对每一行独立判断。
-
-| 清单与历史 | 运维判定 |
-|---|---|
-| 首次，仅有活动分片，已打开 35 天 | 记录初始清单并跟进自然轮转 |
-| 已关闭分片最后修改距今 31 天，到期后没有刷新或启动，前次清单连续 | 保留等待记录，续期不能重置 |
-| 同一分片到期后已重启仍在，或无法证实此间是否重启 | 拒签或撤销 |
-| 轮转正常，但无法确认云快照是否包含数据盘 | 拒签或撤销 |
+[索引测试](../../backend/src/test/java/com/example/fitapp/diagnostics/LogIndexTest.java)覆盖人工暂停、过期队列与迟到巡检。[容量测试](../../backend/src/test/java/com/example/fitapp/insights/VolumeTest.java)覆盖跨日与重启、30 天窗口及低空间保护。用模拟数据检查 10、5、2、1 GiB 边界和告警恢复，禁止填满实际磁盘。
 
 专用账号切换前跑 `bash scripts/test-log-deploy.sh` 和 `bash scripts/test-log-mysql.sh`。后者先用示例环境渲染生产编排，再在无外网的一次性 MySQL 中验证缺库、首次创建、拒绝覆盖、错密、同名账号、额外授权和相似库名隔离。测试凭据不接触生产。`LogCenterIT` 收回测试镜像的默认授权，按[库级清单](../../backend/src/test/resources/fit-service.sql)运行两套 Flyway 和索引读写。修改授权时同步核对[宿主脚本](../../scripts/server-app-db.sh)与该清单。
 
@@ -80,7 +71,7 @@ npm run build
 
 本次日志首期发布采用 MuMu 模拟器中独立 APK 的 Android WebView 测试结果，实体手机差异留待日常使用观察。A7 采用 Docker 限额下的三轮开关对照，保留原性能预算。同规格整机未实测，启用后继续观察内存和磁盘竞争。详见[验收记录](../todo/archive/2026-12-13-TODO-日志首期验收.md)。
 
-自动留期在 Linux 运行 `python3 -B scripts/test-log-renew.py` 和 `python3 -B scripts/test-log-renew-mysql.py`。前者用临时目录和固定时间覆盖启用、续期边界、过期重试、清理恢复、隐私阻断及轮转证据，后者在一次性 MySQL 8 中验证实际元数据查询和授权变化。运行 `bash scripts/test-log-deploy.sh` 检查重复安装。后端 `RetentionProofTest` 验证旧证明兼容、失败时间、并发换证和自动恢复。上线时另核验[宿主复核与状态页](../../deploy/README.md#自动续期与恢复)，不要对生产注入故障。
+在隔离 MySQL 演练备份后增表和改列，恢复仍须通过。缺表、同表改列、混入访问明细和重复摘要均须失败。发布模式还须拒绝缺少摘要或无法确定本次备份的情况。
 
 ## 文档检查脚本
 

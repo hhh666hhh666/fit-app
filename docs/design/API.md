@@ -113,7 +113,7 @@
 
 | 接口 | 约定 |
 |---|---|
-| GET 根路径 | 返回采样时间、本站 MySQL 基表的数据与索引分配字节及估计行数、图片和当前日志目录的文件数、字节数及所在卷可用字节。不可读目录为空，不返回路径。 |
+| GET 根路径 | 返回采样时间、本站 MySQL 基表的数据与索引分配字节及估计行数、图片和当前日志目录的文件数、字节数及所在卷可用字节和总字节 `total`。`history` 为日志卷近 30 天按北京时间每日首次采样的日期 `day` 和已用字节 `used`，缺失天跳过。`limiting` 标明访问统计是否处于低空间保护。不可读目录为空，不返回路径。 |
 | POST `/preview` | 提交 `category` 和北京时间 `before`（YYYY-MM-DD，不含当天，最晚明天）。返回一次性 `ticket`、本批 `count`、是否还有更多 `more`、归档字节 `fileBytes`。每批最多 5000 项，每位管理员仅最近一次预览有效，5 分钟过期。 |
 | POST `/clean` | 提交 `ticket` 和 `confirmation`（必须为“永久删除”）。仅删除预览选中的仍符合条件的记录或归档，返回 `removed` 与 `skipped`。确认无效返回业务码 409，需重新预览。 |
 
@@ -126,8 +126,8 @@
 | 方法和路径 | 请求和结果 |
 |---|---|
 | GET `/overview` | 北京时间当天已覆盖区间的请求、异常、慢请求和逐小时异常次数。停采返回缺测 |
-| GET `/status` | 采集、磁盘、两类巡检与本进程索引丢弃摘要。兼容字段 `evicted` 恒为 0。巡检时间用 Unix 秒。留期摘要 `renewal` 仅返回结果码 `code`、最近通过秒 `checked`、失效秒 `expires`，未知时间可空。见[复核处理](../../deploy/README.md#自动续期与恢复) |
-| POST `/errors` | `start,end` 最多 14 天。可选 `source,server,client,type,route,state` 等值筛选。`page` 从 1 开始，`size` 默认 50、最大 100。返回匹配次数、累计次数、最近匹配及当前版本。加 `group` 返回该组白名单明细，复制前重新请求 |
+| GET `/status` | 采集、磁盘、客户端上报开关 `receive`、两类巡检与本进程索引丢弃摘要。巡检时间用 Unix 秒。取消留期字段，索引暂停时仍可读取健康摘要。 |
+| POST `/errors` | `start,end` 最多 14 天。可选 `source,server,client,type,route,state` 等值筛选。`page` 从 1 开始，`size` 默认 50、最大 100。返回匹配次数、累计次数、最近匹配及当前版本。加 `group` 返回该组白名单明细，复制前重新请求。兼容字段 `evicted` 恒为 0 |
 | POST `/state` | 仅收 `group,state,revision`，目标状态为 `PENDING`、`RESOLVED` 或 `IGNORED`。必须带 Bearer、唯一可信 Origin，存在 Sec-Fetch-Site 时必须为 same-origin |
 | POST `/requests` | `kind` 取 TRACE、ERROR 或 OPERATION，`id` 为完整编号，`start,end` 按写入时间，最多 24 小时。返回访问终态，操作编号主体不明或扫描不全返回 UNVERIFIED。另有 OK、PARTIAL、BUSY、TIMEOUT |
 

@@ -20,10 +20,11 @@ import java.util.List;
 class SpaceController {
     private final JdbcTemplate db;
     private final PhotoStorage photos;
+    private final Volume volume;
 
     record Table(String name, long dataBytes, long indexBytes, long estimatedRows) {}
-    record Directory(long files, long bytes, long available) {}
-    record Usage(LocalDateTime measured, List<Table> tables, Directory uploads, Directory logs) {}
+    record Directory(long files, long bytes, long available, long total) {}
+    record Usage(LocalDateTime measured, List<Table> tables, Directory uploads, Directory logs, List<Volume.Sample> history, boolean limiting) {}
 
     @GetMapping
     Result<Usage> usage() {
@@ -32,7 +33,8 @@ class SpaceController {
                 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'
                 ORDER BY data_length+index_length DESC, table_name
                 """, (rs, n) -> new Table(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4)));
-        return Result.success(new Usage(TrafficMonitor.now(), tables, measure(photos.root()), measure(Path.of("/data/logs"))));
+        return Result.success(new Usage(TrafficMonitor.now(), tables, measure(photos.root()),
+                measure(Path.of("/data/logs")), volume.history(), volume.low()));
     }
 
     // 无法读取的卷单独标为未知。不返回文件路径，不跟随链接，轮换期间允许文件消失。
@@ -59,7 +61,8 @@ class SpaceController {
         try {
             Counter counter = new Counter();
             Files.walkFileTree(root, counter);
-            return new Directory(counter.count, counter.bytes, Files.getFileStore(root).getUsableSpace());
+            var disk = Files.getFileStore(root);
+            return new Directory(counter.count, counter.bytes, disk.getUsableSpace(), disk.getTotalSpace());
         } catch (IOException | SecurityException unavailable) {
             return null;
         }

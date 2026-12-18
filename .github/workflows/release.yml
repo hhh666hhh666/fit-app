@@ -242,19 +242,20 @@ jobs:
           # 备份与恢复脚本随发版一起送（ADR 0026）：server-deploy.sh 在 up -d 之前会检查
           # ./backup-mysql.sh 是否**可执行**，所以下面必须补 chmod——scp 不保留执行位。
           scp scripts/server-deploy.sh scripts/server-rollback.sh scripts/server-compose.sh scripts/server-app-db.sh \
-            scripts/backup-mysql.sh scripts/backup-monitored.sh scripts/server-alerts.py scripts/backup-system-mysql.sh scripts/backup-uploads.sh \
+            scripts/backup-schema.sh scripts/backup-mysql.sh scripts/backup-monitored.sh scripts/server-alerts.py scripts/backup-system-mysql.sh scripts/backup-uploads.sh \
             scripts/backup-to-oss.sh scripts/restore-verify.sh scripts/server-install-cron.sh \
-            scripts/server-logs.py scripts/server-log-renew.py scripts/server-logs.sh scripts/server-log-clean.sh scripts/server-log-db-clean.sh \
+            scripts/server-logs.py scripts/server-logs.sh scripts/server-log-clean.sh scripts/server-log-db-clean.sh \
             "${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }}:/srv/fit-app/compose/scripts/"
           ssh "${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }}" \
             'chmod +x /srv/fit-app/compose/scripts/*.sh /srv/fit-app/compose/scripts/server-logs.py'
 
       - name: 执行部署
+        shell: bash
         run: |
           ssh "${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }}" \
-            "bash /srv/fit-app/compose/scripts/server-deploy.sh '${{ needs.version.outputs.image_tag }}'"
+            "bash /srv/fit-app/compose/scripts/server-deploy.sh '${{ needs.version.outputs.image_tag }}'" | tee "$RUNNER_TEMP/fit-deploy.log"
 
-      # 部署前已强制备份，部署后用最新备份做恢复演练。
+      # 只演练本次部署前生成的备份，避免与定时备份混淆。
       # 「dump 导出成功」不等于「能恢复」，只有真灌进临时库跑通才算数（ADR 0026）。
       #
       # ⚠️ continue-on-error：这一步是**体检**，不是发布的成败判据——走到这里部署已经完成了，
@@ -262,7 +263,7 @@ jobs:
       #    于是整个 run 标红，而部署其实完全成功）。脚本里另有体积闸，过大的 dump 会跳过演练。
       - name: 验证备份可恢复
         continue-on-error: true
-        run: bash scripts/ci-verify-restore.sh "${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }}"
+        run: bash scripts/ci-verify-restore.sh "${{ env.DEPLOY_USER }}@${{ env.DEPLOY_HOST }}" "$RUNNER_TEMP/fit-deploy.log"
 
       - name: 清理私钥
         if: always()

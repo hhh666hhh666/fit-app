@@ -77,43 +77,6 @@ class LogCenterIT {
     }
 
     @Test
-    void legacyProofOnlyAllowsZeroOnIsolatedServerWithoutBinlog() throws Exception {
-        try (var isolated = new MySQLContainer<>("mysql:8").withCommand("--skip-log-bin")) {
-            isolated.start();
-            var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                    isolated.getJdbcUrl(), isolated.getUsername(), isolated.getPassword());
-            long now = System.currentTimeMillis() / 1000;
-            var status = new LogStatus(root);
-            Files.writeString(root.resolve("retention"), now + " " + (now+3600) + " 0 0 0 0 0 0 0");
-            assertThat(status.migrate(source)).isFalse();
-            Files.writeString(root.resolve("file"), "file " + (now - now%3600) + " " + now + " " + now + " OK 0");
-            Files.writeString(root.resolve("db"), "db " + (now - (now-300)%3600) + " " + now + " 0 DISABLED 0");
-            assertThat(status.migrate(source)).isTrue();
-        }
-    }
-
-    private static void setGlobal(String setting) throws Exception {
-        var result = mysql.execInContainer("bash", "-c",
-                "MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\" mysql -uroot -e 'SET GLOBAL " + setting + "'");
-        assertThat(result.getExitCode()).isZero();
-    }
-
-    private void drift(LogStatus status, String change, String restore) throws Exception {
-        var guard = new LogIndex(status, index, true);
-        try {
-            guard.inspect();
-            assertThat(guard.ready()).isTrue();
-            setGlobal(change);
-            assertThat(status.migrate(db.getDataSource())).isFalse();
-            guard.inspect();
-            assertThat(guard.ready()).isFalse();
-        } finally {
-            setGlobal(restore);
-            guard.close();
-        }
-    }
-
-    @Test
     void migrationQueueTransitionsAndCapacity() throws Exception {
         assertThat(db.queryForObject("SELECT CURRENT_USER()", String.class)).isEqualTo("fit_service@%");
         assertThat(db.queryForObject("""
@@ -122,23 +85,15 @@ class LogCenterIT {
         var status = new LogStatus(root);
         assertThat(status.migrate(db.getDataSource())).isFalse();
         long now = System.currentTimeMillis(), at = now / 1000;
-        Files.writeString(root.resolve("retention"), at + " " + (at+3600) + " 720 0 0 0 0 0 0");
-        assertThat(status.migrate(db.getDataSource())).isFalse();
         assertThat(db.queryForList("SHOW TABLES LIKE 'log_error_%'")).isEmpty();
-        Files.writeString(root.resolve("retention"), at + " " + (at+3600) + " 0 0 0 0 0 0 0");
         Files.writeString(root.resolve("file"), "file " + (at - at%3600) + " " + at + " " + at + " OK 0");
         Files.writeString(root.resolve("db"), "db " + (at - (at-300)%3600) + " " + at + " 0 DISABLED 0");
-        assertThat(status.migrate(db.getDataSource())).isFalse();
-        Files.writeString(root.resolve("retention"), "recovery-v1 " + at + " " + (at+3600) + " 2592000 0 0 0 0 0 0");
+
         assertThat(status.migrate(db.getDataSource())).isTrue();
         assertThat(status.migrate(db.getDataSource())).isFalse();
         Files.createFile(root.resolve("db-required"));
         Files.writeString(root.resolve("db"), "db " + (at - (at-300)%3600) + " " + at + " " + at + " OK 0");
         assertThat(status.migrate(db.getDataSource())).isTrue();
-        drift(status, "binlog_expire_logs_seconds=2591999", "binlog_expire_logs_seconds=2592000");
-        drift(status, "binlog_expire_logs_auto_purge=OFF", "binlog_expire_logs_auto_purge=ON");
-        drift(status, "general_log=ON", "general_log=OFF");
-        drift(status, "slow_query_log=ON", "slow_query_log=OFF");
         var guard = new LogIndex(status, index, true);
         try {
             guard.inspect();
@@ -188,8 +143,8 @@ class LogCenterIT {
                     FROM log_error_group a CROSS JOIN log_error_group b LIMIT 19897""",group,now+3600000);
             assertThat(index.append(event("get.account","dev",now),lease)).isEqualTo(ErrorIndex.Saved.OK);
             assertThat(db.queryForObject("SELECT COUNT(*) FROM log_error_event",Integer.class)).isEqualTo(20001);
-            // 只重置自增值时必须先撤销证明，旧索引仍有数据也不可访问。
-            Files.delete(root.resolve("retention"));
+            // 恢复或重置自增值前暂停索引，旧授权不可继续使用。
+            Files.createFile(root.resolve("index-paused"));
             assertThat(guard.ready()).isFalse();
             db.execute("CREATE TABLE fixture_account(id INT AUTO_INCREMENT PRIMARY KEY) AUTO_INCREMENT=90");
             db.execute("ALTER TABLE fixture_account AUTO_INCREMENT=1");
@@ -206,6 +161,7 @@ class LogCenterIT {
         } finally {
             guard.close();
         }
+        Files.delete(root.resolve("index-paused"));
         verifyExtra(status);
     }
 
@@ -216,11 +172,9 @@ class LogCenterIT {
         var guard = new LogIndex(status, index, true);
         try {
             Files.createFile(root.resolve("extra-approved"));
-            Files.writeString(root.resolve("retention"), "recovery-v1 " + at + " " + (at+3600) + " 2592000 0 0 0 0 0 0");
             status.extraMigration = true;
             assertThat(status.migrate(db.getDataSource())).isTrue();
             Files.createFile(root.resolve("audit-required"));
-            Files.writeString(root.resolve("retention"), "auto-v1 " + at + " " + at + " " + (at+3600) + " " + at + " OK");
             guard.inspect();
             var lease = guard.requireReady();
             var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(ReportingTest.BODY);

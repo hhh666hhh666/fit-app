@@ -5,8 +5,8 @@ import { ElMessage } from 'element-plus'
 import { useLoad } from './logs/logs'
 
 interface Table { name: string; dataBytes: number; indexBytes: number; estimatedRows: number }
-interface Directory { files: number; bytes: number; available: number }
-interface Usage { measured: string; tables: Table[]; uploads?: Directory; logs?: Directory }
+interface Directory { files: number; bytes: number; available: number; total: number }
+interface Usage { measured: string; tables: Table[]; uploads?: Directory; logs?: Directory; limiting: boolean; history: { day: string; used: number }[] }
 
 const names: Record<string, string> = {
   user: '用户', user_profile: '个人资料', user_setting: '偏好设置', agent_token: '访问令牌',
@@ -29,6 +29,29 @@ function size(bytes: number) {
 
 const data = ref<Usage>()
 const { busy, message, run } = useLoad()
+const capacity = computed(() => {
+  const logs = data.value?.logs
+  if (!logs?.total) return
+  const free = logs.available / 2 ** 30
+  if (free < 1) return { type: 'error', text: '不足 1 GiB，请立即释放空间。部分采集将暂停。' } as const
+  if (free < 2) return { type: 'error', text: '不足 2 GiB，已达到邮件告警阈值，请尽快释放空间。' } as const
+  if (free < 5) return { type: 'warning', text: '不足 5 GiB，建议检查大表和日志归档。' } as const
+  if (free < 10) return { type: 'info', text: '不足 10 GiB，请关注近期用量变化。' } as const
+})
+function delta(bytes: number) {
+  return bytes === 0 ? '持平' : (bytes > 0 ? '+' : '−') + size(Math.abs(bytes))
+}
+const samples = computed(() => {
+  const days = data.value?.history || []
+  return days.map((day, n) => ({
+    ...day, change: n ? delta(day.used - days[n - 1]!.used) : '—'
+  })).reverse()
+})
+const growth = computed(() => {
+  const days = samples.value
+  return days.length > 1 ? days[days.length - 1]!.day.slice(5) + ' 至 ' + days[0]!.day.slice(5) +
+    ' 占用变化 ' + delta(days[0]!.used - days[days.length - 1]!.used) : '等待更多采样'
+})
 const directories = [
   { key: 'uploads', title: '图片与缩略图' }, { key: 'logs', title: '技术日志文件' }
 ] as const
@@ -122,6 +145,30 @@ onMounted(load)
     <el-alert v-if="message" type="error" :title="message" :closable="false" />
     <template v-if="data">
       <p>访问与安全记录、异常、审计及技术日志默认永久保存。手动清理不涉及账号、业务记录、图片、回收站或备份。</p>
+      <section class="card">
+        <div class="toolbar">
+          <strong>日志所在磁盘</strong>
+          <template v-if="data.logs?.total">
+            <span>可用 {{ size(data.logs.available) }}</span>
+            <span>已用 {{ size(Math.max(0, data.logs.total - data.logs.available)) }} / {{ size(data.logs.total) }}</span>
+          </template>
+          <span v-else>无法读取</span>
+        </div>
+        <el-alert v-if="capacity" :title="capacity.text" :type="capacity.type" show-icon :closable="false" />
+        <p v-if="data.limiting">低空间保护中，浏览量和普通访问统计可能不完整。空间恢复后自动继续采集。</p>
+        <el-collapse v-if="samples.length">
+          <el-collapse-item :title="'近 30 天 · ' + growth" name="history">
+            <el-table :data="samples" max-height="320">
+              <el-table-column prop="day" label="采样日期" />
+              <el-table-column label="已用空间" align="right">
+                <template #default="{ row }">{{ size(row.used) }}</template>
+              </el-table-column>
+              <el-table-column prop="change" label="较上次" align="right" />
+            </el-table>
+          </el-collapse-item>
+        </el-collapse>
+        <p class="page__hint">包含同一磁盘上的其他服务。按北京时间记录每日首次采样，缺失日期不补算。</p>
+      </section>
       <div class="toolbar">
         <strong>数据库 {{ size(total) }}</strong>
         <span class="toolbar__spacer" />
