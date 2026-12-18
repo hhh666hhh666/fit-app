@@ -13,6 +13,56 @@ import static org.assertj.core.api.Assertions.*;
 
 class TrafficTest {
     @Test
+    void archivesSkipActiveChangedOrUnrelatedFiles(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws java.io.IOException {
+        var cutoff = LocalDate.of(2022, 1, 3);
+        var old = dir.resolve("access-2022-01-01.0.log.gz");
+        var changed = dir.resolve("error-2022-01-01.0.log.gz");
+        var overlap = dir.resolve("access-2022-01-02.0.log.gz");
+        var active = dir.resolve("running-2022-01-01.0.log");
+        var other = dir.resolve("backup-2022-01-01.0.log.gz");
+        for (var file : java.util.List.of(old, changed, overlap, active, other, dir.resolve(active.getFileName()+".gz")))
+            java.nio.file.Files.writeString(file, "fixture");
+        var files = SpaceCleanup.archives(dir, cutoff, SpaceCleanup.LIMIT + 1);
+        assertThat(files).hasSize(2);
+        java.nio.file.Files.writeString(changed, "new version");
+        assertThat(SpaceCleanup.removeArchives(dir, files)).isEqualTo(new SpaceCleanup.Outcome(1, 1));
+        assertThat(old).doesNotExist();
+        for (var file : java.util.List.of(changed, overlap, active, other)) assertThat(file).exists();
+    }
+
+    @Test
+    void archivesChooseOldestDaysThenNamesBeforeTruncation(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws java.io.IOException {
+        var cutoff = LocalDate.of(2024, 1, 1);
+        var newest = dir.resolve("access-2023-11-01.0.log.gz");
+        var second = dir.resolve("running-2023-10-01.0.log.gz");
+        var first = dir.resolve("error-2023-10-01.0.log.gz");
+        var oldest = dir.resolve("running-2022-12-01.0.log.gz");
+        for (var path : java.util.List.of(newest, second, first, oldest)) java.nio.file.Files.createFile(path);
+
+        var batch = SpaceCleanup.archives(dir, cutoff, 3);
+        assertThat(batch).extracting(SpaceCleanup.Archive::path).containsExactly(oldest, first, second);
+        assertThat(SpaceCleanup.removeArchives(dir, batch.subList(0, 2)).removed()).isEqualTo(2);
+        assertThat(SpaceCleanup.archives(dir, cutoff, 3)).extracting(SpaceCleanup.Archive::path)
+                .containsExactly(second, newest);
+    }
+
+    @Test
+    void spaceMeasuresNestedFilesAndDistinguishesMissingVolumes(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws java.io.IOException {
+        var uploads = dir.resolve("uploads");
+        assertThat(SpaceController.measure(uploads)).isNull();
+        java.nio.file.Files.createDirectories(uploads.resolve("nested"));
+        assertThat(SpaceController.measure(uploads).bytes()).isZero();
+        java.nio.file.Files.writeString(uploads.resolve("nested/image"), "test");
+        java.nio.file.Files.writeString(uploads.resolve("thumb"), "123");
+        var result = SpaceController.measure(uploads);
+        assertThat(result.files()).isEqualTo(2);
+        assertThat(result.bytes()).isEqualTo(7);
+    }
+
+    @Test
     void forwardingRequiresConfiguredPeerAndSingleAddress() {
         var req = new MockHttpServletRequest();
         req.setRemoteAddr("192.0.2.5");

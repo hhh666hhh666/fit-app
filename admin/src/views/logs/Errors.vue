@@ -115,12 +115,12 @@ onMounted(() => load())
       </el-select>
       <el-button type="primary" :loading="busy" @click="load()">查询</el-button>
     </div>
-    <p class="page__hint">北京时间，含起点不含终点，最长 14 天。命中按筛选后的明细统计，累计含已淘汰明细。停写、过期与恢复会造成缺口。</p>
+    <p class="page__hint">北京时间，含起点不含终点，最长 14 天。命中按筛选后的明细统计，累计含已手动清理的明细。停写、清理与恢复会造成缺口。</p>
     <p v-if="jump" class="page__hint">概览跳转时段统计 {{ Number(query.count) }} 次系统异常，可能与可查明细不同。</p>
     <el-alert v-if="message" type="warning" :title="message" :closable="false" />
     <template v-if="list">
-      <el-alert v-if="list.dropped || list.evicted" type="warning" :closable="false"
-        :title="'本进程丢弃 ' + list.dropped + ' 条，提前淘汰 ' + list.evicted + ' 条'" />
+      <el-alert v-if="list.dropped" type="warning" :closable="false"
+        :title="'本进程丢弃 ' + list.dropped + ' 条'" />
       <el-table :data="list.page.rows" empty-text="未找到匹配的异常">
         <el-table-column prop="route" label="接口标识" min-width="192" />
         <el-table-column prop="source" label="来源" width="90" />

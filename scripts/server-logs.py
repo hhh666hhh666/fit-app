@@ -85,7 +85,7 @@ def check_handles(expired):
                     if not info.st_nlink:
                         name = Path(os.readlink(fd).removesuffix(" (deleted)")).name
                         match = NAME.fullmatch(name)
-                        if match and bucket(match) + 13 * DAY <= now():
+                        if match and bucket(match) + DAY <= now():
                             raise OSError("deleted but open")
                 except FileNotFoundError:
                     continue
@@ -138,9 +138,9 @@ def reap_probes(folder):
 
 def archive_idle(folder):
     # 写线程已经关掉旧桶，停机后也可能遗留未压缩的最后一片。
-    # 只处理未到期且已过日切的普通文件。原件被占用或压缩未完成则留待复核。
+    # 只处理已过日切的普通文件。原件被占用或压缩未完成则留待复核。
     for path, match, info in inventory(folder):
-        if match[4] or not bucket(match) + DAY <= now() < bucket(match) + 13 * DAY:
+        if match[4] or bucket(match) + DAY > now():
             continue
         key = info.st_dev, info.st_ino
         check_handles({key})
@@ -183,7 +183,6 @@ def archive_idle(folder):
 def clean():
     directory(ROOT)
     directory(ROOT / "current")
-    expired = {}
     folders = list(ROOT.iterdir())
     for folder in folders:
         if folder.name != "current" and not re.fullmatch(r"isolated-\d{14}", folder.name):
@@ -191,16 +190,11 @@ def clean():
         for path, match, info in inventory(folder):
             if bucket(match) > now():
                 raise OSError("future bucket")
-            if bucket(match) + 13 * DAY <= now():
-                expired[info.st_dev, info.st_ino] = path
-    check_handles(expired)
-    for key, path in expired.items():
-        unlink_checked(path, key)
-    check_handles(expired)
+    check_handles(set())
     for folder in folders:
         reap_probes(folder)
     archive_idle(ROOT / "current")
-    print("已核验到期文件与打开句柄，清理", len(expired), "份")
+    print("已核验目录并压缩历史文件，清理 0 份")
 
 
 def open_regular(path):
@@ -238,8 +232,6 @@ def scan(args, start, end, user):
         if (match[4] or "").endswith(".tmp"):
             interrupted = "存在临时分片"
             continue
-        if date + 13 * DAY <= now():
-            return [], "已过期"
         try:
             raw = open_regular(path)
         except FileNotFoundError:
@@ -248,8 +240,6 @@ def scan(args, start, end, user):
         with raw:
             with (gzip.GzipFile(fileobj=raw) if match[4] else raw) as stream:
                 while True:
-                    if date + 13 * DAY <= now():
-                        return [], "已过期"
                     if time.monotonic() >= deadline or remaining <= 0 or len(hits) >= 100:
                         interrupted = "扫描截断"
                         break
@@ -346,9 +336,6 @@ def main():
         user = int(value)
     start, end = window(args.start, args.end)
     print("北京时间 [", start.astimezone(BEIJING), ",", end.astimezone(BEIJING), ")")
-    if start.replace(hour=0, minute=0, second=0, microsecond=0) + 13 * DAY <= now():
-        print("已过期")
-        return
     rows, status = scan(args, start, end, user)
     for row in rows:
         print(json.dumps(row, ensure_ascii=False))

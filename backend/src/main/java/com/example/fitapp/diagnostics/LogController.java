@@ -113,9 +113,6 @@ class LogController {
 
     private Result<?> disabled() { return Result.fail(503, "此功能未开启"); }
 
-    @ExceptionHandler(ErrorIndex.Expired.class)
-    Result<?> expired() { return Result.fail(410, "查询时段已过期，请缩短范围"); }
-
     @ExceptionHandler({IllegalArgumentException.class, org.springframework.http.converter.HttpMessageNotReadableException.class})
     Result<?> invalid() { return Result.fail(400, "请检查编号、筛选条件和时间范围"); }
 

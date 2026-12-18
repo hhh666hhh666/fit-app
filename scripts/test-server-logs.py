@@ -54,7 +54,7 @@ class LogTests(unittest.TestCase):
         self.assertIn("截断", self.scan()[1])
 
     @unittest.skipUnless(sys.platform == "linux", "Linux /proc")
-    def test_restore_isolates_reused_user_and_keeps_original_expiry(self):
+    def test_restore_isolates_reused_user_and_keeps_history(self):
         # 恢复前后复用账号编号和操作编号，只有请求编号能区分两次访问。
         with gzip.open(self.first, "wb") as out:
             out.write(self.row("2026-12-13T23:55Z", 7))
@@ -79,19 +79,11 @@ class LogTests(unittest.TestCase):
         with patch.object(self.args, "operation", None), patch.object(self.args, "trace", "b" * 32):
             self.assertEqual(([], "无匹配"), self.scan())
 
-        # 隔离不重置留期。写入日相同的两份记录一起到期。
-        logs.now = lambda: logs.instant("2026-12-25T23:59:59Z")
+        logs.now = lambda: logs.instant("2028-12-27T00:00Z")
         logs.clean()
         self.assertEqual({self.first.name, self.second.name, temp.name}, {f.name for f in old.iterdir()})
-        logs.now = lambda: logs.instant("2026-12-26T00:00Z")
-        logs.clean()
-        self.assertEqual([old / self.second.name], list(old.iterdir()))
         self.assertEqual(1, len(self.scan()[0]))
-        logs.now = lambda: logs.instant("2026-12-27T00:00Z")
-        self.assertEqual(([], "已过期"), self.scan())
-        logs.clean()
-        self.assertEqual([], list(old.iterdir()))
-        self.assertEqual([], list(self.folder.iterdir()))
+        self.assertTrue(self.second.with_suffix(".log.gz").exists())
 
     def test_old_runtime_stops_before_clean(self):
         with patch.object(sys, "version_info", (3, 6, 8)), patch.object(sys, "argv", ["logs", "clean"]), \
@@ -103,9 +95,6 @@ class LogTests(unittest.TestCase):
     def test_limits(self):
         with self.assertRaises(ValueError):
             logs.window("2026-12-13T07:55", "2026-12-14T08:05")
-        self.second.write_bytes(self.row("2026-12-14T00:00Z", 8))
-        logs.now = lambda: logs.instant("2026-12-27T00:00Z")
-        self.assertEqual(([], "已过期"), self.scan())
 
     @unittest.skipUnless(sys.platform == "linux", "Linux /proc")
     def test_held_inode_and_isolated_directory(self):
@@ -114,7 +103,9 @@ class LogTests(unittest.TestCase):
         file = old / "access-2026-12-01.0.log"
         file.write_bytes(b"synthetic")
         self.second.write_bytes(self.row("2026-12-14T00:00Z", 7))
-        with file.open("rb"):
+        held = self.folder / "error-2026-12-01.0.log"
+        held.write_bytes(b"synthetic")
+        with held.open("rb"):
             with self.assertRaisesRegex(OSError, "busy"):
                 logs.clean()
             self.assertTrue(file.exists())
@@ -124,7 +115,8 @@ class LogTests(unittest.TestCase):
         logs.clean()
         self.assertFalse(old_day.exists())
         self.assertEqual(gzip.decompress(self.first.read_bytes()), record)
-        self.assertFalse(file.exists())
+        self.assertEqual(file.read_bytes(), b"synthetic")
+        file.unlink()
         self.assertTrue(self.second.exists())
         file.symlink_to(self.second)
         with self.assertRaises(OSError):
@@ -133,7 +125,7 @@ class LogTests(unittest.TestCase):
 
 
     @unittest.skipUnless(sys.platform == "linux", "Linux /proc")
-    def test_active_file_growth_and_probe_race_do_not_invalidate_removal(self):
+    def test_active_file_growth_and_probe_race_do_not_invalidate_archiving(self):
         expired = self.folder / "access-2026-12-01.0.log"
         expired.write_bytes(b"old")
         self.second.write_bytes(b"active")
@@ -151,6 +143,7 @@ class LogTests(unittest.TestCase):
         with patch.object(Path, "unlink", concurrent_write):
             logs.clean()
         self.assertFalse(expired.exists())
+        self.assertEqual(gzip.decompress(expired.with_suffix(".log.gz").read_bytes()), b"old")
         self.assertGreater(self.second.stat().st_size, 8192)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux /proc")

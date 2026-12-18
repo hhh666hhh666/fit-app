@@ -49,7 +49,9 @@ npm run build
 
 ## 技术日志
 
-第二阶段在 `backend` 执行 `mvn verify`，使用 Docker 启动一次性 MySQL，运行 [LogCenterIT](../../backend/src/test/java/com/example/fitapp/diagnostics/LogCenterIT.java) 和 [LogCenterTest](../../backend/src/test/java/com/example/fitapp/diagnostics/LogCenterTest.java)。另在仓库根执行 `bash scripts/test-log-mysql.sh`，验证跨 UTC 日界每批 201 条、清理权限、转储失败、恢复结构和业务关联。生产启用及续期前须独立核验实际副本。见[第二阶段验收归档](../todo/archive/2026-12-14-TODO-日志中心验收.md)。
+第二阶段在 `backend` 执行 `mvn verify`，使用 Docker 启动一次性 MySQL，运行 [LogCenterIT](../../backend/src/test/java/com/example/fitapp/diagnostics/LogCenterIT.java) 和 [LogCenterTest](../../backend/src/test/java/com/example/fitapp/diagnostics/LogCenterTest.java)。另在仓库根执行 `bash scripts/test-log-mysql.sh`，验证巡检保留跨 UTC 日界和旧到期数据、转储失败、恢复结构和业务关联。生产启用及续期前须独立核验实际副本。见[第二阶段验收归档](../todo/archive/2026-12-14-TODO-日志中心验收.md)。
+
+[数据空间单测](../../backend/src/test/java/com/example/fitapp/insights/TrafficTest.java)验证目录占用、文件替换、归档边界和按日期分批的顺序。[隔离库测试](../../backend/src/test/java/com/example/fitapp/insights/TrafficIT.java)在业务迁移后另外加载日志迁移，覆盖权限、凭证重放、跨管理员、截止日期、无效日期和 JSON、预览后新增项、空组约束及性能排行排除数据空间接口。只在专用测试库运行。
 
 [留期测试](../../backend/src/test/java/com/example/fitapp/diagnostics/RetentionProofTest.java)覆盖格式边界、换证、队列和迟到巡检。[迁移测试](../../backend/src/test/java/com/example/fitapp/diagnostics/MigrationCheckTest.java)模拟连接阻塞、SQL 拒绝和检查中换证。集成测试仅在一次性 MySQL 中切换过期参数、自动清理、普通和慢日志，另起关闭 binlog 的实例验证旧证明。禁止在共享实例运行配置变化实验。
 

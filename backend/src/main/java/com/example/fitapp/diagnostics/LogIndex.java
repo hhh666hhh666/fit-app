@@ -157,11 +157,7 @@ class LogIndex {
             writer.execute(() -> {
                 try {
                     lease.check();
-                    switch (index.append(event, lease)) {
-                        case FULL -> dropped.increment();
-                        case EVICTED -> evicted.increment();
-                        default -> { }
-                    }
+                    index.append(event, lease);
                 } catch (Unavailable stale) {
                     dropped.increment();
                 } catch (RuntimeException failure) {

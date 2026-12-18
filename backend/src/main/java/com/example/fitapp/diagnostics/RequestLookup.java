@@ -39,7 +39,6 @@ class RequestLookup {
         long now = System.currentTimeMillis();
         if (query.kind == null || SafeFields.id(query.id) == null || query.start <= 0 || query.end <= query.start
                 || query.end > now + 30_000 || query.start > now || query.end - query.start > ErrorIndex.DAY) throw new IllegalArgumentException();
-        if (expired(query.start, now)) throw new ErrorIndex.Expired();
         if (!scanning.compareAndSet(false, true)) return new Matches("BUSY", List.of(), null);
         // 在发布结果前释放扫描权。超时后也必须等实际扫描退出，不能让下一次并发读盘。
         FutureTask<Matches> result = new FutureTask<>(() -> {
@@ -62,10 +61,6 @@ class RequestLookup {
         } catch (ExecutionException failed) {
             throw new IllegalStateException();
         }
-    }
-
-    private static boolean expired(long start, long now) {
-        return now / ErrorIndex.DAY - start / ErrorIndex.DAY >= 13;
     }
 
     // access 终态自身已有三个编号，直接匹配，禁止依据缺失的访问记录推测请求结果。
@@ -105,7 +100,6 @@ class RequestLookup {
             } catch (IOException | RuntimeException bad) {
                 if (code.equals("OK")) code = "PARTIAL";
             }
-            if (expired(q.start, System.currentTimeMillis())) return new Matches("EXPIRED", List.of(), null);
             if (q.kind == Kind.OPERATION && !code.equals("OK"))
                 return new Matches(code.equals("TIMEOUT") ? code : "UNVERIFIED", List.of(), q.start);
             rows.sort(Comparator.comparingLong(Request::time));
