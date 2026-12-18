@@ -35,6 +35,10 @@ npm run build:h5
 
 ## 管理端
 
+[TrafficTest](../../backend/src/test/java/com/example/fitapp/insights/TrafficTest.java) 覆盖对端信任、地址规范化、离线地区、时间边界和来源限额。在 backend 用 `mvn verify -Dit.test=TrafficIT` 启动一次性 MySQL 测试浏览、心跳、空表首查与回访留存、权限和封禁，黑名单查询覆盖省略时段的情况。[备份恢复回归](../../scripts/test-log-mysql.sh) 核对事件表为空且黑名单保留。
+
+手动验收时同一浏览器从登录页进入首页，核对两次浏览、一个访客，心跳不增加浏览量。管理端切换 7 天与 30 天，核对新增、活跃、功能保存和接口性能。以不同测试出口执行查询、封禁、解封并检查审计记录。注销后复查关联事件清除且其他账号不变。
+
 在 [admin](../../admin/) 按[管理端脚本](../../admin/package.json)安装依赖、验证类型并构建。
 
 ```bash

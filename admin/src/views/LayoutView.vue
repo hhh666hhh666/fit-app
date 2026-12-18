@@ -28,10 +28,13 @@ const active = () => '/' + String(route.path.split('/')[1] || 'foods')
     <el-aside width="200px" class="shell__aside">
       <div class="shell__brand">fit-app 管理端</div>
       <el-menu :default-active="active()" router class="shell__menu">
+        <el-menu-item index="/overview">数据概览</el-menu-item>
+        <el-menu-item index="/analytics">数据分析</el-menu-item>
         <el-menu-item index="/foods">预置食物</el-menu-item>
         <el-menu-item index="/exercises">预置动作</el-menu-item>
         <el-menu-item index="/users">用户</el-menu-item>
         <el-menu-item index="/logs">日志中心</el-menu-item>
+        <el-menu-item index="/security">安全中心</el-menu-item>
       </el-menu>
       <div class="shell__me">
         <span class="shell__name">{{ username }}</span>

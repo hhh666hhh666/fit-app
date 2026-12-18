@@ -84,7 +84,7 @@ while read -r table; do
   restored=$(ddl "$VERIFY_DB" "$table")
   [[ $original == "$restored" ]] || { echo "结构不一致 $table" >&2; exit 1; }
   case "${table,,}" in
-    log_error_group|log_error_event|log_audit)
+    log_error_group|log_error_event|log_audit|traffic_event)
       [[ $(MY -BN "$VERIFY_DB" -e "SELECT COUNT(*) FROM $table") == 0 ]] || exit 1 ;;
   esac
 done <<< "$names"

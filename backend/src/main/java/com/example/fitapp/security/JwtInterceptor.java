@@ -37,17 +37,20 @@ public class JwtInterceptor implements AsyncHandlerInterceptor {
         }
         String header = request.getHeader(AUTHORIZATION);
         if (!StringUtils.hasText(header) || !header.startsWith(BEARER)) {
+            request.setAttribute("traffic.code", 401);
             Trace.result(request, 401, response);
             writeUnauthorized(response);
             return false;
         }
         JwtUtil.TokenClaims claims = jwtUtil.parseToken(header.substring(BEARER.length()));
         if (claims == null || !isCurrent(claims)) {
+            request.setAttribute("traffic.code", 401);
             Trace.result(request, 401, response);
             writeUnauthorized(response);
             return false;
         }
         UserContext.setUserId(claims.userId());
+        request.setAttribute("fit.authenticatedId", claims.userId());
         Trace.authenticated(request);
         return true;
     }

@@ -28,7 +28,7 @@ import FtListRow from '@/components/FtListRow.vue'
 import FtPageHeader from '@/components/FtPageHeader.vue'
 import FtSheet from '@/components/FtSheet.vue'
 
-const deletionNotice = '注销后，账号、在线业务数据和图片将立即删除，且无法恢复。部分备份和技术日志仍会按规定保留。'
+const deletionNotice = '注销后，账号、在线业务数据和图片将立即删除，且无法恢复。同时删除已关联账号的访问记录。匿名访问和登录失败记录含完整 IP，保留约 31 天。IP 黑名单保留至解封。备份和技术日志仍按原期限保留。'
 
 // ── 账号（ADR 0050）：头像与历史头像（ADR 0051）、昵称、用户名、密码、退出登录、注销 ──
 //    和「设置」分开：设置放的是怎么用这个 App，这里放的是这个账号是谁。
