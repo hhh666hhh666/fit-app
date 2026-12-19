@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TrainingHistoryTest {
+    @Test fun editableClockKeepsZeroAndClearDistinct() {
+        assertNull(parseSetDuration(""))
+        assertEquals(0, parseSetDuration("00:00"))
+        assertEquals(102, parseSetDuration("01：42"))
+        assertEquals(3723, parseSetDuration("1:02:03"))
+        for (v in listOf("1:", "00:60", "-1:00", "999999999:00")) {
+            assertTrue(runCatching { parseSetDuration(v) }.isFailure)
+        }
+    }
+
     @Test fun noComparisonWithoutPositiveBase() {
         assertTrue(monthComparison(json("prevCount" to 3, "prevTotalVolume" to 0)).isEmpty())
         assertEquals("比上月 +25%（+50 kg）", monthComparison(json("prevCount" to 1,

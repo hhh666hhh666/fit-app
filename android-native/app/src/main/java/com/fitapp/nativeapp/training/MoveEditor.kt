@@ -22,11 +22,15 @@ import kotlinx.coroutines.delay
 internal val moveSaver = Saver<List<Move>, String>(
     save = { moves -> Arr(moves.map {
         it.snapshot().put("index", it.sourceIndex).put("empty", it.sets.isEmpty())
-            .put("sets", Arr(it.sets.ifEmpty { listOf(Lift()) }.map { s -> s.snapshot() }))
+            .put("sets", Arr(it.sets.ifEmpty { listOf(Lift()) }.map { s ->
+                s.snapshot().put("durationEdit", s.durationEdit)
+            }))
     }).toString() },
     restore = { raw -> Arr(raw).objects().map { o ->
         val move = Move.read(o)
-        move.copy(sets = if (o.optBoolean("empty")) emptyList() else move.sets,
+        move.copy(sets = if (o.optBoolean("empty")) emptyList() else move.sets.mapIndexed { i, set ->
+            set.copy(durationEdit = o.arr("sets").getJSONObject(i).opt("durationEdit") as? String)
+        },
             sourceIndex = o.str("index").toIntOrNull())
     } }
 )
