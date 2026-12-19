@@ -613,7 +613,7 @@ async function save() {
               <FtIcon name="chevron-down" :size="14" :stroke="2" />
             </view>
           </view>
-          <text v-if="form.kcal && Number.isFinite(Number(form.kcal))" class="energy-preview">
+          <text v-if="numOrNull('kcal') != null" class="energy-preview">
             ≈ {{ energyUnit === '千焦' ? form.kcal + ' 大卡' : kj + ' 千焦' }}
             <template v-if="perServing('kcal')"> · {{ perServing('kcal') }} 大卡</template>
           </text>
@@ -905,7 +905,7 @@ async function save() {
   text-align: center;
 }
 
-.unit--on {
+.portion-units .unit--on {
   @include seg-item-on;
   border-color: transparent;
 }

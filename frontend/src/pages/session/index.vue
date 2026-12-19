@@ -110,9 +110,8 @@ function goalText(e: {
 }
 
 /** 「上次数据」：有 exerciseId 时从真接口取（自动/手动切动作时都要重拉）。 */
-async function loadLastForBlock(i: number) {
-  const b = session.value?.blocks[i]
-  if (!b || !b.exerciseId) return
+async function loadLastForBlock(b: SessionBlock) {
+  if (!b.exerciseId) return
   try {
     const rec = await getLastRecord(b.exerciseId)
     if (!rec) {
@@ -762,9 +761,9 @@ function editSessionPlan() {
   })
 }
 
-// 编辑后可能换了动作但下标不变，按动作 ID 刷新上次记录。
-watch(() => curBlock.value?.exerciseId, id => {
-  if (id) void loadLastForBlock(curIdx.value)
+// 移除后再添加同一动作时 ID 不变，新块仍需加载上次记录。
+watch(curBlock, block => {
+  if (block) void loadLastForBlock(block)
 })
 </script>
 
@@ -931,7 +930,16 @@ watch(() => curBlock.value?.exerciseId, id => {
               <FtIcon name="plus" :size="18" :stroke="2" />
               <text>加一组</text>
             </view>
-            <view class="card__action" role="button" tabindex="0" @click="editSessionPlan" @keydown.enter="editSessionPlan" @keydown.space.prevent="editSessionPlan">
+            <view
+              class="card__action"
+              :class="{ 'card__action--locked': paused || submitting }"
+              role="button"
+              :aria-disabled="paused || submitting"
+              :tabindex="paused || submitting ? -1 : 0"
+              @click="editSessionPlan"
+              @keydown.enter="editSessionPlan"
+              @keydown.space.prevent="editSessionPlan"
+            >
               <FtIcon name="sliders" :size="18" :stroke="2" />
               <text>编辑本次计划</text>
             </view>

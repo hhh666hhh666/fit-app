@@ -21,11 +21,18 @@ export interface PlanRow {
   targetsChanged?: boolean
 }
 
+// 会话输入可能停在空白或单独的小数点。仅规范化目标草稿，保留会话输入原文。
+function targetNumber(raw: string): number | null {
+  if (!raw.trim()) return null
+  const value = Number(raw)
+  return Number.isFinite(value) && value >= 0 ? value : null
+}
+
 function targetOf(set: SessionSet): SetTarget {
   return {
-    reps: set.r ? Number(set.r) : null,
-    weight: set.w ? Number(set.w) : null,
-    floors: set.f ? Number(set.f) : null
+    reps: targetNumber(set.r),
+    weight: targetNumber(set.w),
+    floors: targetNumber(set.f)
   }
 }
 

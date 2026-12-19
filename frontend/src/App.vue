@@ -120,10 +120,6 @@ onShow(() => void flushAbandoned())
   user-select: text;
   -webkit-user-select: text;
 }
-.diagnostic-button:first-child {
-  background: $app-surface-2;
-  color: $app-ink;
-}
 .diagnostic-button {
   flex: 1;
   min-height: 44px;
@@ -132,6 +128,10 @@ onShow(() => void flushAbandoned())
   background: $accent-strong;
   color: $app-surface;
   font: inherit;
+}
+.diagnostic-button:first-child {
+  background: $app-surface-2;
+  color: $app-ink;
 }
 
 /* ── 数字字体：Nunito 700 / 800，自托管、只含拉丁子集（ADR 0041）──

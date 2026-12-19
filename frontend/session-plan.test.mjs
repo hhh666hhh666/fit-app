@@ -18,6 +18,23 @@ function example() {
   return s
 }
 
+test('未完成组的空白、无效值和负值留空，保留合法零重量与小数', () => {
+  const s = example()
+  const sets = s.blocks[1].sets
+  Object.assign(sets[0], { w: '.', r: '-1', f: 'Infinity' })
+  Object.assign(sets[1], { w: '  ', r: ' ', f: '.' })
+  sets.push({ ...sets[0], w: '0', r: ' 10 ', f: '' })
+  const rows = sessionRows(s)
+  assert.deepEqual(rows[1].sets, [
+    { weight: null, reps: null, floors: null },
+    { weight: null, reps: null, floors: null },
+    { weight: 0, reps: 10, floors: null }
+  ])
+  assert.equal(rows[0].sets[0].weight, 30)
+  assert.equal(sets[0].w, '.')
+  assert.equal(sets[1].w, '  ')
+})
+
 test('本次计划独立编辑，调整顺序、循环和剩余目标保留实绩与原计时', () => {
   const s = example()
   const before = structuredClone(s)
