@@ -77,16 +77,25 @@ export async function inspectMotion(file: Blob): Promise<MotionPhoto | 'unknown'
   const head = await bytes(file.slice(0, 256 * 1024))
   if (head[0] !== 255 || head[1] !== 216) return null
   let xml = ''
-  for (let p = 2; p + 4 <= head.length && head[p] === 255; ) {
-    const marker = head[p + 1]
-    if (marker === 218 || marker === 217) break
-    const size = view(head).getUint16(p + 2)
-    if (size < 2 || p + 2 + size > head.length) return 'unknown'
-    if (marker === 225) {
-      const payload = ascii.decode(head.subarray(p + 4, p + 2 + size))
+  let p = 2
+  let headerEnd = p
+  while (true) {
+    if (head[p++] !== 0xff) return 'unknown'
+    // 标记前允许连续 FF 填充。TEM 与 RST0–7 没有长度字段。
+    while (head[p] === 0xff) p++
+    if (p >= head.length) return 'unknown'
+    const marker = head[p++]
+    if (marker === 0xda || marker === 0xd9) break
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue
+    if (marker === 0 || p + 2 > head.length) return 'unknown'
+    const size = view(head).getUint16(p)
+    if (size < 2 || p + size > head.length) return 'unknown'
+    if (marker === 0xe1) {
+      const payload = ascii.decode(head.subarray(p + 2, p + size))
       if (payload.startsWith(XMP) && /MotionPhoto|MicroVideo/.test(payload)) xml = payload
     }
-    p += 2 + size
+    p += size
+    headerEnd = p
   }
   if (!xml) return null
   const items = xml.match(/<[\w.-]+:Item\b[^>]*>/g) ?? []
@@ -99,7 +108,8 @@ export async function inspectMotion(file: Blob): Promise<MotionPhoto | 'unknown'
   if (!sizeText || !/^\d{1,9}$/.test(sizeText)) return 'unknown'
   const length = Number(sizeText)
   const split = file.size - length
-  if (!/^(?:-1|\d{1,16})$/.test(timestamp) || !Number.isSafeInteger(length) || length < 24 || split < 4) return 'unknown'
+  if (!/^(?:-1|\d{1,16})$/.test(timestamp) || !Number.isSafeInteger(length) ||
+      length < 24 || split < headerEnd + 2) return 'unknown'
   const end = await bytes(file.slice(split - 2, split))
   if (end[0] !== 255 || end[1] !== 217) return 'unknown'
   const video = file.slice(split, file.size, 'video/mp4')

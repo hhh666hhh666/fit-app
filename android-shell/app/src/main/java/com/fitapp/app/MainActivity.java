@@ -123,7 +123,7 @@ public class MainActivity extends Activity {
 
         // H5 可调的壳能力（目前只有震动），见 ShellBridge
         webView.addJavascriptInterface(new ShellBridge(this), "FitShell");
-        photoSaver = new PhotoSaver(this, webView, siteRoot());
+        photoSaver = new PhotoSaver(this, webView, siteRoot(), savedInstanceState);
 
         // 站点内的跳转留在 App 内，不抛去系统浏览器；虚拟域的请求交给 LocalWeb
         assetLoader = LocalWeb.loader(this);
@@ -384,10 +384,7 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        if (requestCode == PhotoSaver.CREATE_DOCUMENT) {
-            photoSaver.selected(resultCode == RESULT_OK && data != null ? data.getData() : null);
-            return;
-        }
+        if (photoSaver.selected(requestCode, resultCode == RESULT_OK && data != null ? data.getData() : null)) return;
         if (requestCode == REQ_FILE_CHOOSER) {
             Uri[] results = null;
             if (resultCode == RESULT_OK) {
@@ -418,6 +415,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
+        photoSaver.saveState(outState);
         webView.saveState(outState);
     }
 

@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 
 /** 列表标记仅作提示。按需读 JPEG 的 APP1 和视频起点，历史原件无需回填。 */
 final class MotionPhoto {
+    private static final int HEADER_LIMIT = 256 * 1024;
     private static final Pattern LENGTH = Pattern.compile(":Length\\s*=\\s*['\"](\\d{1,9})['\"]");
     private static final Pattern ITEM = Pattern.compile("<[\\w.-]+:Item\\b[^>]*>");
 
@@ -18,11 +19,19 @@ final class MotionPhoto {
         if (path == null) return false;
         try (RandomAccessFile file = new RandomAccessFile(path.toFile(), "r")) {
             if (file.readUnsignedShort() != 0xffd8) return false;
-            while (file.getFilePointer() < 256 * 1024 && file.read() == 0xff) {
-                int marker = file.read();
+            while (file.getFilePointer() < HEADER_LIMIT && file.read() == 0xff) {
+                // 与前端一致，跳过标记前的 FF 填充以及无长度字段的 TEM、RST0–7。
+                int remaining = HEADER_LIMIT - (int) file.getFilePointer();
+                int marker;
+                do {
+                    if (remaining-- <= 0) return false;
+                    marker = file.readUnsignedByte();
+                } while (marker == 0xff);
                 if (marker == 0xda || marker == 0xd9) break;
+                if (marker == 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+                if (marker == 0 || remaining < 2) return false;
                 int n = file.readUnsignedShort() - 2;
-                if (n < 0 || file.getFilePointer() + n > 256 * 1024) break;
+                if (n < 0 || n > remaining - 2) break;
                 if (marker != 0xe1 || n < 30) {
                     file.seek(file.getFilePointer() + n);
                     continue;

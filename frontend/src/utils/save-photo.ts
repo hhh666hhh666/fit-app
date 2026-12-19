@@ -16,13 +16,25 @@ async function send(port: PhotoPort, blob: Blob, ext: string, id: string) {
   const owner = uni.getStorageSync('fitapp_token')
   transferring = true
   const exchange = (payload: string) => new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('保存超时，请重试')), 120000)
+    const timeout = () => reject(new Error('保存超时，请重试'))
+    let timer = setTimeout(timeout, 120000)
     port.onmessage = ({ data }) => {
       if (!data.startsWith(id + ':')) return
       clearTimeout(timer)
-      resolve(data.slice(id.length + 1))
+      const status = data.slice(id.length + 1)
+      if (status === 'choosing') {
+        // Android 8/9 选位置单独计时，不能消耗确认弹窗剩下的时间。
+        timer = setTimeout(timeout, 120000)
+        return
+      }
+      resolve(status)
     }
-    port.postMessage(id + ':' + payload)
+    try {
+      port.postMessage(id + ':' + payload)
+    } catch (error) {
+      clearTimeout(timer)
+      reject(error)
+    }
   })
   try {
     const status = await exchange('start:' + ext + ':' + blob.size)
@@ -43,7 +55,11 @@ async function send(port: PhotoPort, blob: Blob, ext: string, id: string) {
       if (reply !== 'ready' || i + data.length === blob.size) throw new Error('保存失败，请检查存储空间')
     }
   } catch (error) {
-    port.postMessage(id + ':abort')
+    try {
+      port.postMessage(id + ':abort')
+    } catch {
+      // 端口已失效时保留最初的失败原因，壳端会超时清理。
+    }
     throw error
   } finally {
     transferring = false

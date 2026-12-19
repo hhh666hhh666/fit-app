@@ -7,8 +7,10 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.webkit.WebView;
@@ -20,6 +22,7 @@ import androidx.webkit.WebViewFeature;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -29,7 +32,8 @@ import java.util.regex.Pattern;
 
 /** 仅可信顶层来源可请求单张导出。网页不能指定路径、URI 或下载地址。 */
 final class PhotoSaver {
-    static final int CREATE_DOCUMENT = 7304;
+    private static final int FIRST_DOCUMENT = 7304;
+    private static final String PENDING_DOCUMENTS = "photoSaver.pendingDocuments";
     private static final Pattern START = Pattern.compile("start:(mp|jpg|png|webp):([1-9][0-9]{0,7})");
     private final Activity activity;
     private final ContentResolver resolver;
@@ -37,12 +41,17 @@ final class PhotoSaver {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Runnable timeout = this::cancel;
     private Transfer current;
-    private Transfer picker;
+    // 取消后只留请求码，旧选择器迟到的结果不能交给下一次保存。
+    private final Set<Integer> pendingDocuments = new HashSet<>();
     private AlertDialog dialog;
 
-    PhotoSaver(Activity activity, WebView view, String site) {
+    PhotoSaver(Activity activity, WebView view, String site, Bundle state) {
         this.activity = activity;
         resolver = activity.getContentResolver();
+        if (state != null) {
+            ArrayList<Integer> pending = state.getIntegerArrayList(PENDING_DOCUMENTS);
+            if (pending != null) pendingDocuments.addAll(pending);
+        }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
         Set<String> origins = new HashSet<>();
         origins.add(LocalWeb.ORIGIN);
@@ -69,7 +78,7 @@ final class PhotoSaver {
         Matcher start = START.matcher(payload);
         if (start.matches()) {
             int size = Integer.parseInt(start.group(2));
-            if (current != null || picker != null || size > 50 * 1024 * 1024) {
+            if (current != null || size > 50 * 1024 * 1024) {
                 respond(reply, id, "error");
                 return;
             }
@@ -98,27 +107,58 @@ final class PhotoSaver {
 
     private void choose(Transfer t) {
         if (current != t) return;
+        main.removeCallbacks(timeout);
         if (Build.VERSION.SDK_INT >= 29) {
+            main.postDelayed(timeout, 30000);
             io.execute(() -> t.open(null));
         } else {
-            picker = t;
+            int code = FIRST_DOCUMENT;
+            while (pendingDocuments.contains(code)) code++;
+            if (code > 0xffff) {
+                finish(t, "error");
+                return;
+            }
+            pendingDocuments.add(code);
+            t.requestCode = code;
+            main.postDelayed(timeout, 120000);
+            respond(t.reply, t.id, "choosing");
             try {
                 activity.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE).setType(t.mime)
-                        .putExtra(Intent.EXTRA_TITLE, t.name), CREATE_DOCUMENT);
+                        .putExtra(Intent.EXTRA_TITLE, t.name), code);
             } catch (RuntimeException e) {
-                picker = null;
+                pendingDocuments.remove(code);
                 finish(t, "error");
             }
         }
     }
 
-    void selected(Uri uri) {
-        Transfer t = picker;
-        picker = null;
-        if (t == null || current != t) return;
-        if (uri == null || !"content".equals(uri.getScheme())) cancel();
-        else io.execute(() -> t.open(uri));
+    void saveState(Bundle state) {
+        state.putIntegerArrayList(PENDING_DOCUMENTS, new ArrayList<>(pendingDocuments));
+    }
+
+    boolean selected(int code, Uri uri) {
+        if (!pendingDocuments.remove(code)) return false;
+        Transfer t = current;
+        boolean created = uri != null && "content".equals(uri.getScheme());
+        if (t == null || t.requestCode != code) {
+            if (created) io.execute(() -> deleteDocument(uri));
+        } else if (!created) {
+            cancel();
+        } else {
+            main.removeCallbacks(timeout);
+            main.postDelayed(timeout, 30000);
+            io.execute(() -> t.open(uri));
+        }
+        return true;
+    }
+
+    private void deleteDocument(Uri uri) {
+        try {
+            DocumentsContract.deleteDocument(resolver, uri);
+        } catch (IOException | RuntimeException ignored) {
+            // 第三方文档提供程序可能已撤销权限，不能改用路径删除。
+        }
     }
 
     void cancel() {
@@ -137,7 +177,7 @@ final class PhotoSaver {
         dialog = null;
         current = null;
         t.cancelled = true;
-        io.execute(t::cleanup);
+        io.execute(() -> t.cleanup("saved".equals(status)));
         respond(t.reply, t.id, status);
     }
 
@@ -145,6 +185,7 @@ final class PhotoSaver {
         final String id, name, mime;
         final JavaScriptReplyProxy reply;
         final int size;
+        int requestCode;
         boolean ready;
         volatile boolean cancelled;
         // 以下字段只在 io 线程访问
@@ -161,6 +202,8 @@ final class PhotoSaver {
         }
 
         void open(Uri selected) {
+            // 系统返回时文档已经创建，即使等待 IO 期间取消，也要交给 cleanup。
+            dest = selected;
             try {
                 if (cancelled) return;
                 if (Build.VERSION.SDK_INT >= 29) {
@@ -170,8 +213,6 @@ final class PhotoSaver {
                     values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/FitApp");
                     values.put(MediaStore.Images.Media.IS_PENDING, 1);
                     dest = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
-                } else {
-                    dest = selected;
                 }
                 if (dest == null || (stream = resolver.openOutputStream(dest)) == null) throw new IOException();
                 acknowledge();
@@ -210,7 +251,6 @@ final class PhotoSaver {
                     publish.put(MediaStore.Images.Media.IS_PENDING, 0);
                     if (resolver.update(dest, publish, null, null) != 1) throw new IOException();
                 }
-                dest = null;
                 main.post(() -> finish(this, "saved"));
             } catch (IOException | RuntimeException e) {
                 main.post(() -> finish(this, "error"));
@@ -225,12 +265,17 @@ final class PhotoSaver {
                     && data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P';
         }
 
-        void cleanup() {
+        void cleanup(boolean saved) {
             try {
                 if (stream != null) stream.close();
             } catch (IOException | RuntimeException ignored) { }
+            if (saved || dest == null) return;
+            if (Build.VERSION.SDK_INT < 29) {
+                deleteDocument(dest);
+                return;
+            }
             try {
-                if (dest != null && Build.VERSION.SDK_INT >= 29) resolver.delete(dest, null, null);
+                resolver.delete(dest, null, null);
             } catch (RuntimeException ignored) { }
         }
     }

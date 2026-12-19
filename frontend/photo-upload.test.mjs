@@ -16,7 +16,7 @@ function box(type, ...data) {
   return Buffer.concat([header, body])
 }
 
-const jpeg = n => new Blob([Buffer.from([255, 216]), Buffer.alloc(n), Buffer.from([255, 217])], { type: 'image/jpeg' })
+const jpeg = n => new Blob([Buffer.from('ffd8ffda0002', 'hex'), Buffer.alloc(n), Buffer.from([255, 217])], { type: 'image/jpeg' })
 const mdat = Buffer.from('000000016d646174000000000000001101', 'hex')
 const video = new Blob([
   box('ftyp', Buffer.from('mp42')), mdat,
@@ -26,6 +26,42 @@ const video = new Blob([
     box('trak', box('mdia', box('hdlr', Buffer.alloc(8), Buffer.from('soun')))))
 ])
 const live = () => packMotion(jpeg(4000), { video, timestamp: '123456' })
+
+test('JPEG 连续填充、TEM 和重启标记不占用段长，普通图仍压缩，实况仍保留原音视频', async () => {
+  const prefix = Buffer.from('ffd8ffffe000040000ff01ffffd0ffd7ffff', 'hex')
+  const src = await live()
+  const options = { photoQuality: 'medium', smallPhotoOriginal: false }
+  for (const motion of [false, true]) {
+    const input = new Blob([
+      prefix, motion ? src.slice(2, -video.size - 2) : Buffer.from('ffda0002', 'hex'),
+      Buffer.alloc(60000), Buffer.from('ffd9', 'hex'), motion ? video : new Uint8Array()
+    ], { type: 'image/jpeg' })
+    const found = await inspectMotion(input)
+    if (motion) assert.equal(found.audio, true)
+    else assert.equal(found, null)
+    const out = await prepareUpload(input, options, async cover => {
+      assert.equal(cover.size, input.size - (motion ? video.size : 0))
+      return { width: 3000, height: 4000, blob: jpeg(100) }
+    })
+    assert.equal(out.info.action, 'jpeg')
+    const packed = await inspectMotion(out.blob)
+    if (motion) assert.deepEqual(await packed.video.arrayBuffer(), await video.arrayBuffer())
+    else assert.equal(packed, null)
+  }
+})
+
+test('填充截断或 XMP 段覆盖视频时保留原件', async () => {
+  const src = await live()
+  const overlap = new Uint8Array(await src.arrayBuffer())
+  new DataView(overlap.buffer).setUint16(4, overlap.length - 4)
+  for (const data of [Buffer.from('ffd8ffffff', 'hex'), Buffer.from('ffd8ffffe100', 'hex'), overlap]) {
+    const input = new Blob([data], { type: 'image/jpeg' })
+    assert.equal(await inspectMotion(input), 'unknown')
+    const out = await prepareUpload(input, { photoQuality: 'low', smallPhotoOriginal: false }, skip)
+    assert.equal(out.info.action, 'motionFallback')
+    assert.equal(out.blob, input)
+  }
+})
 
 test('服务端图片带 charset 时仍能识别实况与保存格式', async () => {
   const response = new Blob([await live()], { type: 'image/jpeg;charset=UTF-8' })

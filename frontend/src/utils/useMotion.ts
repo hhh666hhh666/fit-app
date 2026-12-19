@@ -74,7 +74,12 @@ export function useMotion(current: Ref<string | null>, report: (info?: MotionDet
       el.disablePictureInPicture = true
       el.onloadedmetadata = () => {
         if (!active) return
-        details.value = { ...info, duration: el.duration, dimensions: el.videoWidth + ' × ' + el.videoHeight }
+        const { duration, videoWidth, videoHeight } = el
+        details.value = {
+          ...info,
+          duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
+          dimensions: videoWidth > 0 && videoHeight > 0 ? videoWidth + ' × ' + videoHeight : undefined
+        }
         report(details.value)
       }
       el.onplaying = () => { if (!el.paused) playing.value = true }

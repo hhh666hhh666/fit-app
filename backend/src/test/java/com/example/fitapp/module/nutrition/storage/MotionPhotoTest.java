@@ -8,6 +8,7 @@ import java.io.DataOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HexFormat;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -33,6 +34,16 @@ class MotionPhotoTest {
         stream.write(new byte[16]);
         Files.write(path, bytes.toByteArray());
         assertTrue(MotionPhoto.detect(path));
+        byte[] live = bytes.toByteArray();
+        var padded = new ByteArrayOutputStream();
+        padded.write(HexFormat.of().parseHex("ffd8ffffe000040000ff01ffffd0ffd7ffff"));
+        Files.write(path, padded.toByteArray());
+        assertFalse(MotionPhoto.detect(path));
+        padded.write(live, 2, live.length - 2);
+        Files.write(path, padded.toByteArray());
+        assertTrue(MotionPhoto.detect(path));
+        Files.write(path, HexFormat.of().parseHex("ffd8ffffe000040000ff01ffffd0ffd7ffffda0002ffd9"));
+        assertFalse(MotionPhoto.detect(path));
         stream.writeByte(1);
         Files.write(path, bytes.toByteArray());
         assertFalse(MotionPhoto.detect(path));
