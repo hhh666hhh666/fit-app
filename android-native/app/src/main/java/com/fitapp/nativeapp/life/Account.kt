@@ -1,0 +1,207 @@
+package com.fitapp.nativeapp
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import java.time.*
+
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import java.util.concurrent.atomic.AtomicBoolean
+
+private const val deletionNotice =
+    "注销后立即删除账号、在线业务记录、已关联的访问记录和全部图片，不进回收站，无法恢复。匿名访问和登录失败记录可能含完整 IP，未关联访问与技术日志默认永久保留，管理员可清理。黑名单保留至解封。已有备份按原期限轮换。"
+
+@Composable
+internal fun AccountPage(app: FitApp) {
+    var sheet by remember { mutableStateOf("") }
+    var recrop by remember { mutableLongStateOf(0L) }
+    var remove by remember { mutableLongStateOf(0L) }
+    val pending = app.queued("avatar")
+    val pick = rememberPickImage(app, crop = true) { images ->
+        images.firstOrNull()?.let { uri ->
+            if (app.queued("avatar")) app.toast("请先完成或移除头像上传")
+            else app.upload("/account/avatars", uri, "头像", group = "avatar") {
+                app.toast("头像已更新")
+            }
+        }
+    }
+    Page(app, "账号") {
+        LoadLife(app, "account", { app.get("/account") as Obj }) { user ->
+            val current = user.optLong("avatarId")
+            val username = user.str("username")
+            val nickname = user.str("nickname")
+            Glass {
+                val name = nickname.ifEmpty { username }
+                Line {
+                    if (current > 0) Photo(app,"/account/avatars/$current/image?kind=crop",
+                        Modifier.size(64.dp).clip(CircleShape))
+                    else Box(Modifier.size(64.dp).background(Wash, CircleShape),contentAlignment=Alignment.Center) {
+                        Label(name.take(1),size=26,bold=true,color=Accent)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Label(name,bold=true,size=19)
+                        Label("@$username",size=13,color=Muted)
+                    }
+                    Chip("更换") { if (pending) app.toast("请先完成或移除上传") else pick() }
+                }
+                LifeOptions {
+                    Chip("历史头像") { sheet = "历史头像" }
+                    if (current > 0 && !pending) {
+                        Chip("重新裁剪") { recrop = current }
+                        Chip("不用头像") { sheet = "不用头像" }
+                    }
+                }
+            }
+            Glass {
+                for ((key,value) in mapOf("昵称" to nickname.ifEmpty { "未设置" },"用户名" to username,"密码" to "修改")) {
+                    Line(Modifier.fillMaxWidth().clickable { sheet=key }.padding(vertical=12.dp)) {
+                        Label(key,bold=true)
+                        Spacer(Modifier.weight(1f))
+                        Label("$value  ›",color=Muted)
+                    }
+                }
+            }
+            if (sheet=="历史头像") Sheet("历史头像",{sheet=""}) {
+                LoadLife(app, "avatars",{(app.get("/account/avatars") as Arr).objects()}) { all ->
+                    if (all.isEmpty()) Label("暂无历史头像",color=Muted)
+                    all.forEach { row ->
+                        val id = row.getLong("id")
+                        Line {
+                            Photo(app,"/account/avatars/$id/image?kind=thumb",Modifier.size(50.dp).clip(CircleShape))
+                            Label(if (row.optBoolean("current")) "当前" else row.str("usedAt").take(10),
+                                Modifier.weight(1f),size=12)
+                            Chip("使用") {
+                                if(pending) app.toast("头像正在上传")
+                                else { sheet=""; recrop=id }
+                            }
+                            Chip("删除") { if (!pending) remove = id else app.toast("头像正在上传") }
+                        }
+                    }
+                }
+            }
+            if (sheet in setOf("昵称","用户名","密码","注销账号")) {
+                AccountEdit(app,sheet,username,nickname) { sheet="" }
+            }
+        }
+        Glass {
+            Label("注销账号",color=Danger,bold=true)
+            Label(deletionNotice,color=Muted,size=13)
+            Chip("注销账号") { sheet="注销账号" }
+        }
+        Action("退出登录",Modifier.fillMaxWidth()) { sheet="退出登录" }
+    }
+    if (remove > 0L) Confirm("删除头像？","可从回收站恢复。",{remove=0}) {
+        val id=remove
+        remove=0
+        app.run { app.delete("/account/avatars/$id") }
+    }
+    if (recrop > 0L) {
+        val id=recrop
+        CropRemote(app,"/account/avatars/$id/image?kind=original",{recrop=0}) { crop ->
+            recrop=0
+            app.run { app.put("/account/avatars/$id/crop",crop); app.toast("头像已更新") }
+        }
+    }
+    if(sheet=="不用头像") Confirm("改用姓名首字？","原头像仍在历史中。",{sheet=""}) {
+        sheet=""
+        app.run { app.delete("/account/avatars/current") }
+    }
+    if(sheet=="退出登录") Confirm("退出登录？","上传将停止。未提交的本机草稿保留至下次登录同一账号。",{sheet=""}) {
+        sheet=""
+        app.logout()
+    }
+}
+
+@Composable
+private fun Secret(value:String,hint:String,onChange:(String)->Unit) {
+    OutlinedTextField(value,onChange,Modifier.fillMaxWidth(),label={ Label(hint,color=Muted,size=13) },
+        singleLine=true, visualTransformation=PasswordVisualTransformation(),
+        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
+}
+
+@Composable
+private fun AccountEdit(app:FitApp,kind:String,user:String,nickname:String,close:()->Unit) {
+    // Sensitive fields are never persisted to a saved-state bundle.
+    var name by remember(kind) { mutableStateOf(when(kind) {
+        "用户名" -> user
+        "昵称" -> nickname
+        else -> ""
+    }) }
+    var old by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf(false) }
+    val deleting=remember { AtomicBoolean(false) }
+    Sheet(kind,close) {
+        when(kind) {
+            "昵称" -> Field(name,{name=it},"留空显示用户名，最多 20 字")
+            "用户名" -> {
+                Label("改名后原用户名立即释放，下次用新名字登录。",size=13,color=Muted)
+                Field(name,{name=it},"新的用户名")
+            }
+            "注销账号" -> {
+                Label(deletionNotice,size=13,color=Danger)
+                Field(name,{name=it},"请手动输入 $user")
+            }
+        }
+        if(kind!="昵称") Secret(old,"当前密码") {old=it}
+        if(kind=="密码") {
+            Label("修改后其他设备需要重新登录。",size=13,color=Muted)
+            Secret(password,"新密码（6～64 位）") {password=it}
+            Secret(again,"确认新密码") {again=it}
+        }
+        SaveAction(app,if(kind=="注销账号") "下一步" else "保存") {
+            val v=name.trim()
+            if(kind!="昵称" && old.isBlank()) { app.toast("请输入当前密码"); return@SaveAction }
+            when(kind) {
+                "昵称" -> {
+                    if(v.codePointCount(0,v.length)>20) { app.toast("昵称最多 20 字"); return@SaveAction }
+                    app.put("/account/nickname",json("nickname" to v))
+                }
+                "用户名" -> {
+                    if(!v.matches(Regex("[a-zA-Z0-9_]{3,32}"))) {
+                        app.toast("用户名限 3～32 位字母、数字、下划线"); return@SaveAction
+                    }
+                    val account=app.put("/account/username",json("username" to v,"password" to old)) as Obj
+                    app.rename(account.getString("username"))
+                }
+                "密码" -> {
+                    if(password.length !in 6..64 || password!=again) {
+                        app.toast("请确认两次密码一致，长度 6～64 位"); return@SaveAction
+                    }
+                    app.login(app.put("/account/password",json("oldPassword" to old,"newPassword" to password)) as Obj)
+                }
+                "注销账号" -> {
+                    if(v!=user) { app.toast("用户名不匹配"); return@SaveAction }
+                    confirm=true
+                    return@SaveAction
+                }
+            }
+            close()
+            app.toast("已更新")
+        }
+    }
+    if(confirm) Confirm("确认永久注销？",deletionNotice,{confirm=false}) {
+        confirm=false
+        if(deleting.compareAndSet(false,true)) app.run {
+            try {
+                app.post("/account/delete",json("username" to user,"password" to old))
+                app.logout(erase=true)
+            } catch (e:ApiError) {
+                if(e.code == -1) {
+                    app.toast("注销结果未确认，请重新登录核实")
+                    app.logout()
+                } else throw e
+            } finally { deleting.set(false) }
+        }
+    }
+}
