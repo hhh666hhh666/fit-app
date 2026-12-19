@@ -23,7 +23,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import android.os.Bundle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.material.icons.automirrored.rounded.EventNote
+
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
@@ -131,7 +131,7 @@ private val tabs=listOf("home","log","stats","profile")
         },label="页面") { d ->
             val primary=d.route in tabs
             val key=if(primary)d.route else d.instance.toString()
-            Box(Modifier.fillMaxSize().padding(bottom=if(primary)88.dp else 0.dp)) {
+            Box(Modifier.fillMaxSize().padding(bottom=if(primary)108.dp else 0.dp)) {
                 holder.SaveableStateProvider(key) {
                     when(d.route) {
                         "home" -> Home(app)
@@ -155,32 +155,38 @@ private val tabs=listOf("home","log","stats","profile")
 @Composable private fun BottomBar(app:FitApp,current:String,modifier:Modifier) {
     val active=app.pref("activeWorkout")=="1"
     val fx=app.pref("resumeFx","meteor")
-    Row(modifier.padding(horizontal=16.dp,vertical=10.dp).fillMaxWidth().glassFrame(CircleShape,Surface.copy(.9f))
-        .height(68.dp).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
-        tabs.forEachIndexed { i,key ->
-            if(i==2) {
-                val angle=if(active && fx!="off") rememberInfiniteTransition(label="训练")
-                    .animateFloat(0f,360f,infiniteRepeatable(tween(2200,easing=LinearEasing)),label="光轨").value else 0f
-                Box(Modifier.size(64.dp).drawBehind {
-                    if(active && fx!="off") rotate(angle) {
-                        drawArc(Brush.sweepGradient(listOf(Color.Transparent,if(fx=="glow")Protein else Accent)),0f,359f,false,
-                            style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                    }
-                }.padding(5.dp).clip(CircleShape).background(Ember).combinedClickable(
-                    onLongClick={app.go("start")},onClick={app.go(if(active)"session" else "start")} ),
+    val animate=active && fx!="off" && android.animation.ValueAnimator.areAnimatorsEnabled()
+    val labels=listOf("首页","日志","统计","我的")
+    val icons=listOf(Glyph.Home,Glyph.Log,Glyph.Stats,Glyph.Person)
+    Box(modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=14.dp).height(96.dp)) {
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(62.dp)
+            .glassFrame(TabShape,Sky.copy(.91f)),verticalAlignment=Alignment.CenterVertically) {
+            tabs.forEachIndexed { i,key ->
+                if(i==2) Spacer(Modifier.width(80.dp))
+                val selected=current==key
+                val color=if(selected) Ink else Muted
+                Box(Modifier.weight(1f).fillMaxHeight().clickable {if(!selected) app.tab(key)},
                     contentAlignment=Alignment.Center) {
-                    Icon(if(active)Icons.Rounded.PlayArrow else Icons.Rounded.Add,
-                        if(active)"继续训练" else "开始训练",Modifier.size(32.dp),tint=Surface)
+                    Column(Modifier.size(56.dp,50.dp).background(if(selected) Tint else Color.Transparent,CircleShape),
+                        Arrangement.Center,Alignment.CenterHorizontally) {
+                        FitIcon(icons[i],color,Modifier.size(22.dp),selected)
+                        Label(labels[i],size=11,color=color,bold=selected)
+                    }
                 }
             }
-            val selected=current==key
-            val color=if(selected) Deep else Muted
-            Column(Modifier.weight(1f).fillMaxHeight().clickable {if(!selected) app.tab(key)},
-                Arrangement.Center,Alignment.CenterHorizontally){
-                Icon(listOf(Icons.Rounded.Home,Icons.AutoMirrored.Rounded.EventNote,Icons.Rounded.BarChart,Icons.Rounded.Person)[i],
-                    null,Modifier.size(23.dp),tint=color)
-                Label(listOf("首页","日志","统计","我的")[i],size=11,color=color,bold=selected)
+        }
+        val angle=if(animate) rememberInfiniteTransition(label="训练")
+            .animateFloat(0f,360f,infiniteRepeatable(tween(2200,easing=LinearEasing)),label="光轨") else null
+        Box(Modifier.align(Alignment.TopCenter).size(68.dp).drawBehind {
+            if(animate) rotate(angle?.value ?: 0f) {
+                drawArc(Brush.sweepGradient(listOf(Color.Transparent,if(fx=="glow")Protein else Accent)),0f,359f,false,
+                    style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
             }
+        }.padding(4.dp).shadow(9.dp,CircleShape,ambientColor=Accent,spotColor=Deep)
+            .clip(CircleShape).background(Ember).semantics { contentDescription=if(active)"继续训练" else "开始训练" }
+            .combinedClickable(onLongClick={app.go("start")},onClick={app.go(if(active)"session" else "start")}),
+            contentAlignment=Alignment.Center) {
+            FitIcon(if(active) Glyph.Play else Glyph.Barbell,Surface,Modifier.size(28.dp))
         }
     }
 }

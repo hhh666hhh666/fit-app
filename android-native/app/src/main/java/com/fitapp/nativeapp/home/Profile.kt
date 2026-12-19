@@ -102,13 +102,15 @@ private fun ProfileHeader(app:FitApp,account:Obj?) {
     Line(Modifier.fillMaxWidth().clickable { app.go("account") }.padding(vertical=4.dp)) {
         val avatar=Modifier.size(58.dp).clip(CircleShape)
         if(id>0) Photo(app,"/account/avatars/$id/image?kind=crop",avatar)
-        else Box(avatar.background(Ember),contentAlignment=Alignment.Center) {
+        else Box(avatar.glassFrame(CircleShape),contentAlignment=Alignment.Center) {
             val initial=if(name.isEmpty()) "F" else String(Character.toChars(name.codePointAt(0))).uppercase()
-            Label(initial,size=26,color=Surface,bold=true)
+            Label(initial,size=26,color=Ink,bold=true)
         }
         Column(Modifier.weight(1f).padding(start=4.dp)) {
             Label("我的",size=13,color=Muted)
-            Label(name,size=26,bold=true)
+            androidx.compose.material3.Text(name,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style=androidx.compose.material3.MaterialTheme.typography.headlineMedium,
+                fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,color=Ink)
         }
         Icon(Icons.Rounded.ChevronRight,null,Modifier.size(22.dp),tint=Muted)
     }

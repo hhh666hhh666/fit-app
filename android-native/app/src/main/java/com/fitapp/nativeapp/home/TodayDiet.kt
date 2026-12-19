@@ -29,7 +29,7 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
     var adding by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal=18.dp,vertical=padding)) {
         Column(Modifier.fillMaxWidth().clickable { app.go("diet") },
-            Arrangement.spacedBy(if(tight) 4.dp else 8.dp)) {
+            Arrangement.spacedBy(if(tight) 5.dp else 12.dp)) {
             val kcal=data?.obj("totals")?.optDouble("kcal",0.0)?.roundToLong()
             val target=data?.obj("targets")?.optDouble("kcal")?.takeIf { it.isFinite() }?.roundToLong()?.takeIf { it>0 }
             Line {
@@ -40,7 +40,7 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
                 }
             }
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                Num(kcal?.countLabel() ?: "—",Modifier.alignByBaseline(),if(tight) 34 else 40)
+                Num(kcal?.countLabel() ?: "—",Modifier.alignByBaseline(),if(tight) 36 else 44)
                 Label("/ ${target?.countLabel() ?: "--"} 大卡",Modifier.alignByBaseline(),15,Muted)
             }
             Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Tint)) {
@@ -80,9 +80,8 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Shortcuts(app:FitApp,onClick:(String)->Unit) {
-    val icons=listOf(Icons.Rounded.FreeBreakfast,Icons.Rounded.LunchDining,Icons.Rounded.DinnerDining,
-        Icons.Rounded.Cookie,Icons.Rounded.WaterDrop,Icons.Rounded.MonitorWeight,
-        Icons.Rounded.FormatListNumbered,Icons.Rounded.Wc)
+    val icons=listOf(Glyph.Breakfast,Glyph.Lunch,Glyph.Dinner,Glyph.Snack,
+        Glyph.Water,Glyph.Weight,Glyph.Tally,Glyph.Paper)
     val choices=mealNames.toList()+listOf("water" to "饮水","weight" to "记体重","count" to "边吃边数","bowel" to "排便")
     val state=rememberPagerState(pageCount={2})
     val scope=rememberCoroutineScope()
@@ -99,9 +98,9 @@ private fun Shortcuts(app:FitApp,onClick:(String)->Unit) {
                         onLongClickLabel="边吃边数",onLongClick={ app.go("eat-count",arg=key) },onClick={ onClick(key) }
                     ) else Modifier.clickable { onClick(key) }
                     Column(Modifier.weight(1f).then(press),Arrangement.spacedBy(5.dp),Alignment.CenterHorizontally) {
-                        Box(Modifier.size(42.dp).background(MealTints[tint],RoundedCornerShape(14.dp)),
+                        Box(Modifier.size(46.dp).background(MealTints[tint],RoundedCornerShape(14.dp)),
                             contentAlignment=Alignment.Center) {
-                            Icon(icons[index],null,Modifier.size(22.dp),tint=MealInks[tint])
+                            FitIcon(icons[index],MealInks[tint],Modifier.size(22.dp))
                         }
                         Label(label,size=if(index==6) 11 else 12)
                     }
