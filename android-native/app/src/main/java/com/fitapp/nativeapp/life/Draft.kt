@@ -55,11 +55,13 @@ fun clearDiaryMemory() {
 }
 
 internal suspend fun draftFor(app:FitApp,id:Long):Draft {
+    val epoch=app.epoch
     val key=app.userId to id
     drafts[key]?.let { return it }
     val stored=app.load(draftKey(id))?.let { Obj(it) }
     val source=stored ?: if(id>0L) app.get("/diary/$id") as Obj else
         json("title" to "", "content" to "", "writtenAt" to LocalDateTime.now().format(minuteFormat))
+    if(app.epoch!=epoch) throw CancellationException()
     return drafts.getOrPut(key) { Draft(app,id,source,stored!=null) }
 }
 internal fun memoryDraft(app:FitApp,id:Long)=drafts[app.userId to id]
@@ -69,7 +71,7 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
     private val owner=app.userId
     private val session=app.epoch
     private val serial=Mutex()
-    private var rev=0
+    private var rev=source.optLong("revision")
     var dirty by mutableStateOf(restored)
     var failed by mutableStateOf(false)
     var closed=false
@@ -85,6 +87,7 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
     private fun payload()=json("title" to title,"content" to value.text,"writtenAt" to at.format(minuteFormat))
 
     fun edit(input:TextFieldValue) {
+        if(saving || !current) return
         val modified=value.text!=input.text
         positions.update(input.text)
         value=input
@@ -100,15 +103,17 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
         value=TextFieldValue(positions.text,TextRange(shifted(pos.start),shifted(pos.end)))
         changed()
     }
+    private fun persisted(pending:Boolean)=payload().put("pending",pending).put("revision",rev).toString()
+
     fun changed() {
-        if(!current) return
+        if(!current || saving) return
         dirty=true
         val change=++rev
         app.run {
             serial.withLock {
                 if(current && rev==change && !saving) {
                     try {
-                        app.store(draftKey(id),payload().put("pending",uncertain).toString())
+                        app.store(draftKey(id),persisted(uncertain))
                         failed=false
                     } catch(e:CancellationException) { throw e }
                     catch(_:Exception) {
@@ -126,12 +131,13 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
     }
     fun discard() {
         if(!current || saving) return
+        val destination=app.stack.lastOrNull()
         saving=true
         app.cancelUploads(group)
         app.run {
             try {
                 serial.withLock { finish() }
-                if(app.stack.lastOrNull()?.let { it.route=="diary-entry" && it.id==id }==true) app.back()
+                if(app.stack.lastOrNull()==destination) app.back()
             } finally { saving=false }
         }
     }
@@ -156,7 +162,7 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
                 serial.withLock {
                     val body=payload()
                     // A process death between POST and confirmation leaves a reviewable record.
-                    app.store(draftKey(id),payload().put("pending",true).toString())
+                    app.store(draftKey(id),persisted(true))
                     dirty=true
                     uncertain=true
                     try {
@@ -170,7 +176,7 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
                         app.toast("日记已保存")
                     } catch(e:ApiError) {
                         if(e.code!=-1 && e.code in 400..499) {
-                            app.store(draftKey(id),body.toString())
+                            app.store(draftKey(id),persisted(false))
                             uncertain=false
                         }
                         throw e
