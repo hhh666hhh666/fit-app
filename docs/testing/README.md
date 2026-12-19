@@ -2,6 +2,10 @@
 
 按[审阅检查表](../ai-workflow/templates/review.md)确定本地验证范围。下列命令从对应工程目录执行。远端任务见[持续集成工作流](../../.github/workflows/ci.yml)，分层和新增测试的要求见[系统说明](./系统说明.md)。
 
+## Android 原生客户端
+
+[原生工程说明](../../android-native/README.md)列出 SDK、Wrapper、隔离服务和设备测试命令。CI 检查单元测试、Lint 与 Debug 构建。模拟器联调和小米真机验收按 [RFC 0004](../rfc/0004-android-native.md) 第 8 节分别记录。
+
 ## 后端
 
 在 [backend](../../backend/) 使用 JDK 21 和 Maven。运行单元测试无需启动数据库或 Docker。

@@ -14,7 +14,7 @@ fit-app 用于个人记录和复盘训练、饮食、身体变化及日记。数
 |---|---|---|
 | 1 | 个人自用，保留用户隔离，不面向公众运营。 | [ADR 0001](../adr/0001-self-use-tool.md) |
 | 2 | 部署在公网，复用现有域名与服务器体系。 | [ADR 0001](../adr/0001-self-use-tool.md)、[ADR 0005](../adr/0005-deploy-with-quizzy-infra.md) |
-| 3 | Android 客户端优先加载本地网页，后台更新在下次启动生效。本地和安装包均无产物时回退线上地址。桌面浏览器可使用 H5。 | [ADR 0002](../adr/0002-android-app-uni-app-shell.md)、[ADR 0034](../adr/0034-shell-dual-track-local-and-auto-update.md) |
+| 3 | Android 原生测试版独立安装，复用服务端接口。原网页壳优先加载本地网页，后台更新在下次启动生效。本地和安装包均无产物时回退线上地址。桌面浏览器可使用 H5。 | [ADR 0002](../adr/0002-android-app-uni-app-shell.md)、[ADR 0034](../adr/0034-shell-dual-track-local-and-auto-update.md)、[ADR 0081](../adr/0081-native-android-client.md) |
 | 4 | 使用用户名和密码注册、登录。改密与账号注销见第 42 条。 | [ADR 0003](../adr/0003-register-login-auth.md)、[ADR 0050](../adr/0050-account-page-password-rename-and-deletion.md) |
 | 5 | 核心功能包括训练计划与记录、统计、饮食、身体档案、日记和账号管理。 | [ADR 0001](../adr/0001-self-use-tool.md) |
 | 12 | 服务和容器采用项目专属名称，通用别名仅限项目内部网络。 | [ADR 0006](../adr/0006-dedicated-service-name.md) |

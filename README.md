@@ -52,6 +52,7 @@ npm run dev
 
 ## 开发与发布
 
+- [Fit App Native](android-native/README.md)是独立的 Kotlin 和 Jetpack Compose 客户端，支持 Android 8.0 及以上。安装、测试和真机验收见工程说明。
 - [Android 壳](android-shell/README.md)优先加载本地产物，后台获取更新。仅在本地和安装包均无可用产物时回退到线上地址。
 - [文档地图](docs/README.md)汇总设计与运维入口。提交改动前阅读[贡献指南](docs/development/contributing.md)与[测试说明](docs/testing/README.md)。
 - [持续集成](.github/workflows/ci.yml)验证提交。[发布流水线](.github/workflows/release.yml)由版本标签触发，部署、备份和回滚见[部署手册](deploy/README.md)。
