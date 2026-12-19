@@ -285,12 +285,9 @@ private fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj)
                 }
                 Line {
                     Label("用时", size = 13, color = Muted)
-                    Field(row.seconds?.toString().orEmpty(), {
-                        if (it.isEmpty() || it.toIntOrNull()?.let { value -> value >= 0 } == true) {
-                            change(row.copy(seconds = it.toIntOrNull()))
-                        }
-                    }, "秒，留空可清除", Modifier.weight(1f), true)
-                    row.seconds?.let { Num(workoutClock(it), size = 13, color = Muted) }
+                    Field(row.durationEdit ?: row.seconds?.let(::workoutClock).orEmpty(), {
+                        change(row.copy(durationEdit = it))
+                    }, "分:秒，留空可清除", Modifier.weight(1f))
                 }
             }
             Chip("＋ 一组") { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) }
@@ -308,7 +305,10 @@ private fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj)
             val blocks = moves.map { move ->
                 require(move.name.isNotBlank()) { "请填写动作名" }
                 json("exerciseId" to move.id, "name" to move.name.trim(),
-                    "sets" to move.sets.map { it.payload(move.stairs) })
+                    "sets" to move.sets.map {
+                        val row = if (it.durationEdit == null) it else it.copy(seconds = parseSetDuration(it.durationEdit))
+                        row.payload(move.stairs)
+                    })
             }
             save(json("title" to title.trim(), "note" to note, "calories" to calories.toIntOrNull(), "blocks" to blocks))
         } catch (e: IllegalArgumentException) {

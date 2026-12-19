@@ -18,9 +18,10 @@ internal fun cycleLabel(number: Int?) = number?.let { ('A' + it - 1).toString() 
 
 internal data class Lift(
     val weight: String = "", val reps: String = "", val floors: String = "",
-    val done: Boolean = false, val at: Long? = null, val seconds: Int? = null, val pr: Boolean = false
+    val done: Boolean = false, val at: Long? = null, val seconds: Int? = null, val pr: Boolean = false,
+    val durationEdit: String? = null
 ) {
-    fun reset() = copy(done = false, at = null, seconds = null, pr = false)
+    fun reset() = copy(done = false, at = null, seconds = null, pr = false, durationEdit = null)
 
     fun display(stairs: Boolean): String = when {
         stairs -> if (floors.isEmpty()) "—" else "$floors 层"
@@ -76,7 +77,8 @@ internal data class Move(
     val id: Long?, val name: String, val muscle: String,
     val metric: String = "", val circuit: Int? = null,
     val sets: List<Lift> = listOf(Lift()), val goal: String = "",
-    val last: String = "", val sourceIndex: Int? = null
+    val last: String = "", val sourceIndex: Int? = null,
+    val targetSets: Int? = null, val targetReps: Int? = null, val targetWeight: Double? = null
 ) {
     val stairs get() = metric == "floors"
     val cardio get() = muscle == "cardio" || muscle == "有氧" || stairs
@@ -99,12 +101,13 @@ internal data class Move(
         }
     }
 
-    fun asSessionMove() = copy(sets = sets.ifEmpty { listOf(Lift()) }, goal = targets(), sourceIndex = null)
+    fun asSessionMove() = copy(sets = sets.ifEmpty { listOf(Lift()) }, goal = targets(), sourceIndex = null,
+        targetSets = sets.size.takeIf { it > 0 } ?: targetSets)
     fun toPlan() = json("exerciseId" to requireNotNull(id), "circuitNo" to circuit,
         "sets" to sets.map { it.payload(stairs, target = true) })
     fun snapshot() = json(
         "exerciseId" to id, "name" to name, "muscle" to muscleLabel, "metric" to metric, "last" to last,
-        "goal" to goal, "targetSets" to sets.size, "targetReps" to null, "targetWeight" to null,
+        "goal" to goal, "targetSets" to targetSets, "targetReps" to targetReps, "targetWeight" to targetWeight,
         "circuitNo" to circuit, "sets" to sets.map { it.snapshot() }
     )
 
@@ -118,7 +121,9 @@ internal data class Move(
                     weight = it.str("weight", o.str("targetWeight")),
                     reps = it.str("reps", o.str("targetReps"))
                 )
-            }
+            },
+            targetSets = o.str("targetSets").toIntOrNull(), targetReps = o.str("targetReps").toIntOrNull(),
+            targetWeight = o.str("targetWeight").toDoubleOrNull()
         )
         fun history(o: Obj) = Move(
             o.str("exerciseId").toLongOrNull(), o.getString("name"),
@@ -132,7 +137,8 @@ internal data class Move(
                 o.str("exerciseId").toLongOrNull(), o.getString("name"),
                 muscleNames.entries.find { it.value == muscle }?.key ?: muscle, o.str("metric"),
                 o.str("circuitNo").toIntOrNull(), List(list.length()) { Lift.read(list.getJSONObject(it)) },
-                o.str("goal"), o.str("last")
+                o.str("goal"), o.str("last"), targetSets = o.str("targetSets").toIntOrNull(),
+                targetReps = o.str("targetReps").toIntOrNull(), targetWeight = o.str("targetWeight").toDoubleOrNull()
             ).also { require(it.sets.isNotEmpty() && (it.circuit == null || it.circuit in 1..9)) }
         }
     }

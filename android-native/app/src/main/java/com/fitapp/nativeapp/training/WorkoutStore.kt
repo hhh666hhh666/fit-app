@@ -28,10 +28,20 @@ internal data class TrainingState(
         require(pending == null) { "先核实上次训练结果" }
         require(active?.startedAt == expected) { "训练已变化，请重新选择" }
         val queue = if (active == null) abandoned else abandoned + json(
-            "abandonedAt" to now, "session" to active.snapshot()
+            "abandonedAt" to now, "session" to active.snapshot().apply {
+                remove("clockWarning")
+                remove("previousVolume")
+            }
         )
         val startedAt = maxOf(next.startedAt, (queue.maxOfOrNull { it.obj("session").getLong("startedAt") } ?: 0) + 1)
         return copy(active = next.copy(startedAt = startedAt), abandoned = queue, result = null, version = version + 1)
+    }
+
+    fun restore(raw: Obj, now: Long): TrainingState {
+        require(active == null && pending == null) { "已有训练，请先完成" }
+        val old = restoredWorkout(raw, now)
+        return copy(active = old, result = null, comparison = null, version = version + 1,
+            abandoned = abandoned.filterNot { it.obj("session").optLong("startedAt") == old.startedAt })
     }
 
     fun update(next: Workout): TrainingState {
@@ -89,15 +99,10 @@ suspend fun recoverTraining(app: FitApp) {
 }
 
 suspend fun restoreTraining(app: FitApp, raw: Obj) {
-    val old = Workout.read(raw.getJSONObject("session"))
-    val dropped = raw.getLong("abandonedAt")
-    require(dropped > 0)
-    val now = System.currentTimeMillis()
-    val restored = if (old.paused) old else old.copy(pauses = old.pauses + WorkoutPause(dropped, now))
-    app.changeTraining { state ->
-        require(state.active == null && state.pending == null) { "已有训练，请先完成" }
-        state.copy(active = restored, result = null, version = state.version + 1,
-            abandoned = state.abandoned.filterNot { it.obj("session").optLong("startedAt") == old.startedAt })
+    workoutLock.withLock {
+        val next = app.readTraining().restore(raw, System.currentTimeMillis())
+        app.storeAll(mapOf(WORKOUT_STATE to next.encode(), "trash.received" to null, "trash.restoring" to null))
+        app.setPref("activeWorkout", "1")
     }
 }
 
