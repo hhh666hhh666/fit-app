@@ -24,6 +24,18 @@ class NutritionTest {
         }
     }
 
+    @Test fun repeatSnackFreezesHistoricalWeightIfTheServingChanged() {
+        val food = json("name" to "牛奶", "portionLabel" to "一杯", "portionGrams" to 150)
+        val suggestion = json("food" to food, "grams" to 300, "portionGrams" to 150, "portionUnit" to "杯")
+        assertTrue(snackCandidate(suggestion).getBoolean("byPortion"))
+        food.put("portionGrams", 180)
+        assertFalse(snackCandidate(suggestion).getBoolean("byPortion"))
+        assertEquals(300, snackCandidate(suggestion).getInt("grams"))
+        food.put("portionGrams", 150).put("portionLabel", "盒")
+        assertFalse(snackCandidate(suggestion).getBoolean("byPortion"))
+        assertFalse(food.has("byPortion"))
+    }
+
     @Test fun snapshotOnlyForPortionEntry() {
         val food = Obj().put("id", 6L).put("portionLabel", "一杯").put("portionGrams", 200)
         val data = mealPayload(food, 200.0, "2026-12-20", "snack", "19:01", true)

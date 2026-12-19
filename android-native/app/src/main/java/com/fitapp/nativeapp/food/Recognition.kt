@@ -151,7 +151,11 @@ internal fun RecognitionStats(app: FitApp) {
                     }
                 }
                 Trend(days.map { it.optDouble(metric,0.0).toFloat() }, Modifier.fillMaxWidth().height(170.dp),
-                    labels = days.map { it.str("date") })
+                    labels = days.map { it.str("date") }, unit = when (metric) {
+                        "tokens" -> " token"
+                        "cost" -> " 元"
+                        else -> " 次"
+                    })
             }
             mapOf("byModel" to "按模型", "byKind" to "按入口").forEach { (key,title) ->
                 Glass {

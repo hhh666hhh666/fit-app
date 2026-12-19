@@ -29,6 +29,19 @@ class FoodFieldsTest {
         assertEquals("ml", changed.asPer100().str("unit"))
     }
 
+    @Test fun followUpKeepsUnitBasisAndManuallyClearedFieldsAndMarksOnlyChangedFields() {
+        val old = draft(false).flip().edit("protein", "4").edit("sodium", "")
+        val reply = draft(false).asPer100().put("unit", "g").put("grams", 300)
+            .put("kcal", 70).put("uncertain", Arr(listOf("protein", "fat")))
+        val (next, changed) = old.revise(reply)
+        assertFalse(next.serving)
+        assertEquals("ml", next.draft.foodUnit())
+        assertEquals(setOf("grams", "kcal"), changed)
+        assertEquals(4.0, next.asPer100().getDouble("protein"), 0.0)
+        assertTrue(next.asPer100().isNull("sodium"))
+        assertEquals(listOf("fat"), next.draft.arr("uncertain").texts())
+    }
+
     @Test fun editRoundTripPreservesOptionalNutrientsAndNormalizesAliases() {
         val fields = draft(false).asPer100().put("sugar", 4.6).put("gi", 31)
             .put("portionLabel", "一杯").put("portionGrams", 240).foodFields() +

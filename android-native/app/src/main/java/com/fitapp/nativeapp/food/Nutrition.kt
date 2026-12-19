@@ -58,6 +58,15 @@ internal fun mealTime(date: String, meal: String, today: LocalDate, time: LocalT
     } else mealClock(time)
 }
 
+// A changed serving definition must never change the amount in a repeat suggestion.
+internal fun snackCandidate(suggestion: Obj): Obj {
+    val food = suggestion.getJSONObject("food")
+    val portion = food.optDouble("portionGrams")
+    val same = portion > 0 && portion == suggestion.optDouble("portionGrams") &&
+        suggestion.str("portionUnit") == food.portionName()
+    return Obj(food.toString()).put("grams", suggestion.getDouble("grams")).put("byPortion", same)
+}
+
 internal fun Obj.dayMeal(key: String) = arr("meals").objects().firstOrNull { it.str("meal") == key } ?: Obj()
 internal fun Obj.nutritionCopy(): Obj = Obj().also { out ->
     nutrientLabels.keys.forEach { key -> if (!isNull(key)) out.put(key, get(key)) }

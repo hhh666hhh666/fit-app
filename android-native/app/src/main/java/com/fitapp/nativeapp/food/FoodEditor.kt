@@ -36,6 +36,8 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean) {
     var saving by remember { mutableStateOf(false) }
     var review by rememberSaveable { mutableStateOf("") }
     var draftRaw by rememberSaveable { mutableStateOf("") }
+    var kj by rememberSaveable { mutableStateOf(false) }
+    var kjValue by rememberSaveable { mutableStateOf("") }
     val draft = remember(draftRaw) { if (draftRaw.isBlank()) Obj() else Obj(draftRaw) }
     val serving = fields["portionGrams"]?.positiveFoodValue()
     val unit = fields["unit"] ?: "g"
@@ -52,6 +54,8 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean) {
         val fresh = source.obj("draft").foodFields()
         raw = Obj(fields + fresh.filterValues { it.isNotBlank() }).toString()
         draftRaw = source.toString()
+        kj = false
+        kjValue = ""
         suggest = null
     }
     if (creating) Glass {
@@ -66,9 +70,11 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean) {
         }
         if (draftRaw.isNotEmpty()) {
             Label("已填入识别草稿。请核对换算、份量和标记项。", color = Accent, size = 13)
-            if (draft.optLong("duplicateFoodId") > 0) {
+            val needs = draft.arr("missing").texts().filter { fields[it].isNullOrBlank() }
+            if (needs.isNotEmpty()) Label("待补充 · " + needs.joinToString("、") { nutrientLabels[it] ?: it }, color = Danger)
+            if (draft.optLong("duplicateFoodId") > 0 && fields["name"] == draft.str("duplicateFoodName")) {
                 Label("已有「${draft.str("duplicateFoodName")}」，请改名或编辑已有食物。")
-                Chip("查看已有食物") { app.go("food-detail", draft.getLong("duplicateFoodId")) }
+                Chip("编辑已有食物") { app.go("food-edit", draft.getLong("duplicateFoodId")) }
             }
         }
     }
@@ -106,8 +112,6 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean) {
     }
     val uncertain = draft.arr("uncertain").texts()
     val missing = draft.arr("missing").texts()
-    var kj by rememberSaveable { mutableStateOf(false) }
-    var kjValue by rememberSaveable { mutableStateOf("") }
     @Composable fun Nutrient(key: String, title: String) {
         val energy = key == "kcal"
         val input = fields[key].orEmpty()

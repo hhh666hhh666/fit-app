@@ -10,6 +10,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 
 /** Store the basis of the image analysis. A guessed weight means the model supplied totals. */
 internal data class EstimateInput(
@@ -46,6 +48,19 @@ internal data class EstimateInput(
         return result
     }
 
+    fun revise(reply: Obj): Pair<EstimateInput, Set<String>> {
+        val before = asPer100()
+        val merged = mergeMealEstimate(before, reply, edited).put("unit", draft.foodUnit())
+        val changed = (nutrientLabels.keys + listOf("name", "grams")).filterTo(mutableSetOf()) { key ->
+            if (key in edited) false
+            else if (key == "name") before.str(key) != merged.str(key)
+            else if (before.isNull(key) || merged.isNull(key)) before.isNull(key) != merged.isNull(key)
+            else kotlin.math.abs(before.getDouble(key) - merged.getDouble(key)) >= 0.005
+        }
+        val next = fromDraft(merged).copy(edited = edited)
+        return (if (next.serving != serving && next.grams != null) next.flip() else next) to changed
+    }
+
     companion object {
         fun fromDraft(d:Obj): EstimateInput {
             val fields=(nutrientLabels.keys + listOf("grams","name")).associateWith { d.str(it) }
@@ -63,12 +78,24 @@ internal fun MealEstimate(app:FitApp, ai:Boolean, enabled:Boolean, save:(Obj,Dou
     var history by remember { mutableStateOf(emptyList<Obj>()) }
     var reply by remember { mutableStateOf("") }
     var form by remember { mutableStateOf(EstimateInput.fromDraft(Obj())) }
+    var changed by remember { mutableStateOf(emptySet<String>()) }
+    val highlight = remember { Animatable(0f) }
+    LaunchedEffect(form.draft.optInt("round"), changed) {
+        if (changed.isNotEmpty()) {
+            highlight.snapTo(0.27f)
+            highlight.animateTo(0f, tween(1600))
+        }
+    }
+    fun highlightField(key: String): Modifier =
+        if (key in changed && key !in form.edited) Modifier.background(Accent.copy(alpha = highlight.value),
+            RoundedCornerShape(10.dp)) else Modifier
     val waiting=app.queued(group)
     DisposableEffect(group) { onDispose { app.cancelUploads(group) } }
 
     if (ai && source == null) {
         Label("拍摄饭菜估算份量，或上传包装上的营养表。", size=13,color=Muted)
         RecognitionPicker(app,group,true) { uri, prompt, draft ->
+            changed=emptySet()
             source=uri
             hint=prompt
             history=listOf(json("role" to "assistant","content" to draft.str("output")))
@@ -100,9 +127,9 @@ internal fun MealEstimate(app:FitApp, ai:Boolean, enabled:Boolean, save:(Obj,Dou
                 if (result is Obj) {
                     history=previous + listOf(json("role" to "user","content" to answer),
                         json("role" to "assistant","content" to result.str("output")))
-                    val old=form
-                    val merged=mergeMealEstimate(old.asPer100(),result,old.edited)
-                    form=EstimateInput.fromDraft(merged).copy(edited=old.edited)
+                    val (updated, fieldsChanged) = form.revise(result)
+                    changed = fieldsChanged
+                    form = updated
                     if (reply.trim()==answer) reply=""
                 }
             }
@@ -118,8 +145,12 @@ internal fun MealEstimate(app:FitApp, ai:Boolean, enabled:Boolean, save:(Obj,Dou
         key in uncertain -> " · 待核对"
         else -> ""
     }
-    Field(form.values["name"].orEmpty(),{form=form.edit("name",it.take(64))},"名称${status("name")}")
-    Line {
+    if (ai) Label(if (form.draft.str("kind") == "photo") "饭菜估算 · 请核对份量和营养" else "营养标签 · 请核对换算", color = Muted, size = 13)
+    Line(highlightField("name")) {
+        Label("名称${status("name")}", Modifier.weight(1f), size = 14)
+        Field(form.values["name"].orEmpty(), { form = form.edit("name", it.take(64)) }, "名称", Modifier.weight(2f))
+    }
+    Line(highlightField("grams")) {
         Label("份量 $unit${status("grams")}", Modifier.weight(1f))
         Field(form.values["grams"].orEmpty(),{ form=form.edit("grams",it) },"输入份量",Modifier.width(118.dp),numeric=true)
     }
@@ -133,7 +164,7 @@ internal fun MealEstimate(app:FitApp, ai:Boolean, enabled:Boolean, save:(Obj,Dou
         }
     }
     nutrientLabels.forEach { (key,label) ->
-        Line {
+        Line(highlightField(key)) {
             Label(label+status(key),Modifier.weight(1f),size=14)
             Field(form.values[key].orEmpty(),{form=form.edit(key,it)},if(key=="sodium") "选填" else "必填",
                 Modifier.width(118.dp),numeric=true)
