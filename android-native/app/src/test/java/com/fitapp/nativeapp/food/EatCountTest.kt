@@ -41,6 +41,13 @@ class EatCountTest {
         assertEquals(210.0, restored.foods.first().nutrient("kcal"), 0.0)
     }
 
+    @Test fun emptyChoiceDoesNotReserveMealButZeroCountFoodsCanResume() {
+        assertNull(session.copy(foods = emptyList()).draft())
+        val draft = session.copy(foods = listOf(CountFood(temp))).draft()
+        assertNotNull(draft)
+        assertEquals(0, Eating.restore(draft!!).foods.single().count)
+    }
+
     @Test fun uncertainBatchCannotBeAutomaticallyRepeated() {
         val saved = Eating.restore(session.copy(pending = true).snapshot())
         assertTrue(saved.pending)

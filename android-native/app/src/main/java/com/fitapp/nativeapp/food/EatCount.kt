@@ -47,6 +47,9 @@ internal data class Eating(
     fun replace(index: Int, item: CountFood) =
         copy(foods = foods.toMutableList().apply { set(index, item) })
 
+    // An unstarted choice must never leave an empty session on home.
+    fun draft(): String? = if (foods.isEmpty()) null else snapshot()
+
     fun snapshot(): String = json(
         "date" to date, "time" to time, "meal" to meal,
         "foods" to Arr(foods.map { it.snapshot() }), "pending" to pending
