@@ -1,0 +1,218 @@
+package com.fitapp.nativeapp
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+
+private val formats=listOf("标题","粗体","斜体","列表","编号","引用块","分割线","代码","链接")
+
+internal fun formatSelection(input:TextFieldValue,operation:String):TextFieldValue {
+    val text=input.text
+    val start=input.selection.min
+    val end=input.selection.max
+    val selected=text.substring(start,end)
+    fun wrap(before:String,after:String,sample:String):TextFieldValue {
+        val body=selected.ifEmpty { sample }
+        val pos=start+before.length
+        return TextFieldValue(text.replaceRange(start,end,before+body+after),TextRange(pos,pos+body.length))
+    }
+    return when(operation) {
+        "粗体" -> wrap("**","**","粗体")
+        "斜体" -> wrap("*","*","斜体")
+        "代码" -> if('\n' in selected) wrap("```\n","\n```","") else wrap("`","`","代码")
+        "链接" -> wrap("[","](https://)","文字")
+        else -> {
+            val left=text.lastIndexOf('\n',start-1)+1
+            val newText=text.substring(left,end).split('\n').mapIndexed { i,line ->
+                when(operation) {
+                    "标题" -> "## "
+                    "列表" -> "- "
+                    "编号" -> "${i+1}. "
+                    "引用块" -> "> "
+                    else -> ""
+                }+line
+            }.joinToString("\n")
+            TextFieldValue(text.replaceRange(left,end,newText),TextRange(left+newText.length))
+        }
+    }
+}
+
+@Composable
+internal fun DiaryEntry(app:FitApp,id:Long) {
+    var draft by remember(app.userId,id) { mutableStateOf<Draft?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(app.userId,id,retry) {
+        error=null
+        try {
+            draft=draftFor(app,id)
+        } catch(e:CancellationException) { throw e }
+        catch(e:Exception) { error=(e as? ApiError)?.message ?: "暂时无法读取日记" }
+    }
+    val d=draft
+    if(d==null) {
+        Page(app,"日记") {
+            if(error!=null) Glass {
+                Label(error.orEmpty(),color=Danger)
+                Chip("重试") { retry++ }
+            } else LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
+        }
+        return
+    }
+    DisposableEffect(d) { onDispose { d.releaseIfClean() } }
+    var edit by rememberSaveable(id) { mutableStateOf(id==0L || d.dirty) }
+    var decision by remember { mutableStateOf("") }
+    val waiting=app.queued(d.group)
+    val busy=d.saving
+    val issue=d.uncertain && !busy
+    Page(app,if(id==0L) "写日记" else d.at.toLocalDate().toString(),actions={
+        if(!busy) {
+            Chip(if(edit)"预览" else "编辑") { edit=!edit }
+            if(!issue && (edit || d.dirty)) Chip("保存",true) { d.save() }
+        }
+    }) {
+        if(busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
+        if(issue) Glass {
+            Label("上次保存结果未确认。返回日记列表，核对日期和正文后再操作。",color=Danger)
+            Chip("已核对，未保存") { decision="继续保存" }
+        }
+        if(waiting) Label("还有图片待插入，请等上传完成或移除任务后再保存。",color=Accent,size=13)
+        if(d.failed) Line {
+            Label("本机保存失败",Modifier.weight(1f),color=Danger)
+            Chip("重试") { d.changed() }
+        }
+        if(edit && !busy) Editor(app,d)
+        else Glass {
+            Label(d.at.toString().replace('T',' '),color=Muted,size=13)
+            if(d.title.isNotBlank()) Label(d.title,bold=true,size=21)
+            if(d.value.text.isBlank() && d.title.isBlank()) Label("还没写内容",color=Muted)
+            LifeMarkdown(app,d.value.text,diary=true)
+        }
+        if(!busy && (d.dirty || waiting)) Line {
+            Label("草稿仅保留在这台设备上",Modifier.weight(1f),color=Muted,size=13)
+            Chip("放弃草稿") { decision="放弃草稿" }
+        }
+    }
+    if(decision.isNotEmpty()) {
+        val discard=decision=="放弃草稿"
+        Confirm(decision, if(discard) "放弃本机编辑并取消未完成的图片任务？已上传图片仍保留在相册。"
+            else "确认列表中没有这次修改？重复保存可能新建两篇日记。", { decision="" }) {
+            decision=""
+            if(discard) d.discard() else { d.uncertain=false; d.changed(); edit=true }
+        }
+    }
+}
+
+@Composable
+private fun Editor(app:FitApp,d:Draft) {
+    var sheet by rememberSaveable { mutableStateOf("") }
+    fun open(name:String) {
+        d.picker?.let(d.positions::remove)
+        d.picker=d.positions.track(d.value.selection.min)
+        sheet=name
+    }
+    fun dismiss() {
+        d.picker?.let(d.positions::remove)
+        d.picker=null
+        sheet=""
+    }
+    fun insert(block:String) {
+        d.picker?.let { d.insert(it,block) }
+        dismiss()
+    }
+    val pick=rememberPickImage(app,multiple=true) { uris ->
+        val cursor=d.picker
+        if(cursor!=null && d.current && !d.saving) {
+            val marks=uris.map { d.positions.track(cursor.position) }
+            dismiss()
+            uris.zip(marks).forEach { (uri,mark) ->
+                app.upload("/diary/photos",uri,"日记图片",group=d.group,
+                    onRemove={ d.positions.remove(mark) }) { result ->
+                    val id=(result as? Number)?.toLong()
+                    if(id!=null && id>0) d.insert(mark,photoMarkdown("diary",id))
+                    else {
+                        d.positions.remove(mark)
+                        app.toast("图片编号未确认，请在相册中核对")
+                    }
+                }
+            }
+        }
+    }
+    Glass {
+        DateLine(d.at) { d.at=it; d.changed() }
+        Field(d.title,{ if(it.length<=50) { d.title=it; d.changed() } else app.toast("标题最多 50 字") },
+            "标题（可选）",Modifier.fillMaxWidth())
+        LifeOptions {
+            Chip("图片",true) { open("图片") }
+            Chip("引用记录") { open("引用记录") }
+            formats.forEach { op ->
+                Chip(op) {
+                    if(op=="分割线") d.insert(d.positions.track(d.value.selection.min),"---")
+                    else d.edit(formatSelection(d.value,op))
+                }
+            }
+        }
+        OutlinedTextField(d.value,{d.edit(it)},Modifier.fillMaxWidth().heightIn(240.dp,440.dp),
+            placeholder={ Label("记下今天的事…",color=Muted) },
+            colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Accent,unfocusedBorderColor=LineColor,
+                focusedTextColor=Ink,unfocusedTextColor=Ink,cursorColor=Accent))
+        Label("${d.value.text.length} / 20000",size=12,
+            color=if(d.value.text.length>20000) Danger else Muted)
+    }
+    when(sheet) {
+        "图片" -> Sheet("插入图片",::dismiss) {
+            Action("上传新图",Modifier.fillMaxWidth()) { sheet=""; pick() }
+            Chip("从相册选") { sheet="相册" }
+        }
+        "相册" -> AlbumSheet(app,::dismiss,::insert)
+        "引用记录" -> Sheet("引用记录",::dismiss) {
+            var day by remember { mutableStateOf(d.at.toLocalDate()) }
+            DayChip(day) { day=it }
+            LoadLife(app,day,{(app.get("/diary/refs/candidates?date=$day") as Arr).objects()}) { rows ->
+                if(rows.isEmpty()) Label("当天没有可引用的训练或饮食",color=Muted)
+                rows.forEach { row ->
+                    Glass(onClick={ insert(refMarkdown(row)) }) {
+                        Label(refTitle(row),bold=true)
+                        Label(refDescription(row),color=Muted,size=13)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumSheet(app:FitApp,dismiss:()->Unit,insert:(String)->Unit) {
+    var kind by rememberSaveable { mutableStateOf("diary") }
+    var page by rememberSaveable { mutableIntStateOf(0) }
+    Sheet("从相册选",dismiss) {
+        Line {
+            Chip("日记",kind=="diary") { kind="diary"; page=0 }
+            Chip("餐照",kind=="diet") { kind="diet"; page=0 }
+        }
+        LoadLife(app,kind to page,{
+            (app.get("/$kind/photos?limit=25&offset=${page*24}") as Arr).objects()
+        }) { rows ->
+            if(rows.isEmpty()) Label("还没有图片",color=Muted)
+            rows.take(24).chunked(3).forEach { group ->
+                Line(Modifier.fillMaxWidth()) {
+                    group.forEach { row ->
+                        val id=row.getLong("id")
+                        Photo(app,"/$kind/photos/$id/thumb",Modifier.weight(1f).aspectRatio(1f).clickable {
+                            insert(photoMarkdown(if(kind=="diet") "meal" else "diary",id))
+                        })
+                    }
+                    repeat(3-group.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            Pages(page,rows.size>24) { page=it }
+        }
+    }
+}

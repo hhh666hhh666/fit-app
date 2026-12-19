@@ -1,0 +1,182 @@
+package com.fitapp.nativeapp
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import java.time.LocalDateTime
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Positions are ordered by selection. All unconfirmed marks stay outside Markdown. */
+internal class Anchors(var text:String) {
+    class Anchor(var position:Int)
+    private val anchors=mutableListOf<Anchor>()
+    fun track(at:Int)=Anchor(at.coerceIn(0,text.length)).also { anchors.add(it) }
+    fun remove(anchor:Anchor) { anchors.remove(anchor) }
+    fun update(next:String) {
+        if(text==next) return
+        var left=0
+        while(left < minOf(text.length,next.length) && text[left]==next[left]) left++
+        val shift=next.length-text.length
+        var right=text.length
+        while(right>left && right+shift>left && text[right-1]==next[right+shift-1]) right--
+        anchors.forEach {
+            if(it.position>left) it.position=if(it.position>=right) it.position+shift else left
+        }
+        text=next
+    }
+    fun insert(anchor:Anchor,body:String):Int {
+        val index=anchors.indexOf(anchor)
+        if(index<0) return 0
+        val at=anchor.position
+        val prefix=if(at>0 && text[at-1]!='\n') "\n" else ""
+        val block=prefix+body+"\n"
+        anchors.forEachIndexed { k, mark ->
+            if(mark.position>at || mark.position==at && k>index) mark.position+=block.length
+            else if(mark.position==at && k<index) mark.position+=prefix.length
+        }
+        remove(anchor)
+        text=text.substring(0,at)+block+text.substring(at)
+        return block.length
+    }
+}
+
+internal fun draftKey(id:Long)="diary.draft.$id"
+internal fun photoMarkdown(kind:String,id:Long)="![图片]($kind-photo:$id)"
+internal fun refMarkdown(row:Obj)="["+refTitle(row).replace("[","").replace("]","")+"](fit-ref:${row.getString("key")})"
+
+private val drafts=mutableStateMapOf<Pair<Long,Long>,Draft>()
+
+fun clearDiaryMemory() {
+    clearRestoreMemory()
+    drafts.values.forEach { it.closed=true }
+    drafts.clear()
+}
+
+internal suspend fun draftFor(app:FitApp,id:Long):Draft {
+    val key=app.userId to id
+    drafts[key]?.let { return it }
+    val stored=app.load(draftKey(id))?.let { Obj(it) }
+    val source=stored ?: if(id>0L) app.get("/diary/$id") as Obj else
+        json("title" to "", "content" to "", "writtenAt" to LocalDateTime.now().format(minuteFormat))
+    return drafts.getOrPut(key) { Draft(app,id,source,stored!=null) }
+}
+internal fun memoryDraft(app:FitApp,id:Long)=drafts[app.userId to id]
+
+/** Spans screen changes so unfinished photo callbacks can update the correct draft. */
+internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
+    private val owner=app.userId
+    private val session=app.epoch
+    private val serial=Mutex()
+    private var rev=0
+    var dirty by mutableStateOf(restored)
+    var failed by mutableStateOf(false)
+    var closed=false
+    var saving by mutableStateOf(false)
+    var uncertain by mutableStateOf(source.optBoolean("pending"))
+    var at by mutableStateOf(source.str("writtenAt").toMinute())
+    var title by mutableStateOf(source.str("title"))
+    var value by mutableStateOf(TextFieldValue(source.str("content")))
+    val positions=Anchors(value.text)
+    var picker:Anchors.Anchor?=null
+    val group="diary:$owner:$id"
+    val current get()=!closed && app.userId==owner && session==app.epoch
+    private fun payload()=json("title" to title,"content" to value.text,"writtenAt" to at.format(minuteFormat))
+
+    fun edit(input:TextFieldValue) {
+        val modified=value.text!=input.text
+        positions.update(input.text)
+        value=input
+        if(modified) changed()
+    }
+    fun insert(mark:Anchors.Anchor,body:String) {
+        if(!current || saving) return
+        val at=mark.position
+        val n=positions.insert(mark,body)
+        if(n==0) return
+        fun shifted(v:Int)=if(v<at) v else v+n
+        val pos=value.selection
+        value=TextFieldValue(positions.text,TextRange(shifted(pos.start),shifted(pos.end)))
+        changed()
+    }
+    fun changed() {
+        if(!current) return
+        dirty=true
+        val change=++rev
+        app.run {
+            serial.withLock {
+                if(current && rev==change && !saving) {
+                    try {
+                        app.store(draftKey(id),payload().put("pending",uncertain).toString())
+                        failed=false
+                    } catch(e:CancellationException) { throw e }
+                    catch(_:Exception) {
+                        failed=true
+                        app.toast("未保存到本机，请检查存储空间")
+                    }
+                }
+            }
+        }
+    }
+    private suspend fun finish() {
+        app.store(draftKey(id),null)
+        closed=true
+        drafts.remove(owner to id)
+    }
+    fun discard() {
+        if(!current || saving) return
+        saving=true
+        app.cancelUploads(group)
+        app.run {
+            try {
+                serial.withLock { finish() }
+                if(app.stack.lastOrNull()?.let { it.route=="diary-entry" && it.id==id }==true) app.back()
+            } finally { saving=false }
+        }
+    }
+    fun releaseIfClean() {
+        if(!dirty && !saving && !app.queued(group) && current && picker==null) {
+            closed=true
+            drafts.remove(owner to id)
+        }
+    }
+    fun save() {
+        if(!current || saving || uncertain) return
+        when {
+            app.queued(group) -> return app.toast("图片尚未插入，请先完成或移除上传")
+            at.isAfter(LocalDateTime.now()) -> return app.toast("时刻不能选未来")
+            title.isBlank() && value.text.isBlank() -> return app.toast("写点什么再保存")
+            title.length>50 || value.text.length>20000 -> return app.toast("标题最多 50 字，正文最多 20000 字")
+        }
+        val destination=app.stack.lastOrNull()
+        saving=true
+        app.run {
+            try {
+                serial.withLock {
+                    val body=payload()
+                    // A process death between POST and confirmation leaves a reviewable record.
+                    app.store(draftKey(id),payload().put("pending",true).toString())
+                    dirty=true
+                    uncertain=true
+                    try {
+                        val saved=(if(id>0) app.put("/diary/$id",body) else app.post("/diary",body)) as Obj
+                        val newId=saved.getLong("id")
+                        finish()
+                        if(destination==app.stack.lastOrNull()) {
+                            app.back()
+                            app.go("diary-entry",newId)
+                        }
+                        app.toast("日记已保存")
+                    } catch(e:ApiError) {
+                        if(e.code!=-1 && e.code in 400..499) {
+                            app.store(draftKey(id),body.toString())
+                            uncertain=false
+                        }
+                        throw e
+                    }
+                }
+            } finally { saving=false }
+        }
+    }
+}
