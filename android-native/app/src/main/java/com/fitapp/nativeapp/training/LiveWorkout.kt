@@ -353,7 +353,7 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
 }
 
 @Composable
-private fun SessionMoveCard(
+internal fun SessionMoveCard(
     app: FitApp, move: Move, active: Int, records: Set<Int>, flash: Int?, editable: Boolean, saved: Boolean,
     onChange: (Move) -> Unit, onComplete: (Int) -> Unit, onUndo: (Int) -> Unit
 ) {

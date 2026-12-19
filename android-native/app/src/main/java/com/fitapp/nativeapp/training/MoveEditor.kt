@@ -69,7 +69,7 @@ internal fun PlanEditor(app: FitApp, id: Long, live: Boolean) {
 }
 
 @Composable
-private fun PlanForm(
+internal fun PlanForm(
     app: FitApp, title: String, original: List<Move>, live: Boolean,
     commit: suspend (String, List<Move>) -> Unit
 ) {
