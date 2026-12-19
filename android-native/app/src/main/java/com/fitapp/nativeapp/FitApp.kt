@@ -66,7 +66,19 @@ class FitApp(val context:Context) {
     private val inflight=mutableMapOf<String,Deferred<Any?>>()
     private val cachedRoutes=setOf("/settings","/account","/workouts/month-summary","/workouts/totals","/schedule","/diet/storage","/foods/count","/exercises/count")
 
-    init { restore() }
+    init {
+        process.launch(Dispatchers.IO) {
+            val start=System.currentTimeMillis()
+            val cache=context.cacheDir
+            File(cache,"media").walkTopDown().filter {
+                it.isFile && it.extension=="part" && it.lastModified()<start
+            }.forEach { it.delete() }
+            for(name in listOf("camera","sending")) {
+                File(cache,name).listFiles()?.filter { it.lastModified()<start }?.forEach { it.deleteRecursively() }
+            }
+        }
+        restore()
+    }
     fun restore() {
         ready=false
         process.launch {
@@ -224,13 +236,17 @@ class FitApp(val context:Context) {
         inflight[key]?.let { return it.await() }
         val version=revision
         val issued=epoch
+        val account=owner
         val job=scope.async {
-            val item=load(key)
+            val item=writes.withLock { records.load(account,key) }
+            if(revision!=version || issued!=epoch) throw CancellationException()
             if(item!=null && revision==version) Protocol.decode(200,item)
             else request("GET",path).also { data ->
                 if(version==revision && issued==epoch && data!=null) {
                     val snapshot=json("code" to 0,"data" to data).toString()
-                    if(snapshot.length<32000) store(key,snapshot)
+                    if(snapshot.length<32000) writes.withLock {
+                        if(version==revision && issued==epoch) records.put(LocalRecord(account,key,snapshot))
+                    }
                 }
             }
         }
@@ -248,7 +264,12 @@ class FitApp(val context:Context) {
     suspend fun delete(path:String):Any? = request("DELETE",path)
     internal suspend fun request(method:String,path:String,body:RequestBody?=null,op:String=if(path.startsWith("/auth/") || path=="/agent/docs") "" else operationId()):Any? {
         val result=checked(op) { transport.execute(it,method,path,body,op) }
-        if(method!="GET" && method!="TEXT" && !path.startsWith("/auth/")) refresh()
+        if(method!="GET" && method!="TEXT" && !path.startsWith("/auth/")) {
+            if(path.startsWith("/account/avatars") || path.startsWith("/trash")) {
+                setPref("avatarVersion",operationId())
+            }
+            refresh()
+        }
         return result
     }
 
@@ -260,7 +281,7 @@ class FitApp(val context:Context) {
         val issued=epoch
         return imageLocks[name.first().code%imageLocks.size].withLock {
             if(issued!=epoch) throw CancellationException()
-            if(target.exists()) return@withLock target
+            if(target.isFile && target.length()>0) return@withLock target
             target.parentFile!!.mkdirs()
             val temp=File.createTempFile("load",".part",target.parentFile)
             try {

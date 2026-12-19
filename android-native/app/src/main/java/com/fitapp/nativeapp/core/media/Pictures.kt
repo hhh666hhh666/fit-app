@@ -36,9 +36,9 @@ import kotlin.math.roundToInt
 @Composable
 internal fun RemoteImage(app:FitApp,path:String,modifier:Modifier,fit:Boolean=false) {
     var retry by remember { mutableIntStateOf(0) }
-    var error by remember(path,retry) { mutableStateOf(false) }
-    val version=if(path.startsWith("/account/avatars")) app.revision else 0
-    val target=if(version>0) "$path&v=$version" else path
+    val version=if(path.startsWith("/account/avatars")) app.pref("avatarVersion") else ""
+    val target=if(version.isNotEmpty()) "$path&v=$version" else path
+    var error by remember(target,app.epoch,retry) { mutableStateOf(false) }
     val file by produceState<File?>(null,target,app.epoch,retry) {
         value=null
         try { value=app.picture(target) }
@@ -69,7 +69,7 @@ internal fun FitApp.loader()=ImageLoader.Builder(context).components {
     var pending by rememberSaveable { mutableStateOf<Uri?>(null) }
     val selected by rememberUpdatedState(onPicked)
     fun accept(list:List<Uri>) {
-        if(list.isEmpty()) return
+        if(list.isEmpty()) return selected(emptyList())
         if(crop) pending=list.first() else selected(list)
     }
     val many=rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { accept(it) }
@@ -78,9 +78,12 @@ internal fun FitApp.loader()=ImageLoader.Builder(context).components {
         val uri=camera
         camera=null
         if(ok) accept(listOfNotNull(uri))
-        else if(uri!=null) runCatching { app.context.contentResolver.delete(uri,null,null) }
+        else {
+            if(uri!=null) runCatching { app.context.contentResolver.delete(uri,null,null) }
+            selected(emptyList())
+        }
     }
-    if(chooser) Sheet("添加照片",{chooser=false}) {
+    if(chooser) Sheet("添加照片",{chooser=false;selected(emptyList())}) {
         Label(if(multiple || crop) "原图可能含定位，实况照片可能含声音。请确认后选择。" else "识别只发送处理后的静态图片。",size=13,color=Muted)
         Action("从相册选择",Modifier.fillMaxWidth()) {
             chooser=false
