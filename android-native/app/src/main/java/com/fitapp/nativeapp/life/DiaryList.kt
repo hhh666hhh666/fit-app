@@ -13,6 +13,7 @@ import java.time.*
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -28,15 +29,20 @@ internal fun DiaryList(app:FitApp) {
     var hasDraft by remember { mutableStateOf(false) }
     val writing=memoryDraft(app,0)
     LaunchedEffect(app.userId,writing,app.revision) {
-        hasDraft=app.load(draftKey(0))!=null
+        try { hasDraft=app.load(draftKey(0))!=null }
+        catch (e:CancellationException) { throw e }
+        catch (_:Exception) { app.toast("无法读取本机草稿") }
     }
-    BackHandler(selected.isNotEmpty()) { selected=emptySet() }
-    Page(app,"日记",actions={
+    fun leave() {
+        if(selected.isEmpty()) app.back() else selected=emptySet()
+    }
+    BackHandler(selected.isNotEmpty()) { leave() }
+    Page(app,"日记",onBack=::leave,actions={
         Chip(if(selected.isNotEmpty())"取消" else "写日记",selected.isEmpty()) {
             if(selected.isNotEmpty()) selected=emptySet() else app.go("diary-entry")
         }
     }) {
-        if(hasDraft || writing?.dirty==true) Glass(onClick={app.go("diary-entry")}) {
+        if(selected.isEmpty() && (hasDraft || writing?.dirty==true)) Glass(onClick={app.go("diary-entry")}) {
             Label("继续上次未保存的日记  ›",color=Accent,bold=true)
         }
         Field(q,{q=it; selected=emptySet(); page=0},"搜索全部日记",Modifier.fillMaxWidth())
@@ -45,19 +51,31 @@ internal fun DiaryList(app:FitApp) {
             Num("${month.year} 年 ${month.monthValue} 月",Modifier.weight(1f),size=18)
             if(month<now) Chip("下月") { date=month.plusMonths(1).toString(); page=0; selected=emptySet() }
         }
-        if(selected.isNotEmpty()) Line {
-            Label("已选 ${selected.size} 篇",Modifier.weight(1f))
-            Chip("删除") { photos=false; confirm=true }
-        }
         LoadLife(app, Triple(date,q,page),{
             if(q.isNotBlank()) delay(250)
             (app.get("/diary?month=$month&keyword=${Uri.encode(q.trim())}&limit=21&offset=${page*20}") as Arr).objects()
         }) { rows ->
+            val visible=rows.take(20).mapTo(mutableSetOf()) { it.getLong("id") }
+            LaunchedEffect(rows) {
+                if(!visible.containsAll(selected)) {
+                    selected=selected.intersect(visible)
+                    confirm=false
+                }
+            }
+            if(selected.isNotEmpty()) Line {
+                Label("已选 ${selected.size} 篇",Modifier.weight(1f))
+                Chip(if(visible==selected)"取消全选" else "全选本页") {
+                    selected=if(visible==selected)emptySet() else visible
+                }
+                Chip("删除") { photos=false; confirm=true }
+            }
             if(rows.isEmpty()) Glass {
                 Label(if(q.isBlank()) "这个月还没有写日记" else "没有搜到相关日记", color=Muted)
             }
             rows.take(20).groupBy { it.str("writtenAt").take(10) }.forEach { (day,entries) ->
-                Label(day,color=Muted,size=13,bold=true)
+                val written=LocalDate.parse(day)
+                val year=if(written.year!=app.day.year)"${written.year}年" else ""
+                Label(year+written.calendarLabel()+" 周${WEEKDAYS[written.dayOfWeek.value-1]}",color=Muted,size=13,bold=true)
                 Glass {
                     entries.forEachIndexed { index,row ->
                         val id=row.getLong("id")
@@ -78,7 +96,7 @@ internal fun DiaryList(app:FitApp) {
                     }
                 }
             }
-            Pages(page,rows.size>20) { page=it }
+            Pages(page,rows.size>20) { page=it; selected=emptySet() }
         }
     }
     if(confirm) Sheet("删除 ${selected.size} 篇日记？",{ confirm=false }) {
@@ -89,7 +107,17 @@ internal fun DiaryList(app:FitApp) {
         }
         SaveAction(app,"确认删除",selected.isNotEmpty()) {
             val ids=selected.toList()
-            app.post("/diary/batch-delete",json("ids" to ids,"withPhotos" to photos))
+            val withPhotos=photos
+            for(id in ids) {
+                val draft=memoryDraft(app,id)
+                if(draft?.dirty==true || draft?.saving==true || app.queued("diary:${app.userId}:$id")
+                    || app.load(draftKey(id))!=null) {
+                    app.toast("选中的日记有本机修改，请先保存或放弃草稿")
+                    return@SaveAction
+                }
+            }
+            if(!confirm || selected!=ids.toSet()) return@SaveAction
+            app.post("/diary/batch-delete",json("ids" to ids,"withPhotos" to withPhotos))
             confirm=false
             page=0
             selected=emptySet()

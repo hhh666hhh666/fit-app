@@ -81,6 +81,11 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
         if(issue) Glass {
             Label("上次保存结果未确认。返回日记列表，核对日期和正文后再操作。",color=Danger)
+            if(id>0) LoadLife(app,id,{ app.get("/diary/$id") as Obj }) { saved ->
+                Label("服务器上的版本",bold=true)
+                Label(saved.str("title"),size=16)
+                Label(saved.str("content"),size=14,color=Muted)
+            }
             Chip("已核对，未保存") { decision="继续保存" }
         }
         if(waiting) Label("还有图片待插入，请等上传完成或移除任务后再保存。",color=Accent,size=13)
@@ -96,7 +101,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             LifeMarkdown(app,d.value.text,diary=true)
         }
         if(!busy && (d.dirty || waiting)) Line {
-            Label("草稿仅保留在这台设备上",Modifier.weight(1f),color=Muted,size=13)
+            Label(if(d.failed)"草稿尚未落盘" else "草稿仅保留在这台设备上",Modifier.weight(1f),color=Muted,size=13)
             Chip("放弃草稿") { decision="放弃草稿" }
         }
     }
