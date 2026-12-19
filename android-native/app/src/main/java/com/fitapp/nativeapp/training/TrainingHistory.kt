@@ -251,7 +251,7 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
 }
 
 @Composable
-private fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj) -> Unit) {
+internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj) -> Unit) {
     var title by rememberSaveable { mutableStateOf(data.str("title")) }
     var note by rememberSaveable { mutableStateOf(data.str("note")) }
     var calories by rememberSaveable { mutableStateOf(data.str("calories")) }
