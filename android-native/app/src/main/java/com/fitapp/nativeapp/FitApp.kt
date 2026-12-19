@@ -57,6 +57,7 @@ class FitApp(val context:Context) {
     private val owner get()="$origin/$userId"
     private var serial=0L
     val stack=mutableStateListOf(Destination("home"))
+    internal val images by lazy { loader() }
     val uploads=mutableStateListOf<Upload>()
     internal val crops=mutableMapOf<String,Obj>()
     private val prefs=mutableStateMapOf<String,String>()
