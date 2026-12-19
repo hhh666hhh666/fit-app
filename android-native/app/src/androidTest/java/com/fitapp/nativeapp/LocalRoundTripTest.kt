@@ -1,0 +1,110 @@
+package com.fitapp.nativeapp
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.*
+import org.junit.*
+import java.io.File
+import java.time.LocalDateTime
+import java.util.UUID
+
+class LocalRoundTripTest {
+    @get:Rule val ui=createAndroidComposeRule<MainActivity>()
+    private val app get()=(ui.activity.application as FitApplication).app
+    private val screenshots get()=InstrumentationRegistry.getArguments().getString("snapshots")=="true"
+
+    private fun capture(route:String) {
+        if(!screenshots) return
+        ui.waitForIdle()
+        Thread.sleep(800)
+        val screen=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        try {
+            val file=File(app.context.cacheDir,"sample-"+route.replace('/','-')+".png")
+            file.outputStream().use { screen.compress(Bitmap.CompressFormat.PNG,100,it) }
+        } finally { screen.recycle() }
+    }
+
+    private fun <T> main(work:suspend FitApp.()->T):T =
+        runBlocking { withContext(Dispatchers.Main) { app.work() } }
+
+    private fun fixture(block:()->Unit) {
+        Assume.assumeTrue(BuildConfig.API=="http://10.0.2.2:8083/api")
+        ui.waitUntil(15000) { app.ready }
+        Assume.assumeTrue(app.userId==0L)
+        main {
+            login(post("/auth/register",json("username" to "native_"+UUID.randomUUID().toString().take(8),
+                "password" to UUID.randomUUID().toString().take(16))) as Obj)
+            setPref("native.notes.seen",BuildConfig.VERSION_NAME)
+        }
+        try { block() } finally { ui.runOnUiThread { app.logout() } }
+    }
+
+    @Test fun trainingBodyDiaryAndTabs()=fixture {
+        val record=main {
+            val now=System.currentTimeMillis()
+            val ex=(get("/exercises") as Arr).objects().first { it.str("muscle")=="chest" }
+            val move=Move(ex.getLong("id"),ex.getString("name"),"chest",sets=listOf(
+                Lift("20","5",done=true,at=now-30000,seconds=30),Lift("20","5",done=true,at=now,seconds=30)))
+            val session=Workout("晨间训练",now-60000,listOf(move))
+            val state=changeTraining(starting=true) { it.start(session,now,null) }
+            check(readWorkout().active!!.volume==200.0)
+            val id=checkNotNull(finishTraining(state.version,now))
+            check(readWorkout().active==null)
+            check((get("/workouts/$id") as Obj).getString("title")==session.title)
+            val time=LocalDateTime.now()
+            post("/body",measurement(mapOf("weight" to "70"),false,time.minusMinutes(2)))
+            post("/body",measurement(mapOf("weight" to "69"),false,time))
+            check((get("/body") as Obj).getJSONObject("latest").getDouble("weight")==69.0)
+            val entry=post("/diary",json("title" to "训练笔记","content" to "记录第一组",
+                "writtenAt" to time.format(minuteFormat))) as Obj
+            check((get("/diary/"+entry.getLong("id")) as Obj).str("content")=="记录第一组")
+            post("/bowel",json("kind" to "stool"))
+            post("/diet/water/drinks",json("date" to day.toString(),"ml" to 200,"time" to mealClock()))
+            check((get("/diet?date=$day") as Obj).has("totals"))
+            id
+        }
+        if(screenshots) {
+            for(route in listOf("home","profile","stats","log","detail","library","plans","week",
+                "diet","foods","recognition-log","body","bowel","diary","album","account","settings","trash",
+                "agent","changelog")) {
+                ui.runOnUiThread {
+                    if(route in listOf("home","profile","stats","log")) app.tab(route)
+                    else {
+                        while(app.stack.size>1) app.back()
+                        app.go(route,if(route=="detail")record else 0)
+                    }
+                }
+                capture(route)
+            }
+        }
+    }
+
+    @Test fun uploadAndReadProtectedOriginal()=fixture {
+        val photo=File.createTempFile("sample",".jpg",app.context.cacheDir)
+        try {
+            val bitmap=Bitmap.createBitmap(128,96,Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.CYAN)
+            photo.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG,85,it) }
+            bitmap.recycle()
+            val ids=mutableListOf<Long>()
+            main {
+                repeat(3) {
+                    upload("/diary/photos",Uri.fromFile(photo),"图片",group="sample") { ids.add((it as Number).toLong()) }
+                }
+            }
+            ui.waitUntil(30000) { app.uploads.all { it.success || it.failure.isNotEmpty() } }
+            Assert.assertEquals(app.uploads.joinToString { it.failure },3,ids.distinct().size)
+            main {
+                for(id in ids) {
+                    val path="/diary/photos/$id"
+                    val details=get("$path/details") as Obj
+                    check(details.getJSONObject("uploadInfo").getString("action") in setOf("lossless","small","noSaving"))
+                    check(picture(path).readBytes().contentEquals(photo.readBytes()))
+                    delete(path)
+                }
+            }
+        } finally { photo.delete() }
+    }
+}
