@@ -3,10 +3,10 @@
 package com.fitapp.nativeapp
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -123,7 +123,9 @@ internal fun ExercisePicker(app: FitApp, dismiss: () -> Unit, pick: (Move) -> Un
 @Composable
 internal fun ExerciseLibrary(app: FitApp) {
     var adding by rememberSaveable { mutableStateOf(false) }
-    Page(app, "动作库", actions = { Chip("＋ 新增") { adding = true } }) {
+    val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    Page(app, "动作库", actions = { Chip("＋ 新增") { adding = true } },
+        onBack = { dispatcher?.onBackPressed() ?: app.back() }) {
         ExerciseList(app)
     }
     if (adding) CreateExercise(app, null, { adding = false })

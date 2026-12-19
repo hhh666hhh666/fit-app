@@ -3,6 +3,7 @@
 package com.fitapp.nativeapp
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -38,7 +39,8 @@ internal val moveSaver = Saver<List<Move>, String>(
 @Composable
 internal fun PlanEditor(app: FitApp, id: Long, live: Boolean) {
     val header = if (live) "编辑本次训练" else if (id == 0L) "新建计划" else "编辑计划"
-    Page(app, header) {
+    val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    Page(app, header, onBack = { dispatcher?.onBackPressed() ?: app.back() }) {
         if (live) {
             TrainingLoad(app, "training-edit", { app.readWorkout() }) { state ->
                 val active = state.active
