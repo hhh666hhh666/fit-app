@@ -282,8 +282,13 @@ private fun DietTrends(app: FitApp) {
                     "water" -> Water
                     else -> Accent
                 }
-                Trend(points.map { it.optDouble(metric, 0.0).toFloat() }, modifier, color, points.map { it.str("date") })
-                Label("长按看数值 · 双指缩放或平移", color = Muted, size = 13)
+                val unit = when (metric) {
+                    "kcal" -> " 大卡"
+                    "water" -> " ml"
+                    else -> " g"
+                }
+                Trend(points.map { it.optDouble(metric).toFloat() }, modifier, color, points.map { it.str("date") }, unit)
+                Label("点按看数值 · 双指缩放或平移", color = Muted, size = 13)
             }
             Glass {
                 Line {

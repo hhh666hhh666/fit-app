@@ -26,6 +26,7 @@ internal fun MealSheetContent(
     var retiming by remember { mutableStateOf(false) }
     var mode by rememberSaveable { mutableStateOf("食物") }
     var working by remember { mutableStateOf(false) }
+    var added by rememberSaveable(date,meal) { mutableStateOf(false) }
     val marker = "pending.meal.$date.$meal"
     var blocked by remember { mutableStateOf(true) }
     var uncertain by remember { mutableStateOf("") }
@@ -55,6 +56,7 @@ internal fun MealSheetContent(
                 }
                 app.store(marker,null)
                 uncertain=""
+                added=true
                 adding=null
                 mode="食物"
                 app.toast("已记入${mealNames[meal]}")
@@ -137,12 +139,11 @@ internal fun MealSheetContent(
     }
     when(mode) {
         "食物" -> {
-            if (!main && adding==null) {
+            if (!main && !added && adding==null) {
                 NutritionLoad(app,"snack",request={ app.get("/diet/snack-suggestion") as? Obj ?: Obj() }) { s ->
                     val food=s.obj("food")
                     if (food.optLong("id")>0) Chip("再来一份 ${food.str("name")} · ${s.amount("grams")}${food.foodUnit()}") {
-                        adding=Obj(food.toString()).put("grams",s.getDouble("grams"))
-                            .put("byPortion",food.optDouble("portionGrams") == s.optDouble("portionGrams") && s.str("portionUnit")==food.portionName())
+                        adding=snackCandidate(s)
                     }
                 }
             }
