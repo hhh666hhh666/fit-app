@@ -92,10 +92,10 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
 }
 
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
-                     content:@Composable ColumnScope.()->Unit) {
+                     onBack:()->Unit=app::back,content:@Composable ColumnScope.()->Unit) {
     Column(Modifier.fillMaxSize()) {
         Line(Modifier.fillMaxWidth().padding(start=if(back) 6.dp else 20.dp,end=18.dp,top=8.dp,bottom=10.dp)) {
-            if(back) IconButton(onClick=app::back) { Icon(Icons.Rounded.ChevronLeft,"返回",tint=Ink) }
+            if(back) IconButton(onClick=onBack) { Icon(Icons.Rounded.ChevronLeft,"返回",tint=Ink) }
             Label(title,Modifier.weight(1f),if(back) 21 else 30,bold=true)
             actions()
         }
