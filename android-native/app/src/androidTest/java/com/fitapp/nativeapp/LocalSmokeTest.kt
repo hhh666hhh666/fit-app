@@ -19,6 +19,14 @@ class LocalSmokeTest {
         ui.waitUntil(15000) { app.ready }
         Assume.assumeTrue(app.userId==0L)
         awaitText("注册")
+        if(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("snapshots")=="true") {
+            val screen=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            try {
+                java.io.File(app.context.cacheDir,"sample-login.png").outputStream().use {
+                    screen.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
+                }
+            } finally { screen.recycle() }
+        }
         ui.onNodeWithText("注册").performClick()
         val fields=ui.onAllNodes(hasSetTextAction())
         fields[0].performTextInput("test_"+UUID.randomUUID().toString().take(10).replace("-",""))

@@ -1,6 +1,7 @@
 package com.fitapp.nativeapp
 
 import android.graphics.Bitmap
+import androidx.compose.ui.test.*
 import android.net.Uri
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -42,9 +43,14 @@ class LocalRoundTripTest {
     }
 
     @Test fun trainingBodyDiaryAndTabs()=fixture {
+        var exerciseId=0L
+        var foodId=0L
+        var diaryId=0L
         val record=main {
             val now=System.currentTimeMillis()
             val ex=(get("/exercises") as Arr).objects().first { it.str("muscle")=="chest" }
+            exerciseId=ex.getLong("id")
+            foodId=(get("/foods?lite=1&limit=1&offset=0") as Arr).getJSONObject(0).getLong("id")
             val move=Move(ex.getLong("id"),ex.getString("name"),"chest",sets=listOf(
                 Lift("20","5",done=true,at=now-30000,seconds=30),Lift("20","5",done=true,at=now,seconds=30)))
             val session=Workout("晨间训练",now-60000,listOf(move))
@@ -59,7 +65,8 @@ class LocalRoundTripTest {
             check((get("/body") as Obj).getJSONObject("latest").getDouble("weight")==69.0)
             val entry=post("/diary",json("title" to "训练笔记","content" to "记录第一组",
                 "writtenAt" to time.format(minuteFormat))) as Obj
-            check((get("/diary/"+entry.getLong("id")) as Obj).str("content")=="记录第一组")
+            diaryId=entry.getLong("id")
+            check((get("/diary/$diaryId") as Obj).str("content")=="记录第一组")
             post("/bowel",json("kind" to "stool"))
             post("/diet/water/drinks",json("date" to day.toString(),"ml" to 200,"time" to mealClock()))
             check((get("/diet?date=$day") as Obj).has("totals"))
@@ -68,16 +75,45 @@ class LocalRoundTripTest {
         if(screenshots) {
             for(route in listOf("home","profile","stats","log","detail","library","plans","week",
                 "diet","foods","recognition-log","body","bowel","diary","album","account","settings","trash",
-                "agent","changelog")) {
+                "agent","changelog","summary","exercise-detail","plan-edit","food-edit","food-detail",
+                "recognition-log/stats","recognition-log/detail","diary-entry","eat-count","session")) {
+                if(route=="session") main {
+                    val now=System.currentTimeMillis()
+                    val move=Move(exerciseId,"杠铃卧推","chest",sets=listOf(Lift("20","5"),Lift("20","5")))
+                    changeTraining(starting=true) { it.start(Workout("晨间训练",now,listOf(move)),now,null) }
+                }
                 ui.runOnUiThread {
                     if(route in listOf("home","profile","stats","log")) app.tab(route)
                     else {
                         while(app.stack.size>1) app.back()
-                        app.go(route,if(route=="detail")record else 0)
+                        app.go(route, when(route) {
+                            "detail","summary" -> record
+                            "exercise-detail" -> exerciseId
+                            "food-detail" -> foodId
+                            "diary-entry" -> diaryId
+                            "recognition-log/detail" -> 1L
+                            else -> 0L
+                        })
                     }
                 }
                 capture(route)
             }
+        }
+    }
+
+    @Test fun sessionAndDraftIsolation()=fixture {
+        val owner=app.userId
+        main {
+            store("draft-test","first")
+            setPref("homeStyle","classic")
+            logout()
+            val other=post("/auth/register",json("username" to "next_"+UUID.randomUUID().toString().take(8),
+                "password" to UUID.randomUUID().toString().take(16))) as Obj
+            login(other)
+            check(userId!=owner && load("draft-test")==null && pref("homeStyle").isEmpty())
+            login(other.put("token","expired-test-session"))
+            val error=runCatching { request("GET","/account") }.exceptionOrNull()
+            check(error is ApiError && error.code==401 && userId==0L)
         }
     }
 
