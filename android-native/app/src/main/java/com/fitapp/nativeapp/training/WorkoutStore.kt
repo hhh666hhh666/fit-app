@@ -16,11 +16,12 @@ internal data class TrainingState(
     val pending: Obj? = null,
     val abandoned: List<Obj> = emptyList(),
     val result: Long? = null,
+    val comparison: Double? = null,
     val version: Long = 0L
 ) {
     fun encode() = json(
         "active" to active?.snapshot(), "pending" to pending, "abandoned" to abandoned,
-        "result" to result, "version" to version
+        "result" to result, "comparison" to comparison, "version" to version
     ).toString()
 
     fun start(next: Workout, now: Long, expected: Long?): TrainingState {
@@ -46,7 +47,7 @@ internal data class TrainingState(
     }
 
     fun settle(id: Long?) = copy(
-        active = null, pending = null, result = id, version = version + 1
+        active = null, pending = null, result = id, comparison = active?.previousVolume, version = version + 1
     )
 
     companion object {
@@ -55,7 +56,7 @@ internal data class TrainingState(
             val obj = Obj(raw)
             return TrainingState(
                 obj.optJSONObject("active")?.let { Workout.read(it) }, obj.optJSONObject("pending"),
-                obj.arr("abandoned").objects(), obj.str("result").toLongOrNull(), obj.optLong("version")
+                obj.arr("abandoned").objects(), obj.str("result").toLongOrNull(), obj.str("comparison").toDoubleOrNull(), obj.optLong("version")
             )
         }
     }
@@ -66,10 +67,11 @@ private suspend fun FitApp.readTraining() = TrainingState.decode(load(WORKOUT_ST
 internal suspend fun FitApp.readWorkout() = workoutLock.withLock { readTraining() }
 
 internal suspend fun FitApp.changeTraining(
-    expectedVersion: Long? = null, map: (TrainingState) -> TrainingState
+    expectedVersion: Long? = null, starting: Boolean = false, map: (TrainingState) -> TrainingState
 ): TrainingState = workoutLock.withLock {
     val state = readTraining()
     require(expectedVersion == null || state.version == expectedVersion) { "训练已变化，请重新进入" }
+    if (starting) check(load("trash.restoring") == null) { "正在恢复其他训练，请先核对回收站" }
     val updated = map(state)
     store(WORKOUT_STATE, updated.encode())
     setPref("activeWorkout", if (updated.active != null) "1" else "")
