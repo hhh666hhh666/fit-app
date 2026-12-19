@@ -59,7 +59,7 @@ RUN set -eux; \
 # 本镜像的主上下文是 frontend/，够不着 ../admin，所以构建时必须带上：
 #   docker build --build-context admin=./admin frontend      （CI 里是 build-push-action 的 build-contexts）
 # 少了这一项会报 "failed to resolve source metadata for docker-image://docker.io/library/admin"。
-# 管理端的营养字段表直接引用 frontend/src/utils/food-fields.ts，所以按原相对位置摆好。
+# 管理端复用 App 的字段表、诊断格式、晴窗样式、图标与数字字体，保留原相对路径。
 FROM node:22-slim AS admin-build
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 WORKDIR /build/admin
@@ -68,6 +68,9 @@ RUN npm ci --registry="$NPM_REGISTRY" --no-audit --no-fund
 COPY --from=admin . .
 COPY src/utils/food-fields.ts /build/frontend/src/utils/food-fields.ts
 COPY src/utils/diagnostics.ts /build/frontend/src/utils/diagnostics.ts
+COPY src/uni.scss /build/frontend/src/uni.scss
+COPY src/static/favicon.svg /build/frontend/src/static/favicon.svg
+COPY src/assets/fonts/ /build/frontend/src/assets/fonts/
 ARG APP_VERSION=dev
 ARG VITE_DIAGNOSTICS_ENABLED=false
 RUN VITE_APP_VERSION="$APP_VERSION" npm run build

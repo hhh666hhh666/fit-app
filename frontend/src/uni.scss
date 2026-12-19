@@ -418,3 +418,86 @@ $tabbar-scrim: linear-gradient(180deg, rgba($app-canvas-bottom, 0) 0%, rgba($app
 // 诊断信息手动复制弹层
 $diagnostic-padding: 32rpx;
 $diagnostic-gap: 20rpx;
+
+// ── 管理端（独立桌面网页）──
+// 4px 布局网格。组件圆角、字号沿用上面的 rpx，管理端编译时按 2rpx = 1px 换算。
+@function admin-space($steps) {
+  @return $steps * 4px;
+}
+
+$admin-login-inset: 10vw;
+$admin-login-inset-compact: 6vw;
+@mixin admin-login-sky {
+  --horizon: 42.5%;
+  @media (max-width: 760px) and (orientation: portrait) {
+    --horizon: 20%;
+  }
+  background: radial-gradient(ellipse 64% 43% at 27% var(--horizon), #fff6de, rgba(255, 204, 180, 0.8) 32%, transparent 77%),
+    linear-gradient(165deg, #73adf1, #b4ddfa 32%, #eaf2fd 52%, #8abce8 80%, #567bc6);
+}
+
+// 登录页的 Canvas 从元素样式读取画笔颜色和时长，和页面共用同一套变量。
+@mixin admin-login-landscape {
+  --daylight: #{$app-surface};
+  --fade: #{rgba($app-surface, 0)};
+  --sun: #fffef2;
+  --glow: #ffde97;
+  --mist: #ebf6ff;
+  --distant: #9994cd;
+  --middle: #728dd2;
+  --near: #79b6ce;
+  --hill: #80c3b0;
+  --haze: #fff6d6;
+  --grass: #b4d875;
+  --leaf: #5ab786;
+  --stem: #2c896c;
+  --awn: #ffe6a0;
+  // 花叶、花心、波斯菊、勿忘我、花毛茛和风铃草。
+  --mint: #65c88d;
+  --sprig: #299c76;
+  --stalk: #228267;
+  --spring: #94d96b;
+  --leaf-shade: #53b86b;
+  --petal-shade: #cedfdc;
+  --butter: #ffce3d;
+  --gold: #f69a24;
+  --seed: #ffb82f;
+  --honey: #fff3ab;
+  --cosmos: #ff88a2;
+  --cosmos-light: #ff98af;
+  --cosmos-shade: #f45785;
+  --cosmos-eye: #e74775;
+  --forget: #6c9eff;
+  --forget-sky: #59bbf7;
+  --forget-blue: #688dfc;
+  --forget-light: #80cdff;
+  --forget-shade: #5574df;
+  --apricot: #ffac37;
+  --apricot-shade: #f48728;
+  --apricot-light: #ffce57;
+  --apricot-core: #ffe88c;
+  --bell: #9c80ee;
+  --bell-shade: #8463d5;
+  --bell-inside: #654ab2;
+  --bell-light: #d7c9ff;
+  --pollen: #ffd888;
+  --response-ms: #{calc($dur-fast / 1ms)};
+  --settle-ms: #{calc($dur-base / 1ms)};
+}
+
+$admin-canvas: radial-gradient(60% 68% at 95% 0%, rgba(186, 214, 244, 0.58), transparent),
+  linear-gradient(160deg, $app-canvas-top, $app-canvas 46%, $app-canvas-bottom);
+$admin-panel: rgba($app-surface, 0.88);
+$admin-panel-shadow: 0 1px 2px rgba(30, 50, 80, 0.04), 0 12px 36px -20px rgba(30, 50, 80, 0.18);
+$admin-float-shadow: 0 24px 64px -20px rgba(30, 50, 80, 0.28);
+$admin-action-bg: linear-gradient(180deg, $accent, $accent-strong);
+$admin-action-shadow: inset 0 1px 0 rgba($app-surface, 0.24), 0 5px 14px -6px $accent-glow;
+$admin-ink: #1b273a;
+$admin-secondary: #3d4e65;
+$admin-muted: #566880;
+$admin-field-line: #c9d5e3;
+$admin-selection: #dce8f6;
+$admin-chart: #376cc1;
+$admin-chart-secondary: #237e79;
+$admin-success: #22735c;
+$admin-warning: #95550d;

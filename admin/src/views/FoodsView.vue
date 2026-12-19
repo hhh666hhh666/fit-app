@@ -2,6 +2,10 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Search, Image as ImageIcon } from '@lucide/vue'
+import PresetSelection from '@/components/PresetSelection.vue'
+import PresetList from '@/components/PresetList.vue'
+import ListingStatus from '@/components/ListingStatus.vue'
 import { api } from '@/api'
 import { timeText, type FoodRow, type ImportPreview, type PageResult } from '@/types'
 
@@ -155,161 +159,104 @@ function openRow(r: FoodRow) {
   void router.push({ name: 'food-edit', params: { id: r.id } })
 }
 
-const per = (r: { unit?: string }) => `每 100${r.unit}`
+const per = (r: { unit?: string }) => `100 ${r.unit}`
 const num = (v: number | null) => (v == null ? '—' : String(Number(v)))
 </script>
 
 <template>
-  <div class="page">
-    <div class="page__head">
-      <div>
-        <h2 class="page__title">预置食物</h2>
-        <p class="page__hint">数据库就是预置数据的唯一来源（ADR 0049）：批量修改请先导出，改好再导回来。</p>
-      </div>
-      <el-button type="primary" @click="router.push({ name: 'food-new' })">新增预置食物</el-button>
-    </div>
+  <PresetList title="预置食物" hint="批量修改前请先导出，编辑后重新导入并预检。"
+    :total="total" :page="page" :page-size="PAGE_SIZE" :selected="selected.length" :loading="loading" :exporting="exporting"
+    @page="onPage" @clear="selected = []" @archive="setArchived" @import="openImport" @export="doExport" @create="router.push({ name: 'food-new' })">
+    <template #filters>
+      <el-input v-model="filters.q" placeholder="搜索名称或别名" aria-label="搜索食物名称或别名" clearable @change="search">
+        <template #prefix><Search /></template>
+      </el-input>
+      <el-select v-model="filters.category" placeholder="全部分类" aria-label="食物分类" clearable filterable @change="search">
+        <el-option v-for="c in categories" :key="c" :label="c" :value="c" />
+      </el-select>
+      <el-select v-model="filters.sort" aria-label="排序方式" @change="search">
+        <el-option label="按名称" value="name" />
+        <el-option label="最近更新在前" value="updated" />
+      </el-select>
+      <span class="toolbar__spacer" />
+      <el-radio-group v-model="filters.status" aria-label="上架状态" @change="search">
+        <el-radio-button value="all">全部</el-radio-button>
+        <el-radio-button value="listed">上架</el-radio-button>
+        <el-radio-button value="archived">已下架</el-radio-button>
+      </el-radio-group>
+    </template>
 
-    <div class="card">
-      <div class="toolbar">
-        <el-input v-model="filters.q" placeholder="搜名称或别名" clearable style="width: 220px" @change="search" />
-        <el-select v-model="filters.category" placeholder="全部分类" clearable filterable style="width: 220px" @change="search">
-          <el-option v-for="c in categories" :key="c" :label="c" :value="c" />
-        </el-select>
-        <el-radio-group v-model="filters.status" @change="search">
-          <el-radio-button value="all">全部</el-radio-button>
-          <el-radio-button value="listed">上架</el-radio-button>
-          <el-radio-button value="archived">已下架</el-radio-button>
-        </el-radio-group>
-        <el-select v-model="filters.sort" style="width: 140px" @change="search">
-          <el-option label="按名称" value="name" />
-          <el-option label="最近更新在前" value="updated" />
-        </el-select>
-        <span class="toolbar__spacer" />
-        <el-button :disabled="!selected.length" @click="setArchived(true)">下架</el-button>
-        <el-button :disabled="!selected.length" @click="setArchived(false)">上架</el-button>
-        <el-button @click="openImport">导入</el-button>
-        <el-button :loading="exporting" @click="doExport">导出</el-button>
-      </div>
-
-      <el-table
-        v-loading="loading"
-        :data="rows"
-        row-key="id"
-        stripe
-        style="width: 100%"
-        @selection-change="(v: FoodRow[]) => (selected = v)"
-        @row-click="openRow"
-      >
-        <el-table-column type="selection" width="44" />
-        <el-table-column label="名称" min-width="220" show-overflow-tooltip>
-          <template #default="{ row }">
-            <span>{{ row.name }}</span>
-            <el-tag v-if="row.imageKey" size="small" type="info" style="margin-left: 6px">有图</el-tag>
-            <el-tag v-if="row.cookState" size="small" :type="row.cookState === 'raw' ? 'success' : 'warning'" style="margin-left: 6px">
+    <el-table v-loading="loading" :data="rows" row-key="id" max-height="max(410px, 100dvh - 308px)"
+      empty-text="没有符合条件的食物，请调整筛选条件"
+      @row-click="(row, column) => column && column.columnKey !== 'selection' && openRow(row as FoodRow)">
+      <PresetSelection v-model="selected" :rows="rows" />
+      <el-table-column label="名称" min-width="166">
+        <template #default="{ row }">
+          <div class="preset__name">
+            <button class="row-link" @click.stop="openRow(row as FoodRow)">{{ row.name }}</button>
+            <ImageIcon v-if="row.imageKey" aria-label="有图" />
+            <el-tag v-if="row.cookState" size="small" :type="row.cookState === 'raw' ? 'success' : 'warning'">
               {{ row.cookState === 'raw' ? '生重' : '熟重' }}
             </el-tag>
-            <div v-if="row.aliases?.length" class="alias">也叫：{{ row.aliases.join('、') }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column prop="category" label="分类" min-width="170" show-overflow-tooltip />
-        <el-table-column label="单位" width="90">
-          <template #default="{ row }">{{ per(row) }}</template>
-        </el-table-column>
-        <el-table-column label="能量 kcal" width="96" align="right">
-          <template #default="{ row }"><span class="num">{{ num(row.kcal) }}</span></template>
-        </el-table-column>
-        <el-table-column label="蛋白质 g" width="90" align="right">
-          <template #default="{ row }"><span class="num">{{ num(row.protein) }}</span></template>
-        </el-table-column>
-        <el-table-column label="脂肪 g" width="84" align="right">
-          <template #default="{ row }"><span class="num">{{ num(row.fat) }}</span></template>
-        </el-table-column>
-        <el-table-column label="碳水 g" width="84" align="right">
-          <template #default="{ row }"><span class="num">{{ num(row.carb) }}</span></template>
-        </el-table-column>
-        <el-table-column label="状态" width="86">
-          <template #default="{ row }">
-            <el-tag v-if="row.archived" type="info" size="small">已下架</el-tag>
-            <el-tag v-else type="success" size="small">上架</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="更新时间" width="150">
-          <template #default="{ row }"><span class="num">{{ timeText(row.updatedAt) }}</span></template>
-        </el-table-column>
-      </el-table>
+          </div>
+          <div v-if="row.aliases?.length" class="preset__sub">别名 {{ row.aliases.join('、') }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="category" label="分类" min-width="106" show-overflow-tooltip />
+      <el-table-column label="计量基准" width="82">
+        <template #default="{ row }">{{ per(row) }}</template>
+      </el-table-column>
+      <el-table-column v-for="(label, field) in { kcal: '能量 kcal', protein: '蛋白质 g', fat: '脂肪 g', carb: '碳水 g' }"
+        :key="field" :label="label" :min-width="field === 'kcal' ? 90 : 78" align="right">
+        <template #default="{ row }"><span class="num">{{ num(row[field]) }}</span></template>
+      </el-table-column>
+      <el-table-column label="状态" width="80" align="center">
+        <template #default="{ row }"><ListingStatus :archived="row.archived" /></template>
+      </el-table-column>
+      <el-table-column label="更新时间" width="150">
+        <template #default="{ row }"><time>{{ timeText(row.updatedAt) }}</time></template>
+      </el-table-column>
+    </el-table>
+  </PresetList>
 
-      <div class="pager">
-        <span class="page__hint num">共 {{ total }} 条</span>
-        <el-pagination
-          layout="prev, pager, next, jumper"
-          :page-size="PAGE_SIZE"
-          :total="total"
-          :current-page="page"
-          @current-change="onPage"
-        />
-      </div>
+  <el-dialog v-model="imp.show" title="导入预置食物" width="720px">
+    <p class="page__hint">
+      格式和导出的文件一样。带 <code>id</code> 的按 id 更新，不带的新增；id 找不到的跳过。导入不会改上下架状态。
+      先预检，确认后一次性写入，中途出错整批回滚。
+    </p>
+    <div class="toolbar">
+      <input aria-label="选择预置食物 JSON 文件" type="file" accept=".json,application/json" @change="onFile" />
     </div>
-
-    <el-dialog v-model="imp.show" title="导入预置食物" width="720px">
-      <p class="page__hint">
-        格式和导出的文件一样。带 <code>id</code> 的按 id 更新，不带的新增；id 找不到的跳过。导入不会改上下架状态。
-        先预检，确认后一次性写入，中途出错整批回滚。
+    <el-input
+      v-model="imp.text"
+      type="textarea"
+      aria-label="预置食物 JSON"
+      :rows="10"
+      placeholder='[{"name": "燕麦片", "category": "谷类及制品-其他", "kcal": 377, "protein": 15, "fat": 6.7, "carb": 66.9}]'
+      @input="imp.preview = null"
+    />
+    <div v-if="imp.preview" class="preview">
+      <p>
+        新增 <b class="num">{{ imp.preview.create }}</b> 条，更新 <b class="num">{{ imp.preview.update }}</b> 条，
+        无效 <b class="num">{{ imp.preview.invalid.length }}</b> 条（会跳过）。
       </p>
-      <div class="toolbar" style="margin-top: 12px">
-        <input type="file" accept=".json,application/json" @change="onFile" />
-      </div>
-      <el-input
-        v-model="imp.text"
-        type="textarea"
-        :rows="10"
-        placeholder='[{"name": "燕麦片", "category": "谷类及制品-其他", "kcal": 377, "protein": 15, "fat": 6.7, "carb": 66.9}]'
-        @input="imp.preview = null"
-      />
-      <div v-if="imp.preview" class="preview">
-        <p>
-          新增 <b class="num">{{ imp.preview.create }}</b> 条，更新 <b class="num">{{ imp.preview.update }}</b> 条，
-          无效 <b class="num">{{ imp.preview.invalid.length }}</b> 条（会跳过）。
-        </p>
-        <el-table v-if="imp.preview.invalid.length" :data="imp.preview.invalid" size="small" max-height="220">
-          <el-table-column prop="index" label="第几条" width="80" />
-          <el-table-column prop="name" label="名称" min-width="160" />
-          <el-table-column prop="reason" label="原因" min-width="220" />
-        </el-table>
-      </div>
-      <template #footer>
-        <el-button @click="imp.show = false">取消</el-button>
-        <el-button :loading="imp.busy" @click="previewImport">预检</el-button>
-        <el-button
-          type="primary"
-          :loading="imp.busy"
-          :disabled="!imp.preview || imp.preview.create + imp.preview.update === 0"
-          @click="commitImport"
-        >
-          确认导入
-        </el-button>
-      </template>
-    </el-dialog>
-  </div>
+      <el-table v-if="imp.preview.invalid.length" :data="imp.preview.invalid" size="small" max-height="220">
+        <el-table-column prop="index" label="第几条" width="80" />
+        <el-table-column prop="name" label="名称" min-width="160" />
+        <el-table-column prop="reason" label="原因" min-width="220" />
+      </el-table>
+    </div>
+    <template #footer>
+      <el-button @click="imp.show = false">取消</el-button>
+      <el-button :loading="imp.busy" @click="previewImport">预检</el-button>
+      <el-button
+        type="primary"
+        :loading="imp.busy"
+        :disabled="!imp.preview || imp.preview.create + imp.preview.update === 0"
+        @click="commitImport"
+      >
+        确认导入
+      </el-button>
+    </template>
+  </el-dialog>
 </template>
-
-<style scoped>
-.alias {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 14px;
-}
-
-.preview {
-  margin-top: 12px;
-}
-
-:deep(.el-table__row) {
-  cursor: pointer;
-}
-</style>

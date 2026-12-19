@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { Clock3, Database, FileText, Image as ImageIcon, Info, Trash2 } from '@lucide/vue'
+import MetricStrip from '@/components/MetricStrip.vue'
+import { calendarPopup } from '@/components/calendar'
+import RefreshButton from '@/components/RefreshButton.vue'
 import { api, getToken } from '@/api'
 import { ElMessage } from 'element-plus'
 import { useLoad } from './logs/logs'
@@ -53,12 +57,20 @@ const growth = computed(() => {
     ' 占用变化 ' + delta(days[0]!.used - days[days.length - 1]!.used) : '等待更多采样'
 })
 const directories = [
-  { key: 'uploads', title: '图片与缩略图' }, { key: 'logs', title: '技术日志文件' }
+  { key: 'uploads', title: '图片与缩略图', icon: ImageIcon }, { key: 'logs', title: '技术日志文件', icon: FileText }
 ] as const
 const tables = computed(() => (data.value?.tables ?? []).map(t => ({
   ...t, label: names[t.name] ?? t.name, bytes: t.dataBytes + t.indexBytes
 })))
 const total = computed(() => tables.value.reduce((sum, t) => sum + t.bytes, 0))
+const usage = computed(() => [
+  { label: '数据库', value: size(total.value), icon: Database },
+  ...directories.map(d => {
+    const dir = data.value?.[d.key]
+    return { label: d.title, value: dir ? size(dir.bytes) : '无法读取', icon: d.icon }
+  })
+])
+
 function load() {
   return run(async active => {
     const usage = await api.get<Usage>('/admin/space')
@@ -134,79 +146,104 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="page num" v-loading="busy">
+  <section class="page" :aria-busy="busy">
     <div class="page__head">
-      <h1 class="page__title">数据空间</h1>
       <div>
-        <el-button :loading="busy" @click="load">刷新</el-button>
-        <el-button type="primary" :disabled="!data || busy" @click="start">清理日志</el-button>
+        <h1 class="page__title">数据空间</h1>
+        <p v-if="data" class="page__hint stamp"><Clock3 />北京时间 {{ data.measured.slice(0, 19).replace('T', ' ') }} 更新</p>
+      </div>
+      <div class="actions">
+        <RefreshButton :busy="busy" @click="load" />
+        <el-button type="danger" plain :disabled="!data || busy" @click="start"><Trash2 />清理日志</el-button>
       </div>
     </div>
     <el-alert v-if="message" type="error" :title="message" :closable="false" />
-    <template v-if="data">
-      <p>访问与安全记录、异常、审计及技术日志默认永久保存。手动清理不涉及账号、业务记录、图片、回收站或备份。</p>
-      <section class="card">
-        <div class="toolbar">
-          <strong>日志所在磁盘</strong>
-          <template v-if="data.logs?.total">
-            <span>可用 {{ size(data.logs.available) }}</span>
-            <span>已用 {{ size(Math.max(0, data.logs.total - data.logs.available)) }} / {{ size(data.logs.total) }}</span>
-          </template>
+    <el-skeleton v-if="busy && !data" class="card" :rows="8" animated />
+    <div v-if="data" class="stack">
+      <MetricStrip :items="usage" />
+      <p class="note"><Info />访问与安全记录、异常、审计及技术日志默认永久保存。手动清理不涉及账号、业务记录、图片、回收站或备份。</p>
+      <section class="card disk">
+        <div class="card__head">
+          <h2 class="card__title">日志所在磁盘</h2>
+          <span v-if="data.logs?.total">可用 <b class="num">{{ size(data.logs.available) }}</b></span>
           <span v-else>无法读取</span>
         </div>
+        <template v-if="data.logs?.total">
+          <div class="share__track" aria-hidden="true">
+            <div :style="{ width: Math.max(0, 1 - data.logs.available / data.logs.total) * 100 + '%' }" />
+          </div>
+          <p class="page__hint">已用 {{ size(Math.max(0, data.logs.total - data.logs.available)) }} / {{ size(data.logs.total) }}，包含同一磁盘上的其他服务。</p>
+        </template>
         <el-alert v-if="capacity" :title="capacity.text" :type="capacity.type" show-icon :closable="false" />
-        <p v-if="data.limiting">低空间保护中，浏览量和普通访问统计可能不完整。空间恢复后自动继续采集。</p>
+        <el-alert v-if="data.limiting" type="warning" :closable="false"
+          title="低空间保护中，浏览量和普通访问统计可能不完整。空间恢复后自动继续采集。" />
         <el-collapse v-if="samples.length">
           <el-collapse-item :title="'近 30 天 · ' + growth" name="history">
             <el-table :data="samples" max-height="320">
-              <el-table-column prop="day" label="采样日期" />
-              <el-table-column label="已用空间" align="right">
+              <el-table-column prop="day" label="采样日期" min-width="120" />
+              <el-table-column label="已用空间" align="right" min-width="118">
                 <template #default="{ row }">{{ size(row.used) }}</template>
               </el-table-column>
-              <el-table-column prop="change" label="较上次" align="right" />
+              <el-table-column prop="change" label="较上次" align="right" min-width="122" />
             </el-table>
           </el-collapse-item>
         </el-collapse>
-        <p class="page__hint">包含同一磁盘上的其他服务。按北京时间记录每日首次采样，缺失日期不补算。</p>
+        <p class="page__hint">按北京时间记录每日首次采样，缺失日期不补算。</p>
       </section>
-      <div class="toolbar">
-        <strong>数据库 {{ size(total) }}</strong>
-        <span class="toolbar__spacer" />
-        <span>北京时间 {{ data.measured.slice(0, 19).replace('T', ' ') }}</span>
-      </div>
-      <el-table :data="tables" row-key="name" :default-sort="{ prop: 'bytes', order: 'descending' }">
-        <el-table-column label="数据类别" min-width="160" fixed>
-          <template #default="{ row }">{{ row.label }}<div v-if="row.name !== row.label" class="page__hint">{{ row.name }}</div></template>
-        </el-table-column>
-        <el-table-column label="占用合计" prop="bytes" width="148" sortable align="right">
-          <template #default="{ row }">{{ size(row.bytes) }}</template>
-        </el-table-column>
-        <el-table-column label="数据" prop="dataBytes" width="125" sortable align="right">
-          <template #default="{ row }">{{ size(row.dataBytes) }}</template>
-        </el-table-column>
-        <el-table-column label="索引" prop="indexBytes" width="120" sortable align="right">
-          <template #default="{ row }">{{ size(row.indexBytes) }}</template>
-        </el-table-column>
-        <el-table-column label="估计行数" prop="estimatedRows" width="122" sortable align="right">
-          <template #default="{ row }">{{ row.estimatedRows.toLocaleString() }}</template>
-        </el-table-column>
-      </el-table>
-      <p>数据库按 MySQL 统计估算，刷新可能有延迟。删除后空出的空间可供后续写入复用，磁盘占用未必立即下降。</p>
-      <h2 class="page__title">文件存储</h2>
-      <el-table :data="directories.map(d => ({ ...d, usage: data?.[d.key] }))">
-        <el-table-column label="类别" prop="title" min-width="140" />
-        <el-table-column label="文件大小" min-width="120" align="right">
-          <template #default="{ row }">{{ row.usage ? size(row.usage.bytes) : '无法读取' }}</template>
-        </el-table-column>
-        <el-table-column label="文件数" min-width="100" align="right">
-          <template #default="{ row }">{{ row.usage?.files.toLocaleString() ?? '—' }}</template>
-        </el-table-column>
-        <el-table-column label="所在磁盘可用" min-width="140" align="right">
-          <template #default="{ row }">{{ row.usage ? size(row.usage.available) : '—' }}</template>
-        </el-table-column>
-      </el-table>
-      <p>同一磁盘的可用空间不能相加。统计范围不含备份、数据库恢复日志和设备本地数据。</p>
-    </template>
+      <section class="card">
+        <div class="card__head">
+          <h2 class="card__title">数据库占用</h2>
+          <span class="page__hint">{{ tables.length }} 张表</span>
+        </div>
+        <el-table :data="tables" row-key="name" :default-sort="{ prop: 'bytes', order: 'descending' }"
+          max-height="480" empty-text="未读取到数据表">
+          <el-table-column label="数据类别" min-width="180">
+            <template #default="{ row }">
+              <strong>{{ row.label }}</strong>
+              <div v-if="row.name !== row.label" class="page__hint">{{ row.name }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="占用合计" prop="bytes" min-width="148" sortable align="right">
+            <template #default="{ row }"><span class="num">{{ size(row.bytes) }}</span></template>
+          </el-table-column>
+          <el-table-column label="占数据库比例" min-width="160">
+            <template #default="{ row }">
+              <div v-if="total" class="share">
+                <div class="share__track" aria-hidden="true"><div :style="{ width: (row.bytes / total * 100) + '%' }" /></div>
+                {{ (row.bytes / total * 100).toLocaleString('zh-CN', { maximumFractionDigits: 2 }) }}%
+              </div>
+              <span v-else>—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="数据" prop="dataBytes" min-width="125" sortable align="right">
+            <template #default="{ row }">{{ size(row.dataBytes) }}</template>
+          </el-table-column>
+          <el-table-column label="索引" prop="indexBytes" min-width="120" sortable align="right">
+            <template #default="{ row }">{{ size(row.indexBytes) }}</template>
+          </el-table-column>
+          <el-table-column label="估计行数" prop="estimatedRows" min-width="122" sortable align="right">
+            <template #default="{ row }">{{ row.estimatedRows.toLocaleString() }}</template>
+          </el-table-column>
+        </el-table>
+        <p class="page__hint">数据库按 MySQL 统计估算，刷新可能有延迟。删除后空出的空间可供后续写入复用，磁盘占用未必立即下降。</p>
+      </section>
+      <section class="card">
+        <div class="card__head"><h2 class="card__title">文件存储</h2></div>
+        <el-table :data="directories.map(d => ({ ...d, usage: data?.[d.key] }))">
+          <el-table-column label="类别" prop="title" min-width="140" />
+          <el-table-column label="文件大小" min-width="120" align="right">
+            <template #default="{ row }">{{ row.usage ? size(row.usage.bytes) : '无法读取' }}</template>
+          </el-table-column>
+          <el-table-column label="文件数" min-width="100" align="right">
+            <template #default="{ row }">{{ row.usage?.files.toLocaleString() ?? '—' }}</template>
+          </el-table-column>
+          <el-table-column label="所在磁盘可用" min-width="140" align="right">
+            <template #default="{ row }">{{ row.usage ? size(row.usage.available) : '—' }}</template>
+          </el-table-column>
+        </el-table>
+        <p class="page__hint">同一磁盘的可用空间不能相加。统计范围不含备份、数据库恢复日志和设备本地数据。</p>
+      </section>
+    </div>
     <el-dialog v-model="open" title="清理日志" width="min(480px, 94vw)" :close-on-click-modal="false"
       :close-on-press-escape="!working" :show-close="!working" destroy-on-close>
       <el-form label-position="top" :disabled="working" @submit.prevent>
@@ -219,7 +256,7 @@ onMounted(load)
         <p>{{ selected.hint }}</p>
         <el-form-item label="删除此日期之前的记录（北京时间，不含当天）">
           <el-date-picker v-model="before" type="date" value-format="YYYY-MM-DD" :clearable="false"
-            :disabled-date="disableFuture" @update:model-value="reset" />
+            :disabled-date="disableFuture" :popper-options="calendarPopup" @update:model-value="reset" />
         </el-form-item>
         <el-alert v-if="warning" type="warning" :title="warning" :closable="false" />
         <template v-if="preview">
@@ -244,3 +281,31 @@ onMounted(load)
     </el-dialog>
   </section>
 </template>
+
+<style scoped lang="scss">
+@use '@/app' as *;
+
+.disk {
+  .share__track { height: 10px; }
+  .el-collapse {
+    --el-collapse-header-bg-color: transparent;
+    --el-collapse-content-bg-color: transparent;
+  }
+  > .page__hint, > .el-collapse, > .el-alert { margin-top: admin-space(3); }
+}
+
+.share {
+  display: grid;
+  align-items: center;
+  text-align: right;
+  grid-template-columns: 1fr 62px;
+  font-size: px($text-base);
+}
+
+.share__track {
+  background: $app-surface-2;
+  height: 6px;
+  border-radius: px($radius-pill);
+  div { background: $admin-chart; height: 100%; border-radius: inherit; }
+}
+</style>

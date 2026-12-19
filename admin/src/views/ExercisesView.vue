@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Search } from '@lucide/vue'
+import PresetSelection from '@/components/PresetSelection.vue'
+import PresetList from '@/components/PresetList.vue'
+import ListingStatus from '@/components/ListingStatus.vue'
 import { api } from '@/api'
 import { METRICS, MUSCLES, metricLabel, muscleLabel, timeText, type ExerciseRow, type ImportPreview } from '@/types'
 
@@ -177,159 +181,114 @@ async function save() {
 </script>
 
 <template>
-  <div class="page">
-    <div class="page__head">
-      <div>
-        <h2 class="page__title">预置动作</h2>
-        <p class="page__hint">按排序值从小到大排在 App 的动作库里。</p>
-      </div>
-      <div>
-        <el-button @click="openImport">导入</el-button>
-        <el-button :loading="exporting" @click="doExport">导出</el-button>
-        <el-button type="primary" @click="openCreate">新增预置动作</el-button>
-      </div>
-    </div>
+  <PresetList title="预置动作" hint="App 动作库按排序值从小到大显示。"
+    :total="rows.length" :page="page" :page-size="PAGE_SIZE" :selected="selected.length" :loading="loading" :exporting="exporting"
+    @page="page = $event" @clear="selected = []" @archive="setArchived" @import="openImport" @export="doExport" @create="openCreate">
+    <template #filters>
+      <el-input v-model="filters.q" placeholder="搜索中文名或英文名" aria-label="搜索动作中文名或英文名" clearable @change="load">
+        <template #prefix><Search /></template>
+      </el-input>
+      <el-select v-model="filters.muscle" aria-label="肌群" placeholder="全部肌群" clearable @change="load">
+        <el-option v-for="m in MUSCLES" :key="m.code" :label="m.label" :value="m.code" />
+      </el-select>
+      <span class="toolbar__spacer" />
+      <el-radio-group v-model="filters.status" aria-label="上架状态" @change="load">
+        <el-radio-button value="all">全部</el-radio-button>
+        <el-radio-button value="listed">上架</el-radio-button>
+        <el-radio-button value="archived">已下架</el-radio-button>
+      </el-radio-group>
+    </template>
 
-    <div class="card">
-      <div class="toolbar">
-        <el-input v-model="filters.q" placeholder="搜名称（中英文）" clearable style="width: 220px" @change="load" />
-        <el-select v-model="filters.muscle" placeholder="全部肌群" clearable style="width: 140px" @change="load">
+    <el-table v-loading="loading" :data="pageRows" row-key="id" max-height="max(410px, 100dvh - 308px)"
+      empty-text="没有符合条件的动作，请调整筛选条件"
+      @row-click="(row, column) => column && column.columnKey !== 'selection' && openEdit(row as ExerciseRow)">
+      <PresetSelection v-model="selected" :rows="pageRows" />
+      <el-table-column prop="sortOrder" label="排序" width="72" align="right" />
+      <el-table-column label="名称" min-width="210">
+        <template #default="{ row }">
+          <button class="row-link" @click.stop="openEdit(row as ExerciseRow)">{{ row.name }}</button>
+          <div v-if="row.nameEn" class="preset__sub" lang="en">{{ row.nameEn }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column label="肌群" min-width="82">
+        <template #default="{ row }">{{ muscleLabel(row.muscle) }}</template>
+      </el-table-column>
+      <el-table-column label="记录口径" min-width="110">
+        <template #default="{ row }">{{ metricLabel(row.metric) }}</template>
+      </el-table-column>
+      <el-table-column label="动图" width="74" align="center">
+        <template #default="{ row }">{{ row.media ? '有' : '—' }}</template>
+      </el-table-column>
+      <el-table-column label="被引用" width="80" align="center">
+        <template #default="{ row }">{{ row.used ? '是' : '否' }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="80" align="center">
+        <template #default="{ row }"><ListingStatus :archived="row.archived" /></template>
+      </el-table-column>
+      <el-table-column label="更新时间" width="150">
+        <template #default="{ row }"><time>{{ timeText(row.updatedAt) }}</time></template>
+      </el-table-column>
+    </el-table>
+  </PresetList>
+
+  <el-dialog v-model="imp.show" title="导入预置动作" width="720px">
+    <p class="page__hint">
+      格式和导出的文件一样。带 <code>id</code> 的按 id 更新；带 <code>sourceId</code>（数据集编号）且已导入过的，更新那一条；
+      和没有编号的老预置同名的，只给它补上资料，名字和肌群不动；其余新增，排到最后。记录口径和上下架状态都不动。
+      先预检，确认后一次性写入，中途出错整批回滚。
+    </p>
+    <div class="toolbar">
+      <input aria-label="选择预置动作 JSON 文件" type="file" accept=".json,application/json" @change="onFile" />
+      <span v-if="imp.file" class="page__hint">{{ imp.file }}</span>
+    </div>
+    <div v-if="imp.preview" class="preview">
+      <p>
+        新增 <b class="num">{{ imp.preview.create }}</b> 条，更新 <b class="num">{{ imp.preview.update }}</b> 条，
+        无效 <b class="num">{{ imp.preview.invalid.length }}</b> 条（会跳过）。
+      </p>
+      <el-table v-if="imp.preview.invalid.length" :data="imp.preview.invalid" size="small" max-height="220">
+        <el-table-column prop="index" label="第几条" width="80" />
+        <el-table-column prop="name" label="名称" min-width="160" />
+        <el-table-column prop="reason" label="原因" min-width="220" />
+      </el-table>
+    </div>
+    <template #footer>
+      <el-button @click="imp.show = false">取消</el-button>
+      <el-button :loading="imp.busy" @click="previewImport">预检</el-button>
+      <el-button
+        type="primary"
+        :loading="imp.busy"
+        :disabled="!imp.preview || imp.preview.create + imp.preview.update === 0"
+        @click="commitImport"
+      >
+        确认导入
+      </el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog v-model="dlg.show" :title="dlgTitle" width="480px">
+    <el-form label-position="top" @submit.prevent="save">
+      <el-form-item label="名称" required>
+        <el-input v-model="dlg.name" maxlength="64" />
+      </el-form-item>
+      <el-form-item label="肌群" required>
+        <el-select v-model="dlg.muscle">
           <el-option v-for="m in MUSCLES" :key="m.code" :label="m.label" :value="m.code" />
         </el-select>
-        <el-radio-group v-model="filters.status" @change="load">
-          <el-radio-button value="all">全部</el-radio-button>
-          <el-radio-button value="listed">上架</el-radio-button>
-          <el-radio-button value="archived">已下架</el-radio-button>
+      </el-form-item>
+      <el-form-item label="记录口径">
+        <el-radio-group v-model="dlg.metric" :disabled="dlg.used">
+          <el-radio-button v-for="m in METRICS" :key="m.code" :value="m.code">{{ m.label }}</el-radio-button>
         </el-radio-group>
-        <span class="toolbar__spacer" />
-        <el-button :disabled="!selected.length" @click="setArchived(true)">下架</el-button>
-        <el-button :disabled="!selected.length" @click="setArchived(false)">上架</el-button>
-      </div>
-
-      <el-table
-        v-loading="loading"
-        :data="pageRows"
-        row-key="id"
-        stripe
-        style="width: 100%"
-        @selection-change="(v: ExerciseRow[]) => (selected = v)"
-        @row-click="openEdit"
-      >
-        <el-table-column type="selection" width="44" />
-        <el-table-column prop="sortOrder" label="排序" width="70" align="right" />
-        <el-table-column prop="name" label="名称" min-width="180" />
-        <el-table-column prop="nameEn" label="英文名" min-width="200" show-overflow-tooltip />
-        <el-table-column label="动图" width="70">
-          <template #default="{ row }">{{ row.media ? '有' : '—' }}</template>
-        </el-table-column>
-        <el-table-column label="肌群" width="90">
-          <template #default="{ row }">{{ muscleLabel(row.muscle) }}</template>
-        </el-table-column>
-        <el-table-column label="记录口径" width="110">
-          <template #default="{ row }">{{ metricLabel(row.metric) }}</template>
-        </el-table-column>
-        <el-table-column label="被引用" width="90">
-          <template #default="{ row }">{{ row.used ? '是' : '否' }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="86">
-          <template #default="{ row }">
-            <el-tag v-if="row.archived" type="info" size="small">已下架</el-tag>
-            <el-tag v-else type="success" size="small">上架</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="更新时间" width="150">
-          <template #default="{ row }"><span class="num">{{ timeText(row.updatedAt) }}</span></template>
-        </el-table-column>
-      </el-table>
-      <div v-if="rows.length > PAGE_SIZE" class="pager">
-        <span class="page__hint">共 {{ rows.length }} 条</span>
-        <el-pagination v-model:current-page="page" :page-size="PAGE_SIZE" :total="rows.length" layout="prev, pager, next" />
-      </div>
-    </div>
-
-    <el-dialog v-model="imp.show" title="导入预置动作" width="720px">
-      <p class="page__hint">
-        格式和导出的文件一样。带 <code>id</code> 的按 id 更新；带 <code>sourceId</code>（数据集编号）且已导入过的，更新那一条；
-        和没有编号的老预置同名的，只给它补上资料，名字和肌群不动；其余新增，排到最后。记录口径和上下架状态都不动。
-        先预检，确认后一次性写入，中途出错整批回滚。
-      </p>
-      <div class="toolbar" style="margin-top: 12px">
-        <input type="file" accept=".json,application/json" @change="onFile" />
-        <span v-if="imp.file" class="page__hint">{{ imp.file }}</span>
-      </div>
-      <div v-if="imp.preview" class="preview">
-        <p>
-          新增 <b class="num">{{ imp.preview.create }}</b> 条，更新 <b class="num">{{ imp.preview.update }}</b> 条，
-          无效 <b class="num">{{ imp.preview.invalid.length }}</b> 条（会跳过）。
-        </p>
-        <el-table v-if="imp.preview.invalid.length" :data="imp.preview.invalid" size="small" max-height="220">
-          <el-table-column prop="index" label="第几条" width="80" />
-          <el-table-column prop="name" label="名称" min-width="160" />
-          <el-table-column prop="reason" label="原因" min-width="220" />
-        </el-table>
-      </div>
-      <template #footer>
-        <el-button @click="imp.show = false">取消</el-button>
-        <el-button :loading="imp.busy" @click="previewImport">预检</el-button>
-        <el-button
-          type="primary"
-          :loading="imp.busy"
-          :disabled="!imp.preview || imp.preview.create + imp.preview.update === 0"
-          @click="commitImport"
-        >
-          确认导入
-        </el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog v-model="dlg.show" :title="dlgTitle" width="480px">
-      <el-form label-width="90px" @submit.prevent="save">
-        <el-form-item label="名称" required>
-          <el-input v-model="dlg.name" maxlength="64" />
-        </el-form-item>
-        <el-form-item label="肌群" required>
-          <el-select v-model="dlg.muscle" style="width: 200px">
-            <el-option v-for="m in MUSCLES" :key="m.code" :label="m.label" :value="m.code" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="记录口径">
-          <el-radio-group v-model="dlg.metric" :disabled="dlg.used">
-            <el-radio-button v-for="m in METRICS" :key="m.code" :value="m.code">{{ m.label }}</el-radio-button>
-          </el-radio-group>
-          <div v-if="dlg.used" class="tip">已经有人练过或排进计划，记录口径不能再改。</div>
-        </el-form-item>
-        <el-form-item label="排序">
-          <el-input-number v-model="dlg.sortOrder" :min="0" :controls="false" placeholder="留空排到最后" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="dlg.show = false">取消</el-button>
-        <el-button type="primary" :loading="dlg.saving" @click="save">保存</el-button>
-      </template>
-    </el-dialog>
-  </div>
+        <div v-if="dlg.used" class="page__hint">已经有人练过或排进计划，记录口径不能再改。</div>
+      </el-form-item>
+      <el-form-item label="排序">
+        <el-input-number v-model="dlg.sortOrder" :min="0" :controls="false" placeholder="留空排到最后" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="dlg.show = false">取消</el-button>
+      <el-button type="primary" :loading="dlg.saving" @click="save">保存</el-button>
+    </template>
+  </el-dialog>
 </template>
-
-<style scoped>
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 14px;
-}
-
-.preview {
-  margin-top: 12px;
-}
-
-.tip {
-  width: 100%;
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-:deep(.el-table__row) {
-  cursor: pointer;
-}
-</style>
