@@ -89,7 +89,7 @@ fun Profile(app:FitApp) {
             ProfileInfo(app,"agent","外部 agent",tokenLabel(token),
                 "让自己的 agent 只读查询数据。点开管理令牌、查看接口文档。")
             ProfileRows {
-                ProfileRow(app,"changelog","更新日志","v${BuildConfig.VERSION_NAME}"+if(BuildConfig.DEBUG)" · 开发版" else "",true)
+                ProfileRow(app,"changelog","更新日志","v${BuildConfig.VERSION_NAME}"+if(BuildConfig.BUILD_TYPE!="release")" · 测试版" else "",true)
             }
         }
     }

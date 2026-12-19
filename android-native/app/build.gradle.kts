@@ -21,6 +21,14 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API", "\"$endpoint\"")
     }
+    buildTypes {
+        create("qa") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -42,8 +50,8 @@ val copyNotes by tasks.registering(Copy::class) {
     }
 }
 tasks.named("preBuild") { dependsOn(copyNotes) }
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    doFirst { require(endpoint.startsWith("https://")) { "请显式指定正式 HTTPS 地址" } }
+tasks.matching { it.name == "preReleaseBuild" || it.name == "preQaBuild" }.configureEach {
+    doFirst { require(endpoint.startsWith("https://")) { "QA 和正式构建须通过 fitApi 指定 HTTPS 地址" } }
 }
 
 dependencies {
