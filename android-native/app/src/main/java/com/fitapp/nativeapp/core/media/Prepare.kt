@@ -1,0 +1,147 @@
+package com.fitapp.nativeapp
+
+import android.content.Context
+import android.graphics.*
+import android.provider.OpenableColumns
+import androidx.exifinterface.media.ExifInterface
+import java.io.File
+import kotlinx.coroutines.*
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.asRequestBody
+import okio.BufferedSink
+import okio.source
+
+internal fun originalMode(options:Obj,bytes:Long,canKeep:Boolean):String? = when {
+    options.str("photoQuality")=="lossless" -> "lossless"
+    canKeep && options.optBoolean("smallPhotoOriginal",true) &&
+        bytes<=options.optDouble("smallPhotoMb",2.0)*1048576 -> "small"
+    else -> null
+}
+
+private fun Dimensions.jpeg(source:File,out:File,edge:Int,quality:Int) {
+    val max=maxOf(width,height)
+    var sample=1
+    while(max/sample/2>=edge) sample*=2
+    require(width.toLong()*height/sample/sample<=Runtime.getRuntime().maxMemory()/12) { "图片分辨率过高，请选小图或无损上传" }
+    val decoded=BitmapFactory.decodeFile(source.path,BitmapFactory.Options().apply { inSampleSize=sample })
+        ?: error("图片解码失败")
+    try {
+        val factor=minOf(edge.toFloat()/max,1f)*sample
+        val matrix=Matrix().apply {
+            if(flipped) postScale(-1f,1f)
+            postRotate(rotation.toFloat())
+            postScale(factor,factor)
+        }
+        val image=Bitmap.createBitmap(decoded,0,0,decoded.width,decoded.height,matrix,true)
+        try { out.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG,quality,it)) } }
+        finally { if(image!==decoded) image.recycle() }
+    } finally { decoded.recycle() }
+}
+
+private fun metadata(source:File,name:String,quality:String):Obj {
+    val info=json("quality" to quality,"fileName" to name.take(255),"originalBytes" to source.length())
+    runCatching {
+        val exif=ExifInterface(source)
+        fun field(key:String,vararg tags:String) {
+            val value=tags.mapNotNull { exif.getAttribute(it) }.joinToString(" ")
+            if(value.isNotEmpty()) info.put(key,value.take(if(key=="takenAt")40 else 128))
+        }
+        field("takenAt","DateTimeOriginal")
+        field("camera","Make","Model")
+        field("lens","LensModel")
+        field("exposure","ExposureTime","FNumber","PhotographicSensitivity")
+    }
+    return info
+}
+
+internal suspend fun prepare(context:Context,task:Upload,options:Obj?,dir:File,progress:(Int)->Unit):MultipartBody {
+    val resolver=context.contentResolver
+    val source=File(dir,"source")
+    val jpeg=File(dir,"still.jpg")
+    val packed=File(dir,"motion.jpg")
+    requireNotNull(resolver.openInputStream(task.uri)) { "图片不可用，请重新选择" }.use { input ->
+        source.outputStream().use { output ->
+            val buf=ByteArray(32768)
+            while(true) {
+                currentCoroutineContext().ensureActive()
+                val n=input.read(buf)
+                if(n<0) break
+                output.write(buf,0,n)
+                require(output.channel.position()<=128L*1048576) { "原件太大，无法处理" }
+            }
+        }
+    }
+    val dim=dimensions { source.inputStream() }
+    var mime=dim.mime
+    var file=source
+    val body=MultipartBody.Builder().setType(MultipartBody.FORM)
+    if(task.ai) {
+        dim.jpeg(source,jpeg,1600,85)
+        file=jpeg
+    } else if(options!=null) {
+        val quality=options.str("photoQuality","high")
+        val name=runCatching {
+            resolver.query(task.uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
+                if(it.moveToFirst()) it.getString(0) else null
+            }
+        }.getOrNull().orEmpty()
+        val info=metadata(source,name,quality)
+        val canKeep=mime in setOf("image/jpeg","image/png","image/webp")
+        val mode=originalMode(options,source.length(),canKeep)
+        if(mode!=null) {
+            info.put("action",mode)
+            if(mode=="small") info.put("thresholdMb",options.optDouble("smallPhotoMb",2.0))
+        } else {
+            val edge=if(quality=="low") 1600 else Int.MAX_VALUE
+            val q=when(quality) { "low" -> 70; "medium" -> 80; else -> 90 }
+            val motion=runCatching { inspectMotion(source) }
+            val clip=motion.getOrNull()
+            val candidate=when {
+                motion.isFailure || mime=="image/webp" -> null
+                clip!=null -> runCatching {
+                    clip.validateVideo(source)
+                    dim.jpeg(source,jpeg,edge,q)
+                    clip.pack(source,jpeg,packed)
+                    dimensions { packed.inputStream() }
+                    packed
+                }.getOrNull()
+                else -> { dim.jpeg(source,jpeg,edge,q); jpeg }
+            }
+            when {
+                candidate==null -> info.put("action","motionFallback")
+                canKeep && candidate.length()>=source.length() && (clip!=null || maxOf(dim.width,dim.height)<=edge) ->
+                    info.put("action","noSaving")
+                else -> {
+                    file=candidate
+                    info.put("action","jpeg").put("originalWidth",dim.width).put("originalHeight",dim.height).put("jpegQuality",q)
+                }
+            }
+        }
+        body.addFormDataPart("info","info.json",info.asBody())
+    } else require(mime=="image/jpeg" || mime=="image/png") { "请选择 JPEG 或 PNG" }
+    if(file!=source) mime="image/jpeg"
+    require(mime in listOf("image/jpeg","image/png","image/webp")) { "原件格式不支持，请选择 JPEG、PNG 或 WebP" }
+    require(file.length() in 1..50L*1048576) { "上传文件为空或超过 50 MB" }
+    task.fields.forEach { (key,value) -> body.addFormDataPart(key,value) }
+    val bytes=file.length()
+    val media=mime.toMediaType()
+    return body.addFormDataPart("file","photo."+mime.substringAfter('/'),object:RequestBody() {
+        override fun contentType()=media
+        override fun contentLength()=bytes
+        override fun isOneShot()=true
+        override fun writeTo(sink:BufferedSink) {
+            file.source().use { src ->
+                var written=0L
+                var previous=-1
+                while(written<bytes) {
+                    val n=minOf(bytes-written,32768L)
+                    sink.write(src,n)
+                    written+=n
+                    val p=(written*100/bytes).toInt()
+                    if(p!=previous) { previous=p;progress(p) }
+                }
+            }
+        }
+    }).build()
+}
