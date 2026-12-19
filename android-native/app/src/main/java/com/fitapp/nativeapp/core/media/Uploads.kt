@@ -84,7 +84,9 @@ private fun FitApp.drain() {
             val dir=File(context.cacheDir,"sending/"+java.util.UUID.randomUUID())
             try {
                 val album=item.path.startsWith("/diet/photos") || item.path=="/diary/photos"
-                val settings=if(album) get("/settings") as Obj else null
+                // Another upload may invalidate the dashboard cache while this task is preparing.
+                // Read settings independently so that the write itself never needs a retry.
+                val settings=if(album) request("GET","/settings") as Obj else null
                 val body=withContext(Dispatchers.IO) {
                     check(dir.mkdirs()) { "请检查存储空间" }
                     prepare(context,item,settings,dir) { n ->
@@ -102,7 +104,10 @@ private fun FitApp.drain() {
                 item.state="完成"
                 item.percent=100
                 try { item.onResult(data) } catch(_:Exception) { toast("上传已成功，请核对目标记录") }
-            } catch(e:CancellationException) { throw e }
+            } catch(e:CancellationException) {
+                if(owner==epoch && item in uploads) item.failure="任务已中断，请核对后重试"
+                throw e
+            }
             catch(e:Exception) {
                 item.uncertain=e is ApiError && e.code==-1
                 item.failure=when(e) {
