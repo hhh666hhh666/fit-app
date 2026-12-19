@@ -36,11 +36,9 @@ internal fun DietPage(app: FitApp, arg: String) {
     var entry by rememberSaveable { mutableStateOf(arg.takeIf { it in mealNames || it == "water" }) }
     val date = picked?.let { LocalDate.parse(it) } ?: app.day
     val context = LocalContext.current
-    Page(app, "饮食", actions = { Chip("食物库") { app.go("foods") } }) {
-        Line {
-            Chip("记录", !trend, Modifier.weight(1f)) { trend = false }
-            Chip("趋势", trend, Modifier.weight(1f)) { trend = true }
-        }
+    Page(app, "饮食", actions = {
+        Segments(listOf("记录","趋势"),if(trend)1 else 0) { trend=it==1 }
+    }) {
         if (!trend) {
             CountBar(app)
             Line {
@@ -63,6 +61,7 @@ internal fun DietPage(app: FitApp, arg: String) {
                 EnergyCard(app, day, date == app.day)
                 MealsCard(app, day, date == app.day) { entry = it }
                 Glass { WaterControls(app, date.toString(), day.obj("water")) }
+                Chip("食物库") { app.go("foods") }
             }
         } else {
             DietTrends(app)
@@ -165,7 +164,6 @@ private fun EnergyCard(app: FitApp, day: Obj, today: Boolean) {
 @Composable
 private fun MealsCard(app: FitApp, day: Obj, today: Boolean, open: (String) -> Unit) {
     val photos = day.arr("photoMeals").texts()
-    val icons = listOf(Icons.Rounded.WbSunny, Icons.Rounded.Restaurant, Icons.Rounded.DarkMode, Icons.Rounded.BakeryDining)
     Glass {
         mealNames.entries.forEachIndexed { index, (key, name) ->
             if (index > 0) FoodRule()
@@ -177,10 +175,11 @@ private fun MealsCard(app: FitApp, day: Obj, today: Boolean, open: (String) -> U
                 onClick = { open(key) },
                 onLongClick = { if (today) app.go("eat-count", arg = key) else app.toast("边吃边数只记今天") }
             ).padding(vertical = 6.dp)) {
-                Icon(icons[index], null, Modifier.size(36.dp).clip(CircleShape).background(Wash).padding(8.dp), tint = Accent)
-                Label(name, bold = true)
+                FitIcon(Glyph.entries[index+6],MealInks[index],Modifier.size(38.dp)
+                    .background(MealTints[index],androidx.compose.foundation.shape.RoundedCornerShape(11.dp)).padding(8.dp))
+                Label(name,Modifier.weight(1f),bold=true)
                 if (key in photos) Icon(Icons.Rounded.Photo, "照片", Modifier.size(15.dp), tint = Muted)
-                Label(if (items.isEmpty()) "未记录" else "$time${items.size} 项 · $amount 大卡", Modifier.weight(1f), size = 13, color = Muted)
+                Label(if (items.isEmpty()) "未记录" else "$time${items.size} 项 · $amount 大卡", size = 13, color = Muted)
                 Label("›", size = 20, color = Muted)
             }
         }

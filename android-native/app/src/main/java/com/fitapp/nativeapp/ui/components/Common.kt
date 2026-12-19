@@ -92,17 +92,33 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
 }
 
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
-                     onBack:()->Unit=app::back,content:@Composable ColumnScope.()->Unit) {
+                     onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     Column(Modifier.fillMaxSize()) {
         Line(Modifier.fillMaxWidth().padding(start=if(back) 6.dp else 20.dp,end=18.dp,top=8.dp,bottom=10.dp)) {
             if(back) IconButton(onClick=onBack) { Icon(Icons.Rounded.ChevronLeft,"返回",tint=Ink) }
-            Label(title,Modifier.weight(1f),if(back) 21 else 30,bold=true)
+            val heading=if(back && title.length>6) 21 else 30
+            Text(title,Modifier.weight(1f),color=Ink,fontSize=heading.sp,fontWeight=FontWeight.Bold,
+                maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             actions()
         }
-        Refreshable(app) {
+        Box(Modifier.weight(1f)) { Refreshable(app) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start=18.dp,end=18.dp,bottom=36.dp,top=4.dp),
                 verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
+        } }
+        if(footer!=null) Box(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=12.dp)) { footer() }
+    }
+}
+
+@Composable internal fun Segments(labels:List<String>,selected:Int,modifier:Modifier=Modifier,change:(Int)->Unit) {
+    Row(modifier.glassFrame(CircleShape).padding(4.dp)) {
+        labels.forEachIndexed { index,label ->
+            val active=selected==index
+            val item=if(modifier==Modifier) Modifier else Modifier.weight(1f)
+            Box(item.clip(CircleShape).background(if(active) Tint else Color.Transparent)
+                .clickable { change(index) }.padding(vertical=8.dp,horizontal=12.dp),contentAlignment=Alignment.Center) {
+                Label(label,size=13,bold=active)
+            }
         }
     }
 }

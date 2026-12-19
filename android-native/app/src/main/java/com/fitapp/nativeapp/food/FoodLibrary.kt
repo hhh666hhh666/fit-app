@@ -22,10 +22,7 @@ internal fun FoodLibrary(app: FitApp) {
     var deleting by remember { mutableStateOf<Obj?>(null) }
     var combo by remember { mutableStateOf<Obj?>(null) }
     Page(app,"食物库",actions = { Chip("新增", true) { if (combos) combo = Obj() else app.go("food-edit") } }) {
-        Line {
-            Chip("食物",!combos,Modifier.weight(1f)) { combos = false }
-            Chip("组合",combos,Modifier.weight(1f)) { combos = true }
-        }
+        Segments(listOf("食物","组合"),if(combos)1 else 0,Modifier.fillMaxWidth()) { combos=it==1 }
         if (combos) {
             NutritionLoad(app,"combos",request = { (app.get("/combos") as Arr).objects() }) { rows ->
                 if (rows.isEmpty()) Glass { Label("还没有组合。把常吃的几样食物存成一份，下次就能一起加入。") }
@@ -44,8 +41,8 @@ internal fun FoodLibrary(app: FitApp) {
                 }
             }
         } else {
-            Glass {
-                Field(query, { query = it }, "搜索名称、别名或拼音首字母")
+            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Field(query, { query = it }, "搜索食物、别名或拼音首字母",Modifier.fillMaxWidth())
                 FoodStrip {
                     Chip("识别营养表",true) { app.go("food-edit") }
                     Chip("导入") { dialog = "导入" }

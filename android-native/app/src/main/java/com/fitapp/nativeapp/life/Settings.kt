@@ -43,16 +43,7 @@ internal fun settingsPayload(base: Obj, quality: String, small: Boolean, thresho
 
 @Composable
 internal fun SettingsPage(app: FitApp) {
-    Page(app, "设置") {
-        Glass {
-            Label("首页样式", bold = true)
-            Label("仅本机生效，点选即存", size = 13, color = Muted)
-            Line {
-                for ((k,n) in mapOf("overview" to "数据概览", "classic" to "经典简洁")) {
-                    Chip(n, app.pref("homeStyle", "overview") == k) { app.setPref("homeStyle",k) }
-                }
-            }
-        }
+    Column(Modifier.fillMaxSize()) {
         LoadLife(app, "settings", { app.get("/settings") as Obj }) { base ->
             var quality by rememberSaveable { mutableStateOf(base.str("photoQuality","high")) }
             var small by rememberSaveable { mutableStateOf(base.optBoolean("smallPhotoOriginal",true)) }
@@ -60,6 +51,15 @@ internal fun SettingsPage(app: FitApp) {
             val goals = remember { mutableStateMapOf<String,String>().apply {
                 for (k in targetNames.keys) put(k,base.str(k))
             } }
+            Page(app, "设置",footer={
+            SaveAction(app) {
+                val payload = try { settingsPayload(base, quality, small, threshold, goals) }
+                catch (e: RuntimeException) { app.toast(e.message ?: "请检查目标数值"); return@SaveAction }
+                app.put("/settings",payload)
+                app.toast("已保存")
+                app.back()
+            }
+            }) {
             Glass {
                 Label("图片上传压缩", bold = true)
                 Label("仅影响之后上传的餐照和日记图片。实况只压缩封面，保留视频和声音。原图可能含位置。", size = 13, color = Muted)
@@ -99,12 +99,15 @@ internal fun SettingsPage(app: FitApp) {
                     }
                 }
             }
-            SaveAction(app) {
-                val payload = try { settingsPayload(base, quality, small, threshold, goals) }
-                catch (e: RuntimeException) { app.toast(e.message ?: "请检查目标数值"); return@SaveAction }
-                app.put("/settings",payload)
-                app.toast("已保存")
-                app.back()
+        Glass {
+            Label("首页样式", bold = true)
+            Label("仅本机生效，点选即存", size = 13, color = Muted)
+            Line {
+                for ((k,n) in mapOf("overview" to "数据概览", "classic" to "经典简洁")) {
+                    Chip(n, app.pref("homeStyle", "overview") == k) { app.setPref("homeStyle",k) }
+                }
+            }
+        }
             }
         }
     }

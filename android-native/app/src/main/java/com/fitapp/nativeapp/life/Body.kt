@@ -90,7 +90,9 @@ internal fun BodyPage(app: FitApp, arg: String) {
         else app.back()
     }
     BackHandler(selecting) { leave() }
-    Page(app, "身体档案",onBack=::leave,actions = {
+    Page(app, "身体档案",onBack=::leave,footer={
+        if(!selecting) Action("＋  记录今天的数据", Modifier.fillMaxWidth()) { new = true }
+    },actions = {
         Chip(if (selecting) "取消" else "管理") {
             selected = emptySet()
             selecting = !selecting
@@ -117,7 +119,6 @@ internal fun BodyPage(app: FitApp, arg: String) {
         }
         LoadLife(app, "body", { app.get("/body") as Obj }) { overview ->
             BodyCards(overview, jin) { app.setPref("weightUnit", if (jin) "kg" else "jin") }
-            Action("＋  记录今天的数据", Modifier.fillMaxWidth()) { new = true }
             if (new) {
                 LaunchedEffect(app.userId) {
                     val last = runCatching { (app.get("/body/records?limit=20&offset=0") as Arr)

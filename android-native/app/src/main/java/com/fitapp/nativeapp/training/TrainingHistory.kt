@@ -61,24 +61,21 @@ internal fun TrainingLog(app: FitApp) {
         amount = 50
     }
     BackHandler(ids.isNotEmpty()) { ids = emptySet() }
-    Page(app, "日志", back = false, actions = {
+    Page(app, "训练日志", back = false, actions = {
         if (ids.isNotEmpty()) {
             Chip("取消") { ids = emptySet() }
             Chip("删除 ${ids.size}") { confirm = true }
-        } else Chip("本月", month == now) { change(now) }
-    }) {
-        Line {
-            Chip("上月") { change(month.minusMonths(1L)) }
-            Spacer(Modifier.weight(1f))
-            Num("${month.year} 年 ${month.monthValue} 月", size = 18)
-            Spacer(Modifier.weight(1f))
-            if (month < now) Chip("下月") { change(month.plusMonths(1L)) }
-            else Spacer(Modifier.width(52.dp))
+        } else Line(Modifier.glassFrame(CircleShape).padding(horizontal=6.dp)) {
+            Label("‹",Modifier.clickable { change(month.minusMonths(1L)) }.padding(8.dp),size=20)
+            Num("${month.year}年${month.monthValue}月",Modifier.clickable { change(now) },size=14)
+            Label("›",Modifier.clickable(month<now) { change(month.plusMonths(1L)) }.padding(8.dp),
+                size=20,color=if(month<now) Ink else LineColor)
         }
+    }) {
         TrainingLoad(app, month, { app.get("/workouts/month-summary?month=$month") as Obj }) { stats ->
             Glass {
                 Line {
-                    TrainingPair("训练次数", stats.str("count"), "次", Modifier.weight(1f))
+                    TrainingPair("本月训练", stats.str("count"), "次", Modifier.weight(1f))
                     val volume = stats.optDouble("totalVolume", 0.0)
                     TrainingPair("总容量", if (volume > 0) volumeText(volume) else "—",
                         if (volume > 0) "kg" else "", Modifier.weight(1.5f))
@@ -90,7 +87,6 @@ internal fun TrainingLog(app: FitApp) {
                 monthComparison(stats).takeIf { it.isNotEmpty() }?.let { Label(it, size = 13, color = Muted) }
             }
         }
-        if (ids.isEmpty()) Label("长按一条记录可多选", size = 12, color = Muted)
         repeat(amount / 50) { page ->
             val offset = page * 50
             TrainingLoad(app, "$month-$page", {
@@ -106,14 +102,19 @@ internal fun TrainingLog(app: FitApp) {
                     )) {
                         Line {
                             if (ids.isNotEmpty()) Label(if (id in ids) "●" else "○", color = Accent)
-                            Label(item.str("title"), Modifier.weight(1f), bold = true, size = 17)
-                            Label(workoutDate(item.str("createdAt")).drop(5), size = 12, color = Muted)
-                        }
-                        if (item.str("firstExercise").isNotEmpty()) Label(item.str("firstExercise"), size = 13, color = Muted)
-                        Line {
-                            Num(workoutClock(item.optInt("durationSec")), size = 16)
-                            Num(historyMetric(item), size = 16)
-                            if (!item.isNull("calories")) Num("${item.str("calories")} 大卡", size = 15)
+                            val at=localTimestamp(item.getString("createdAt"))
+                            Column {
+                                Num("${at.monthValue}月${at.dayOfMonth}日",size=15)
+                                Label("${at.toLocalTime().toString().take(5)} · 周${"一二三四五六日"[at.dayOfWeek.value-1]}",size=12,color=Muted)
+                            }
+                            Column(Modifier.weight(1f).padding(start=6.dp)) {
+                                Label(item.str("title"),bold=true,size=16)
+                                Label(listOf(item.str("firstExercise"),historyMetric(item)).filter { it.isNotBlank() }.joinToString(" · "),size=12,color=Muted)
+                            }
+                            Column {
+                                Label("${item.optInt("durationSec")/60} 分钟",size=13,bold=true)
+                                if (!item.isNull("calories")) Num("${item.str("calories")} 大卡",size=12)
+                            }
                         }
                     }
                 }

@@ -59,7 +59,7 @@ internal fun TrainingStats(app: FitApp) {
     val periods = linkedMapOf("week" to "本周", "month" to "本月", "year" to "全年")
     var period by rememberSaveable { mutableStateOf("week") }
     Page(app, "统计", back = false, actions = {
-        periods.forEach { (k, v) -> Chip(v, period == k) { period = k } }
+        Segments(periods.values.toList(),periods.keys.indexOf(period)) { period=periods.keys.elementAt(it) }
     }) {
         TrainingLoad(app, period, { app.get("/stats?period=$period") as Obj }) { data ->
             val minutes = data.optInt("durationSec") / 60
@@ -84,7 +84,7 @@ internal fun TrainingStats(app: FitApp) {
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Num(n.toString(), size = 16)
-                            Box(Modifier.width(28.dp).height((n * 75f / max).coerceAtLeast(2f).dp)
+                            Box(Modifier.width(28.dp).height((n * 84f / max).coerceAtLeast(2f).dp)
                                 .background(if (i == weeks.lastIndex) Ink else Muted.copy(alpha = 0.35f), RoundedCornerShape(8.dp)))
                             Label(when (val ago = weeks.lastIndex - i) {
                                 0 -> "本周"
@@ -96,16 +96,17 @@ internal fun TrainingStats(app: FitApp) {
                 }
             }
             Glass {
-                Label("个人最好成绩", bold = true)
                 val prs = data.arr("prs").objects()
+                Line {
+                    Label("个人最好成绩",Modifier.weight(1f),bold=true)
+                    Label("${prs.size} 项",size=13,color=Muted)
+                }
                 if (prs.isEmpty()) Label("完成力量训练后，在这里查看个人纪录", color = Muted)
                 prs.forEach { pr ->
                     Line(Modifier.clickable { app.go("exercise-detail", pr.optLong("exerciseId")) }.padding(vertical = 6.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Label(pr.str("name"), bold = true)
-                            Label(pr.str("performedAt").take(10), size = 12, color = Muted)
-                        }
-                        Num(Lift.fromApi(pr).display(false), size = 16)
+                        Label(pr.str("name"),Modifier.weight(1f),bold=true)
+                        Num(Lift.fromApi(pr).display(false),size=15)
+                        Label(pr.str("performedAt").take(10).drop(5).replace("-","月")+"日",size=12,color=Muted)
                     }
                 }
             }
