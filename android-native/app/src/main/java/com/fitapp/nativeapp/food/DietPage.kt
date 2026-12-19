@@ -42,6 +42,7 @@ internal fun DietPage(app: FitApp, arg: String) {
             Chip("趋势", trend, Modifier.weight(1f)) { trend = true }
         }
         if (!trend) {
+            CountBar(app)
             Line {
                 Chip("‹") { picked = date.minusDays(1).toString() }
                 val label = if (date == app.day) "今天" else "周${"一二三四五六日"[date.dayOfWeek.value - 1]}"
