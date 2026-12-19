@@ -30,6 +30,9 @@ private val filters = mapOf(
 private const val receivedKey="trash.received"
 private const val restoringKey="trash.restoring"
 private val restoreMutex=Mutex()
+private val receivedMemory=mutableStateMapOf<Pair<Long,Int>,String>()
+
+internal fun clearRestoreMemory() = receivedMemory.clear()
 
 internal fun restoreReason(selection: Map<Long,String>): String? =
     if (selection.size > 1 && "session" in selection.values)
@@ -59,6 +62,7 @@ private suspend fun resumeSnapshot(app:FitApp, raw:String) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TrashPage(app:FitApp) {
     var category by rememberSaveable { mutableStateOf("全部") }
@@ -74,7 +78,8 @@ internal fun TrashPage(app:FitApp) {
     var storageError by remember { mutableStateOf(false) }
     var actionFailed by remember { mutableStateOf(false) }
     // Remain usable after a local storage failure without requesting another server restore.
-    var memory by remember { mutableStateOf<String?>(null) }
+    val key=app.userId to app.epoch
+    val memory=receivedMemory[key]
 
     LaunchedEffect(retry) {
         storageError=false
@@ -123,7 +128,7 @@ internal fun TrashPage(app:FitApp) {
             Label("恢复结果尚未保存，离开页面可能丢失这场训练。请释放空间并重试。",color=Danger)
             Chip("重试本机保存") { mutate {
                 app.store(receivedKey,memory)
-                memory=null
+                receivedMemory.remove(key)
             } }
         } else if (snapshot!=null) Glass {
             Label("本机有一份尚未恢复的训练快照",bold=true)
@@ -156,7 +161,6 @@ internal fun TrashPage(app:FitApp) {
                 val type=row.getString("type")
                 val pick={ selected=if(id in selected) selected-id else selected+(id to type) }
                 Glass {
-                    @OptIn(ExperimentalFoundationApi::class)
                     Line(Modifier.fillMaxWidth().combinedClickable(onClick={
                         if(selected.isNotEmpty()) pick() else single=row
                     },onLongClick=pick)) {
@@ -207,19 +211,24 @@ internal fun TrashPage(app:FitApp) {
                     "永久删除" -> { app.post("/trash/purge",payload); page=0 }
                     "恢复" -> {
                         if(singleSession) {
-                            if(memory!=null || app.load(receivedKey)!=null || app.load(restoringKey)!=null ||
+                            if(receivedMemory[key]!=null || app.load(receivedKey)!=null || app.load(restoringKey)!=null ||
                                 hasWorkout(app)) {
                                 app.toast("请先处理已有训练或待确认的恢复结果")
                                 return@mutate
                             }
                             app.store(restoringKey,ids.single().toString())
+                            if (hasWorkout(app)) {
+                                app.store(restoringKey,null)
+                                app.toast("请先处理当前训练")
+                                return@mutate
+                            }
                         }
                         val result=app.post("/trash/restore",payload) as Arr
                         if(singleSession) {
                             val raw=result.toString()
-                            memory=raw
+                            receivedMemory[key]=raw
                             app.store(receivedKey,raw)
-                            memory=null
+                            receivedMemory.remove(key)
                             resumeSnapshot(app,raw)
                         }
                         val notes=result.objects().map { it.str("note") }.filter { it.isNotBlank() }
