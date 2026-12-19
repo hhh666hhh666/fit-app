@@ -1,0 +1,270 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package com.fitapp.nativeapp
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+
+import java.util.Locale
+
+@Composable
+internal fun <T:Any> TrainingLoad(
+    app: FitApp, key: Any, load: suspend () -> T, content: @Composable (T) -> Unit
+) {
+    var retry by remember { mutableIntStateOf(0) }
+    var result by remember(key, app.userId) { mutableStateOf<T?>(null) }
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(key, app.userId, app.revision, app.day, retry) {
+        error = null
+        try {
+            result = load()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            error = e.message ?: "加载失败"
+        }
+    }
+    if (error != null) {
+        Line {
+            Label(error.orEmpty(), Modifier.weight(1f), color = Muted)
+            Chip("重试") { retry++ }
+        }
+    } else if (result == null) Label("加载中…", color = Muted)
+    result?.let { content(it) }
+}
+
+@Composable
+internal fun TrainingPair(label: String, value: String, suffix: String = "", modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Label(label, size = 13, color = Muted)
+        Line {
+            Num(value, size = 26)
+            if (suffix.isNotEmpty()) Label(suffix, size = 13, color = Muted)
+        }
+    }
+}
+
+@Composable
+internal fun TrainingStats(app: FitApp) {
+    val periods = linkedMapOf("week" to "本周", "month" to "本月", "year" to "全年")
+    var period by rememberSaveable { mutableStateOf("week") }
+    Page(app, "统计", back = false, actions = {
+        periods.forEach { (k, v) -> Chip(v, period == k) { period = k } }
+    }) {
+        TrainingLoad(app, period, { app.get("/stats?period=$period") as Obj }) { data ->
+            val minutes = data.optInt("durationSec") / 60
+            Glass {
+                Line {
+                    TrainingPair("${periods[period]}训练", data.str("count", "0"), "次", Modifier.weight(1f))
+                    TrainingPair("总训练时长", if (minutes >= 60) "${minutes / 60} 时 ${minutes % 60}" else "$minutes",
+                        "分", Modifier.weight(1.35f))
+                }
+            }
+            val weeks = data.arr("weekly").objects()
+            val max = (weeks.maxOfOrNull { it.optInt("count") } ?: 0).coerceAtLeast(1)
+            Glass {
+                Line {
+                    Label("近 4 周训练次数", Modifier.weight(1f), bold = true)
+                    val average = weeks.sumOf { it.optInt("count") } / weeks.size.coerceAtLeast(1).toFloat()
+                    Label(String.format(Locale.ROOT, "周均 %.1f 次", average), size = 13, color = Muted)
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                    weeks.forEachIndexed { i, w ->
+                        val n = w.optInt("count")
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Num(n.toString(), size = 16)
+                            Box(Modifier.width(28.dp).height((n * 75f / max).coerceAtLeast(2f).dp)
+                                .background(if (i == weeks.lastIndex) Ink else Muted.copy(alpha = 0.35f), RoundedCornerShape(8.dp)))
+                            Label(when (val ago = weeks.lastIndex - i) {
+                                0 -> "本周"
+                                1 -> "上周"
+                                else -> "$ago 周前"
+                            }, size = 12, color = Muted)
+                        }
+                    }
+                }
+            }
+            Glass {
+                Label("个人最好成绩", bold = true)
+                val prs = data.arr("prs").objects()
+                if (prs.isEmpty()) Label("完成力量训练后，在这里查看个人纪录", color = Muted)
+                prs.forEach { pr ->
+                    Line(Modifier.clickable { app.go("exercise-detail", pr.optLong("exerciseId")) }.padding(vertical = 6.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Label(pr.str("name"), bold = true)
+                            Label(pr.str("performedAt").take(10), size = 12, color = Muted)
+                        }
+                        Num(Lift.fromApi(pr).display(false), size = 16)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ExercisePicker(app: FitApp, dismiss: () -> Unit, pick: (Move) -> Unit) {
+    Sheet("选择动作", dismiss) {
+        ExerciseList(app) { exercise -> pick(exercise) }
+    }
+}
+
+@Composable
+internal fun ExerciseLibrary(app: FitApp) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    Page(app, "动作库", actions = { Chip("＋ 新增") { adding = true } }) {
+        ExerciseList(app)
+    }
+    if (adding) CreateExercise(app, null, { adding = false })
+}
+
+@Composable
+private fun CreateExercise(app: FitApp, source: Obj?, dismiss: () -> Unit, pick: ((Move) -> Unit)? = null) {
+    var name by rememberSaveable { mutableStateOf(source?.str("name").orEmpty()) }
+    var muscle by rememberSaveable { mutableStateOf(source?.str("muscle") ?: "chest") }
+    var busy by remember { mutableStateOf(false) }
+    Sheet(if (source == null) "新增动作" else "复制为自定义动作", { if (!busy) dismiss() }) {
+        Label("动作名称", bold = true)
+        Field(name, { name = it.take(64) }, "例如：哑铃推举")
+        Label("肌群", bold = true)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            muscleNames.forEach { (k, v) -> Chip(v, muscle == k) { muscle = k } }
+        }
+        if (source?.str("metric") == "floors") Label("自定义动作按重量和次数记录，无法复制层数口径。", color = Muted)
+        Action("创建", Modifier.fillMaxWidth(), !busy && name.isNotBlank()) {
+            busy = true
+            app.run {
+                try {
+                    val saved = app.post("/exercises", json("name" to name.trim(), "muscle" to muscle)) as Obj
+                    dismiss()
+                    pick?.invoke(Move.exercise(saved))
+                } finally { busy = false }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
+    var muscle by rememberSaveable { mutableStateOf("") }
+    var search by rememberSaveable { mutableStateOf("") }
+    var limit by rememberSaveable { mutableIntStateOf(40) }
+    var selected by remember { mutableStateOf(emptySet<Long>()) }
+    var confirm by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    var copy by remember { mutableStateOf<Obj?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    BackHandler(selected.isNotEmpty()) { selected = emptySet() }
+    Field(search, { search = it; limit = 40 }, "搜索动作（中英文都行）")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (mapOf("" to "全部") + muscleNames).forEach { (k, v) ->
+            Chip(v, muscle == k) { muscle = k; limit = 40 }
+        }
+    }
+    if (selected.isNotEmpty()) Line {
+        Label("已选 ${selected.size} 项", Modifier.weight(1f))
+        Chip("删除") { confirm = true }
+        Chip("取消") { selected = emptySet() }
+    }
+    if (pick != null) Chip("＋ 新建自定义动作") { adding = true }
+    TrainingLoad(app, "exercises", { (app.get("/exercises") as Arr).objects() }) { all ->
+        val matches = remember(all, muscle, search) {
+            val q = search.trim()
+            all.filter { e ->
+                (muscle.isBlank() || muscle == e.str("muscle")) &&
+                    (e.str("name").contains(q, true) || e.str("nameEn").contains(q, true))
+            }
+        }
+        Glass {
+            Label("共 ${matches.size} 个动作", size = 13, color = Muted)
+            if (matches.isEmpty()) Label("没有匹配的动作", color = Muted)
+            matches.take(limit).forEach { e ->
+                val id = e.getLong("id")
+                val archived = e.optBoolean("archived")
+                val editable = !e.optBoolean("preset") || archived
+                val toggle = { if (editable) selected = if (id in selected) selected - id else selected + id }
+                Line(Modifier.clip(RoundedCornerShape(12.dp))
+                    .background(if (id in selected) Wash else Surface.copy(alpha = 0f))
+                    .combinedClickable(
+                        onClick = {
+                            when {
+                                selected.isNotEmpty() -> toggle()
+                                pick != null -> pick(Move.exercise(e))
+                                else -> app.go("exercise-detail", id)
+                            }
+                        }, onLongClick = if (editable && pick == null) toggle else null,
+                        onLongClickLabel = "选择删除"
+                    ).padding(vertical = 9.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Label(e.str("name"), bold = true)
+                        val english = e.str("nameEn")
+                        if (english.isNotBlank()) Label(english, size = 12, color = Muted)
+                    }
+                    Label(muscleNames[e.str("muscle")] ?: e.str("muscle"), size = 13, color = Muted)
+                    if (pick != null) Label("＋", color = Accent, size = 21)
+                    else if (editable) Chip(if (id in selected) "已选择" else if (archived) "已下架" else "自定义",
+                        id in selected) { toggle() }
+                    if (archived && pick == null && selected.isEmpty()) Chip("复制") { copy = e }
+                }
+            }
+            if (limit < matches.size) Chip("加载更多") { limit += 40 }
+        }
+    }
+    if (adding || copy != null) CreateExercise(app, copy, { copy = null; adding = false }, pick)
+    if (confirm) Confirm("删除 ${selected.size} 个动作？", "已完成的历史训练不受影响。已下架的预置只对自己隐藏。",
+        { confirm = false }) {
+        confirm = false
+        if (!busy) {
+            busy = true
+            val ids = selected.toList()
+            app.run {
+                try {
+                    app.post("/exercises/batch-delete", json("ids" to ids))
+                    selected = emptySet()
+                } finally { busy = false }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ExerciseInfo(app: FitApp, id: Long) {
+    Page(app, "动作详情") {
+        TrainingLoad(app, id, { app.get("/exercises/$id") as Obj }) { e ->
+            Glass {
+                Label(e.str("name"), size = 22, bold = true)
+                if (e.str("nameEn").isNotBlank()) Label(e.str("nameEn"), color = Muted)
+                Label(listOf(muscleNames[e.str("muscle")].orEmpty(), e.str("equipment"), e.str("target"))
+                    .filter { it.isNotBlank() }.joinToString(" · "), color = Muted)
+                val muscles = e.arr("secondary")
+                if (muscles.length() > 0) Label("辅助肌群  " + (0 until muscles.length())
+                    .joinToString("、") { muscles.optString(it) }, size = 13, color = Muted)
+            }
+            if (e.optBoolean("media")) Glass {
+                Photo(app, "/exercises/$id/media?kind=gif", Modifier.fillMaxWidth().height(240.dp))
+                Label("动图 © Gym visual", color = Muted, size = 12)
+            }
+            val steps = e.arr("steps")
+            if (steps.length() > 0) Glass {
+                Label("动作要领", bold = true)
+                repeat(steps.length()) { i ->
+                    Line {
+                        Num("${i + 1}", size = 15, color = Accent)
+                        Label(steps.getString(i), Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
