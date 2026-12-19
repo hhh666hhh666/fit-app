@@ -10,7 +10,7 @@ Codex 开始新会话时先读 [CODEX.md](./CODEX.md)。Claude Code、Antigravit
 
 - [待办登记](./.agents/rules/unresolved-items.md)规定哪些事项需要跟进、怎样更新和归档。
 - [文档维护与写作](./.agents/rules/docs-with-code.md)列出改动涉及的文档与写作规范。入口和常驻规则按[文件大小](./docs/ai-workflow/README.md#入口与规则的检查范围)控制篇幅。
-- [设计工具](./.agents/rules/design-tools.md)规定前端设计技能和使用范围。颜色、间距、圆角只改 `frontend/src/uni.scss`。
+- [设计工具](./.agents/rules/design-tools.md)规定前端设计技能和使用范围。颜色、间距、圆角按网页与原生分别维护。
 - [服务器访问](./.agents/rules/server-ssh.md)规定服务器别名、档案来源、部署凭据保护及流水线依赖。
 
 ## 开发环境
