@@ -10,7 +10,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import android.animation.ValueAnimator
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -68,7 +73,7 @@ internal fun CountingPage(app: FitApp, arg: String) {
         undo = if (reversible) state else null
         state = next
         app.run {
-            countWrites.withLock { app.store(EATING_KEY, next.snapshot()) }
+            countWrites.withLock { app.store(EATING_KEY, next.draft()) }
         }
     }
     fun start(meal: String) {
@@ -190,7 +195,10 @@ internal fun CountingPage(app: FitApp, arg: String) {
                     val count = (latest.foods.getOrNull(i)?.count ?: return) + delta
                     if (count < 0 || latest.pending || saving) return
                     change(latest.replace(i, item.copy(count = count)), true)
-                    if (haptic) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    if (haptic) view.performHapticFeedback(
+                        if (delta > 0 && count % 10 == 0) HapticFeedbackConstants.LONG_PRESS
+                        else HapticFeedbackConstants.CLOCK_TICK
+                    )
                 }
                 Glass(onClick = { increment(1) }) {
                     Line {
@@ -199,13 +207,20 @@ internal fun CountingPage(app: FitApp, arg: String) {
                                 Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
                         }
                         Label(item.name, Modifier.weight(1f), bold = true)
+                        if (item.count > 0) Chip("清零") { index = i; dialog = "reset" }
                         Chip("移除") { index = i; dialog = "remove" }
                     }
                     Line {
                         Chip("−") { increment(-1) }
-                        Num("${item.count} ${item.unit}", Modifier.weight(1f), size = 34)
+                        AnimatedContent(item.count, Modifier.weight(1f), label = "食物个数",
+                            transitionSpec = {
+                                val direction = if (targetState > initialState) 1 else -1
+                                (slideInVertically(tween(180)) { it * direction } + fadeIn()) togetherWith
+                                    (slideOutVertically(tween(180)) { -it * direction } + fadeOut())
+                            }) { n -> Num("$n ${item.unit}", size = 34) }
                         Action("＋ 1") { increment(1) }
                     }
+                    if (ValueAnimator.areAnimatorsEnabled()) key(item.food) { CountDots(item.count) }
                     Line {
                         val amount = item.grams?.let { "共 ${it.foodNumber()}${item.food.foodUnit()}" }
                         Label(if (item.count == 0) "吃一个，点一下" else amount ?: "请核对重量",
@@ -247,6 +262,10 @@ internal fun CountingPage(app: FitApp, arg: String) {
                 else change(current.copy(foods = current.foods + add))
                 close()
             }
+        }
+        "reset" -> Confirm("把${current.foods[index].name}清零？", "保留单位和每份重量。", close) {
+            change(current.replace(index, current.foods[index].copy(count = 0)), true)
+            close()
         }
         "remove" -> Confirm("移除${current.foods[index].name}？", "这一项的计数会清零。", close) {
             change(current.copy(foods = current.foods.filterIndexed { i, _ -> i != index }), true)
@@ -291,8 +310,39 @@ private fun CountTotals(current: Eating) {
         Label("${item.name}  ${item.count} ${item.unit} · $amount")
     }
     if (counted.any { it.grams == null }) Label("以下合计仅包含已核对重量的食物", size = 12, color = Muted)
-    Num("${counted.sumOf { it.nutrient("kcal") }.foodNumber(1)} 大卡", color = Accent)
+    val energy by animateFloatAsState(counted.sumOf { it.nutrient("kcal") }.toFloat(),
+        animationSpec = tween(220), label = "总热量")
+    Num("${energy.toDouble().foodNumber(1)} 大卡", color = Accent)
     Label(listOf("protein" to "蛋白", "carb" to "碳水", "fat" to "脂肪").joinToString("   ") { (key, label) ->
         "$label ${counted.sumOf { it.nutrient(key) }.foodNumber(1)}g"
     }, size = 13)
+}
+
+@Composable
+private fun CountDots(count: Int) {
+    var previous by remember { mutableIntStateOf(count) }
+    var merging by remember { mutableStateOf(false) }
+    LaunchedEffect(count) {
+        merging = count > previous && count % 10 == 0
+        previous = count
+        if (merging) {
+            delay(440)
+            merging = false
+        }
+    }
+    val scale by animateFloatAsState(if (merging) 1.45f else 1f, tween(180), label = "满十")
+    val tens = count / 10 - if (merging) 1 else 0
+    val ones = if (merging) 10 else count % 10
+    Row(Modifier.height(20.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        repeat(10) { n ->
+            Box(Modifier.size(8.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+                .background(if (n < ones) Accent else LineColor, CircleShape))
+        }
+        if (merging) Label("$count！", size = 13, color = Accent, bold = true)
+        else if (tens > 0) {
+            if (tens > 6) Label("× $tens 组", size = 12, color = Accent)
+            else repeat(tens) { Box(Modifier.size(13.dp).background(Accent, CircleShape)) }
+        }
+    }
 }
