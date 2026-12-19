@@ -1,23 +1,84 @@
 <script setup lang="ts">
-defineProps<{ title: string; items: { label: string; total: number }[] }>()
+import { computed } from 'vue'
+import { ChartNoAxesColumn } from '@lucide/vue'
+import { count, type Item } from './analytics'
+
+const props = defineProps<{ title: string; items: Item[]; unit?: string; limit?: number }>()
+const peak = computed(() => Math.max(1, ...props.items.map(item => item.total)))
 </script>
 
 <template>
-  <section class="card">
-    <div class="toolbar"><strong>{{ title }}</strong><span class="toolbar__spacer" />次数</div>
-    <el-empty v-if="!items.length" description="这段时间暂无记录" :image-size="56" />
-    <el-row v-for="item in items" :key="item.label" align="middle" class="ranking">
-      <el-col :span="11" class="label">{{ item.label }}</el-col>
-      <el-col :span="10">
-        <el-progress :percentage="100 * item.total / Math.max(1, items[0].total)" :show-text="false" />
-      </el-col>
-      <el-col :span="3" class="num">{{ item.total }}</el-col>
-    </el-row>
+  <section class="card ranking">
+    <div class="card__head">
+      <h2 class="card__title">{{ title }}</h2>
+      <span class="page__hint">{{ unit || '浏览量 PV' }}</span>
+    </div>
+    <ol v-if="items.length" class="ranking__list" :aria-label="title" :tabindex="limit ? undefined : 0">
+      <li v-for="item in items.slice(0, limit)" :key="item.label" class="ranking__item">
+        <span class="ranking__label">{{ item.label }}</span>
+        <strong class="num">{{ count(item.total) }}</strong>
+        <div class="track" aria-hidden="true"><div :style="{ width: item.total / peak * 100 + '%' }" /></div>
+      </li>
+    </ol>
+    <div v-else class="ranking__empty page__hint"><ChartNoAxesColumn />这段时间暂无记录</div>
   </section>
 </template>
 
-<style scoped>
-.ranking { min-height: 34px; font-size: 14px; }
-.label { overflow-wrap: anywhere; }
-.num { text-align: right; }
+<style scoped lang="scss">
+@use '@/app' as *;
+
+.ranking {
+  display: flex;
+  flex-direction: column;
+}
+
+.ranking__list {
+  display: grid;
+  align-content: space-evenly;
+  gap: admin-space(4);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  flex: 1;
+  max-height: 350px;
+  overflow-y: auto;
+}
+
+.ranking__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: admin-space(1.5) admin-space(3);
+
+  .num { font-size: px($text-title); }
+}
+
+.ranking__label {
+  color: $admin-secondary;
+  overflow-wrap: anywhere;
+}
+
+.track {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: px($radius-pill);
+  background: $app-surface-2;
+
+  div {
+    height: 100%;
+    background: $admin-chart-secondary;
+    border-radius: inherit;
+  }
+}
+
+.ranking__empty {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  flex: 1;
+  min-height: 140px;
+  gap: admin-space(3);
+  .lucide { width: 32px; height: 32px; }
+}
 </style>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { onMounted, onUnmounted } from 'vue'
 import { getToken } from '@/api'
+import PageTabs from '@/components/PageTabs.vue'
 
-const route = useRoute()
+const tabs = { overview: '日志概览', errors: '异常管理', requests: '请求查询', performance: '接口性能', status: '系统状态' }
 const router = useRouter()
 const token = getToken()
 function checkSession() {
@@ -15,14 +16,8 @@ onUnmounted(() => window.removeEventListener('storage', checkSession))
 
 <template>
   <section class="page">
-    <h1 class="page__title">日志中心</h1>
-    <el-tabs :model-value="route.path" @tab-change="name => router.push(String(name))">
-      <el-tab-pane label="日志概览" name="/logs/overview" />
-      <el-tab-pane label="异常管理" name="/logs/errors" />
-      <el-tab-pane label="请求查询" name="/logs/requests" />
-      <el-tab-pane label="接口性能" name="/logs/performance" />
-      <el-tab-pane label="系统状态" name="/logs/status" />
-    </el-tabs>
+    <div class="page__head"><h1 class="page__title">日志中心</h1></div>
+    <PageTabs base="/logs" :tabs="tabs" label="日志中心" />
     <router-view />
   </section>
 </template>

@@ -2,6 +2,8 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
+import { Info, Monitor, Search } from '@lucide/vue'
+import PageTabs from '@/components/PageTabs.vue'
 import { api, getToken } from '@/api'
 
 interface Entry {
@@ -88,35 +90,37 @@ watch(tab, () => {
 
 <template>
   <section class="page">
-    <div class="page__head" style="flex-wrap:wrap">
+    <div class="page__head">
       <h1 class="page__title">安全中心</h1>
-      <span v-if="data?.current" class="num" style="overflow-wrap:anywhere">当前 IP {{ data.current }}</span>
+      <span v-if="data?.current" class="current-ip"><Monitor />当前 IP <b class="num">{{ data.current }}</b></span>
     </div>
-    <el-tabs :model-value="tab" @tab-change="t => router.push('/security/' + t)">
-      <el-tab-pane v-for="(label,key) in tabs" :key="key" :name="key" :label="label" />
-    </el-tabs>
-    <div class="toolbar">
-      <el-radio-group v-if="tab !== 'blocks'" v-model="days" aria-label="查询范围" @change="load()">
-        <el-radio-button :value="7">近 7 天</el-radio-button>
-        <el-radio-button :value="30">近 30 天</el-radio-button>
-      </el-radio-group>
-      <el-input v-model="ip" style="width:min(100%,300px)" maxlength="45" clearable placeholder="输入完整 IPv4 或 IPv6 地址"
-        aria-label="IP 地址" @clear="load()" @keyup.enter="load()" />
-      <el-button :loading="busy" type="primary" @click="load()">查询</el-button>
-      <el-button v-if="tab === 'blocks'" :disabled="!ip.trim() || !data?.current || saving" type="danger" plain
-        @click="change(ip, true)">封禁此 IP</el-button>
-    </div>
-    <el-alert v-if="failed" type="error" :closable="false" title="查询失败，请检查地址或重新查询" />
-    <el-alert v-if="data && !data.current" type="warning" :closable="false" title="未获得有效来源 IP，请核对反向代理。已暂停新增封禁。" />
-    <div class="card" v-loading="busy">
+    <PageTabs base="/security" :tabs="tabs" label="安全中心" />
+    <div class="card">
       <div class="toolbar">
+        <el-radio-group v-if="tab !== 'blocks'" v-model="days" aria-label="查询范围" @change="load()">
+          <el-radio-button :value="7">近 7 天</el-radio-button>
+          <el-radio-button :value="30">近 30 天</el-radio-button>
+        </el-radio-group>
+        <el-input v-model="ip" style="width:min(100%,300px)" maxlength="45" clearable placeholder="输入完整 IPv4 或 IPv6 地址"
+          autocomplete="off" aria-label="IP 地址" @clear="load()" @keyup.enter="load()" />
+        <el-button :loading="busy" type="primary" @click="load()"><Search v-if="!busy" />查询</el-button>
+        <template v-if="tab === 'blocks'">
+          <span class="toolbar__spacer" />
+          <el-button :disabled="!ip.trim() || !data?.current || saving" type="danger" plain @click="change(ip, true)">封禁此 IP</el-button>
+        </template>
+      </div>
+      <div class="note">
+        <Info />
         <span v-if="tab === 'alerts'">按北京时间每 10 分钟分组。登录失败达到 5 次、访问达到 120 次或命中黑名单时提示，次数为组内总记录数。</span>
         <span v-else-if="tab === 'audit'">管理端请求与业务写操作，按接口模板记录。账号栏为内部编号。</span>
         <span v-else-if="tab === 'blocks'">封禁立即生效，范围为后端 API。静态页面仍可打开。</span>
         <span v-else-if="tab === 'logins'">包含注册和登录请求。未确认身份的请求不显示账号。</span>
         <span v-else>页面浏览与接口请求按时间倒序显示。仅管理员可见完整 IP。</span>
       </div>
-      <el-table v-if="data" :data="data.rows" stripe empty-text="没有符合条件的记录">
+      <el-alert v-if="failed" type="error" :closable="false" title="查询失败，请检查地址或重新查询" />
+      <el-alert v-if="data && !data.current" type="warning" :closable="false" title="未获得有效来源 IP，请核对反向代理。已暂停新增封禁。" />
+      <el-skeleton v-if="busy" animated :rows="6" />
+      <el-table v-if="data" :data="data.rows" empty-text="没有符合条件的记录">
         <el-table-column label="北京时间" width="175">
           <template #default="{row}"><span class="num">{{ row.time.replace('T', ' ').slice(0,19) }}</span></template>
         </el-table-column>
@@ -130,16 +134,16 @@ watch(tab, () => {
           <el-table-column label="事件" min-width="210">
             <template #default="{row}">{{ row.action }} {{ row.target }}</template>
           </el-table-column>
-          <el-table-column v-if="tab === 'alerts'" prop="hits" label="次数" width="85" />
+          <el-table-column v-if="tab === 'alerts'" prop="hits" label="次数" width="85" align="right" />
           <el-table-column v-else label="结果" width="110">
             <template #default="{row}">
               <el-text :type="row.code ? 'danger' : 'success'">{{ row.code ? '失败 ' + row.code : '成功' }}</el-text>
             </template>
           </el-table-column>
         </template>
-        <el-table-column label="操作" width="90" fixed="right">
+        <el-table-column label="操作" width="80" align="center" fixed="right">
           <template #default="{row}">
-            <span v-if="row.ip && row.ip === data?.current">本机</span>
+            <el-tag v-if="row.ip && row.ip === data?.current" size="small" type="info">本机</el-tag>
             <el-button v-else-if="row.ip" link :disabled="saving || (!data?.current && !row.blocked)"
               :type="row.blocked ? 'primary' : 'danger'" @click="change(row.ip, !row.blocked)">
               {{ row.blocked ? '解封' : '封禁' }}
@@ -147,7 +151,7 @@ watch(tab, () => {
           </template>
         </el-table-column>
       </el-table>
-      <div v-if="data" class="toolbar">
+      <div v-if="data" class="toolbar pagination">
         <span class="toolbar__spacer" />
         <el-button :disabled="!cursors.length" @click="load(cursors.slice(0,-1))">上一页</el-button>
         第 {{ cursors.length + 1 }} 页
@@ -156,3 +160,25 @@ watch(tab, () => {
     </div>
   </section>
 </template>
+
+<style scoped lang="scss">
+@use '@/app' as *;
+
+.current-ip {
+  display: inline-flex;
+  align-items: center;
+  gap: admin-space(2);
+  color: $admin-muted;
+  font-size: px($text-base);
+  white-space: nowrap;
+  .num {
+    color: $admin-secondary;
+    font-size: px($text-md);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.note { margin-bottom: admin-space(4); }
+.pagination { color: $admin-muted; font-size: px($text-base); }
+</style>

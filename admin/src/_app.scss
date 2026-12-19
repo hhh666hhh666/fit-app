@@ -1,0 +1,7 @@
+// 桌面页按设计稿尺寸使用 App 的 rpx 变量，不依赖 uni-app 的运行时换算。
+@use 'sass:math';
+@forward '../../frontend/src/uni';
+
+@function px($value) {
+  @return math.div($value, 2rpx) * 1px;
+}

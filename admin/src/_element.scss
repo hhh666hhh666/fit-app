@@ -1,0 +1,249 @@
+// Element Plus 的主题留在组件自带的变量接口，取值统一从晴窗编译。
+@use 'sass:color';
+@use './app' as *;
+
+:root {
+  --el-font-family: #{$font-num};
+  --el-font-weight-primary: #{$weight-regular};
+  --el-text-color-primary: #{$admin-ink};
+  --el-text-color-regular: #{$admin-secondary};
+  --el-text-color-secondary: #{$admin-muted};
+  --el-text-color-placeholder: #{$admin-muted};
+  --el-border-color: #{$admin-field-line};
+  --el-border-color-light: #{$app-line};
+  --el-border-color-lighter: #{$app-line-soft};
+  --el-border-color-hover: #{$admin-muted};
+  --el-fill-color: #{$app-canvas};
+  --el-fill-color-light: #{$app-canvas-bottom};
+  --el-fill-color-lighter: #{$app-canvas-bottom};
+  --el-bg-color-page: #{$app-canvas};
+  --el-mask-color: #{$app-mask};
+  --el-mask-color-extra-light: #{$glass-bg};
+  --el-border-radius-base: #{px($radius-sm)};
+  --el-border-radius-small: #{px($radius-xs)};
+  --el-component-size: 38px;
+  --el-component-size-large: 46px;
+  --el-transition-duration: #{$dur-base};
+  --el-transition-duration-fast: #{$dur-fast};
+  --el-box-shadow-light: #{$admin-float-shadow};
+
+  @each $name, $tone in (primary: $admin-chart, success: $admin-success, danger: $app-danger,
+    error: $app-danger, warning: $admin-warning, info: $admin-muted) {
+    --el-color-#{$name}: #{$tone};
+    --el-color-#{$name}-dark-2: #{color.mix($admin-ink, $tone, 20%)};
+    @each $level in 3, 5, 7, 8, 9 {
+      --el-color-#{$name}-light-#{$level}: #{color.mix($app-surface, $tone, $level * 10%)};
+    }
+  }
+}
+
+.el-button {
+  --el-button-outline-color: #{$admin-chart};
+  transition: background-color $dur-fast, border-color $dur-fast, color $dur-fast;
+
+  > span { gap: admin-space(1.5); }
+
+  &:not(.is-text, .is-link, .is-circle, .el-button--small) {
+    height: 38px;
+    border-radius: px($radius-pill);
+    padding-inline: admin-space(4);
+  }
+}
+
+.el-button--primary:not(.is-text, .is-link, .is-plain) {
+  --el-button-outline-color: #{$admin-chart};
+  font-weight: $weight-bold;
+  border: 0;
+  color: $app-surface;
+  background: $admin-action-bg;
+  box-shadow: $admin-action-shadow;
+
+  &:not(.is-disabled) {
+    @include press(shrink);
+    &:hover { background: $accent-strong; }
+  }
+
+  &.is-disabled {
+    opacity: 0.48;
+    box-shadow: none;
+  }
+}
+
+.el-radio-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: admin-space(0.5);
+  padding: admin-space(1);
+  border-radius: px($radius-pill);
+  background: $app-surface-2;
+  max-width: 100%;
+
+  .el-radio-button {
+    --el-radio-button-checked-bg-color: #{$app-surface};
+    --el-radio-button-checked-border-color: transparent;
+    --el-radio-button-checked-text-color: #{$admin-ink};
+    --el-radio-button-disabled-checked-fill: #{$glass-edge};
+    --el-button-disabled-bg-color: transparent;
+
+    .el-radio-button__inner {
+      border: none;
+      border-radius: px($radius-pill);
+      padding: admin-space(2) admin-space(3.5);
+      outline: none;
+      color: $admin-secondary;
+      background: transparent;
+      white-space: nowrap;
+      transition: color $dur-fast, background-color $dur-fast;
+    }
+
+    &:hover:not(.is-disabled) .el-radio-button__inner { color: $admin-ink; }
+    &.is-active .el-radio-button__inner { font-weight: $weight-bold; }
+    &:focus-within .el-radio-button__original-radio:focus-visible + .el-radio-button__inner {
+      border: none;
+      outline: 2px solid $admin-chart;
+      outline-offset: 0;
+    }
+  }
+}
+
+.el-table {
+  --el-table-border-color: #{$app-line-soft};
+  --el-table-header-bg-color: #{$app-canvas};
+  --el-table-header-text-color: #{$admin-secondary};
+  --el-table-row-hover-bg-color: #{$meal-count-bg};
+  --el-table-text-color: #{$admin-secondary};
+  --el-table-bg-color: transparent;
+  border-radius: px($radius-sm);
+
+  .el-table__cell {
+    padding-block: admin-space(2.5);
+  }
+
+  th.el-table__cell {
+    font-size: px($text-base);
+    font-weight: $weight-bold;
+  }
+
+  .cell {
+    padding-inline: admin-space(2.5);
+    line-height: 1.55;
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .el-table__empty-block {
+    min-height: 150px;
+    background: $app-surface;
+  }
+
+  .el-table__empty-text {
+    line-height: 1.6;
+    width: 90%;
+  }
+}
+
+.el-tag {
+  border: 0;
+  border-radius: px($radius-pill);
+  padding-inline: admin-space(2);
+  white-space: nowrap;
+}
+
+.el-form-item .el-form-item__label {
+  font-weight: $weight-bold;
+  color: $admin-secondary;
+}
+
+.el-form-item .el-form-item__content {
+  min-width: 0;
+}
+
+.el-input-number, .el-input, .el-select, .el-date-editor, input[type='file'] {
+  max-width: 100%;
+}
+
+input[type='file']::file-selector-button {
+  margin-right: admin-space(2);
+  padding: admin-space(2) admin-space(3);
+  border-radius: px($radius-sm);
+  background: $app-canvas;
+  color: $admin-ink;
+  border: 1px solid $app-line;
+  cursor: pointer;
+}
+
+.el-dialog, .el-message-box {
+  --el-dialog-padding-primary: #{admin-space(6)};
+  --el-messagebox-padding-primary: #{admin-space(6)};
+  max-width: calc(100vw - #{admin-space(6)});
+  border-radius: px($radius-lg);
+  box-shadow: $admin-float-shadow;
+  overflow-wrap: anywhere;
+}
+
+.el-dialog__title, .el-message-box__title, .el-drawer__title {
+  color: $admin-ink;
+  font-weight: $weight-bold;
+}
+
+.el-dialog__footer, .el-message-box__btns {
+  display: flex;
+  gap: admin-space(2);
+  justify-content: flex-end;
+  flex-wrap: wrap;
+
+  .el-button + .el-button { margin-left: 0; }
+}
+
+.el-dialog__body {
+  p { margin-block: admin-space(3); }
+  .el-alert { margin-bottom: admin-space(4); }
+}
+
+.el-drawer__body, .el-descriptions__content, .el-message-box__message {
+  overflow-wrap: anywhere;
+}
+
+.el-drawer__body, .el-overlay-dialog { overscroll-behavior: contain; }
+
+.el-descriptions__table {
+  .el-descriptions__label { color: $admin-secondary; }
+  .el-descriptions__cell { word-break: normal; }
+}
+
+.el-alert {
+  border-radius: px($radius-sm);
+  line-height: 1.65;
+}
+
+.el-alert.is-light .el-alert__description, .el-alert__title {
+  color: inherit;
+}
+
+.el-message { max-width: 94vw; }
+
+.el-pagination {
+  --el-pagination-button-bg-color: transparent;
+  gap: admin-space(1);
+  .el-pager li { border-radius: px($radius-sm); }
+  .el-pager li.is-active {
+    color: $admin-ink;
+    background: $admin-selection;
+  }
+}
+
+@media (max-width: 760px) {
+  .el-dialog, .el-message-box {
+    --el-dialog-padding-primary: #{admin-space(4)};
+    --el-messagebox-padding-primary: #{admin-space(4)};
+    margin-block: auto;
+  }
+
+  .el-button:not(.is-text, .is-link, .is-circle, .el-button--small) { padding-inline: admin-space(3); }
+  .el-radio-group .el-radio-button .el-radio-button__inner { padding-inline: admin-space(2.5); }
+  .el-pagination {
+    flex-wrap: wrap;
+    justify-content: center;
+    .el-pagination__jump { margin: 0; }
+  }
+}

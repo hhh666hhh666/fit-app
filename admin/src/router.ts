@@ -4,6 +4,7 @@ import { getToken } from './api'
 // hash 路由：和 App 一样，nginx 不需要 SPA 回退（ADR 0048）。
 export const router = createRouter({
   history: createWebHashHistory(),
+  scrollBehavior: () => ({ top: 0 }),
   routes: [
     { path: '/login', name: 'login', component: () => import('./views/LoginView.vue') },
     {

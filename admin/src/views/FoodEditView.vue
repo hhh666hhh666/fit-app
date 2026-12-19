@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { ArrowLeft, ImagePlus, Save } from '@lucide/vue'
 import { api } from '@/api'
 import { timeText, type FoodDetail } from '@/types'
 import { MAIN_FIELDS, OPTIONAL_GROUPS } from '@shared/food-fields'
@@ -212,164 +213,206 @@ const unitText = computed(() => (form.unit === 'ml' ? '100ml' : '100g'))
 </script>
 
 <template>
-  <div class="page">
+  <section class="page">
     <div class="page__head">
       <div>
-        <h2 class="page__title">
+        <h1 class="page__title">
           {{ isNew ? '新增预置食物' : '编辑预置食物' }}
-          <el-tag v-if="archived" type="info" size="small" style="margin-left: 8px">已下架</el-tag>
-        </h2>
+          <el-tag v-if="archived" type="info">已下架</el-tag>
+        </h1>
         <p v-if="!isNew" class="page__hint">
-          最近更新 {{ timeText(updatedAt) }}。改动对所有人生效：组合按新数据重算，过去的饮食记录不变（有快照）。
+          最近更新 {{ timeText(updatedAt) }}。保存后所有人的组合按新数据重算，过去的饮食记录不变。
         </p>
       </div>
-      <div>
-        <el-button @click="router.push({ name: 'foods' })">返回列表</el-button>
-        <el-button v-if="!isNew" @click="toggleArchived">{{ archived ? '重新上架' : '下架' }}</el-button>
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+      <div class="actions">
+        <el-button @click="router.push({ name: 'foods' })"><ArrowLeft />返回列表</el-button>
+        <el-button v-if="!isNew" :disabled="loading" @click="toggleArchived">{{ archived ? '重新上架' : '下架' }}</el-button>
+        <el-button type="primary" :loading="saving" :disabled="loading" @click="save">
+          <Save v-if="!saving" />保存
+        </el-button>
       </div>
     </div>
 
-    <el-form ref="formRef" v-loading="loading" :model="form" :rules="rules" label-width="150px" class="card form">
-      <h3 class="form__group">基本信息</h3>
-      <el-form-item label="名称" prop="name">
-        <el-input v-model="form.name" maxlength="64" show-word-limit @blur="checkName" />
-        <div class="form__tip">
-          名字末尾加 <code>*</code> 表示营养数据来自外部补全、可信度低一档（App 里会注明）。
-          <span v-if="nameTaken" class="form__warn">已有同名的预置食物，确认不是重复录入。</span>
+    <el-form ref="formRef" v-loading="loading" :model="form" :rules="rules" label-position="top"
+      class="food-form" scroll-to-error @submit.prevent>
+      <section class="card">
+        <div class="card__head"><h2 class="card__title">基本信息</h2></div>
+        <el-form-item label="名称" prop="name">
+          <el-input v-model="form.name" maxlength="64" show-word-limit @blur="checkName" />
+          <p class="form__tip">名称末尾的 * 表示营养数据由外部补全，可信度较低，App 会注明。</p>
+          <p v-if="nameTaken" class="form__tip form__warn">已有同名的预置食物，请确认没有重复录入。</p>
+        </el-form-item>
+        <el-form-item label="别名">
+          <el-input v-model="form.aliases" maxlength="200" placeholder="例如肥肠、大肠头" />
+          <p class="form__tip">用顿号、逗号或空格分隔，最多 10 个，每个不超过 16 字。搜索与名称同等匹配，名称方括号内的叫法无需重复填写。</p>
+        </el-form-item>
+        <el-form-item label="分类" prop="category">
+          <el-select v-model="form.category" filterable allow-create default-first-option placeholder="选择已有分类，或输入新分类">
+            <el-option v-for="c in categories" :key="c" :label="c" :value="c" />
+          </el-select>
+        </el-form-item>
+
+        <div class="food-form__options">
+          <el-form-item label="单位" prop="unit">
+            <el-radio-group v-model="form.unit">
+              <el-radio-button value="g">每 100 g</el-radio-button>
+              <el-radio-button value="ml">每 100 ml</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="营养数据的称重状态">
+            <el-radio-group v-model="form.cookState">
+              <el-radio-button value="">不标</el-radio-button>
+              <el-radio-button value="raw">生重</el-radio-button>
+              <el-radio-button value="cooked">熟重</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
         </div>
-      </el-form-item>
-      <el-form-item label="别名">
-        <el-input v-model="form.aliases" maxlength="200" placeholder="如：肥肠、大肠头" />
-        <div class="form__tip">顿号、逗号或空格隔开，最多 10 个、每个不超过 16 字；搜索时和名字同等对待。名字方括号里的叫法本来就搜得到，不用重复填。</div>
-      </el-form-item>
-      <el-form-item label="图片">
-        <template v-if="isNew">
-          <span class="form__tip form__tip--inline" style="margin: 0">保存之后才能设图片。</span>
-        </template>
-        <template v-else>
-          <div class="pic">
-            <img v-if="imageUrl" :src="imageUrl" class="pic__img" alt="食物图片" />
-            <div v-else class="pic__img pic__img--empty">无</div>
+        <el-form-item label="食物图片">
+          <p v-if="isNew" class="form__tip">保存后可上传图片。</p>
+          <div v-else class="pic">
+            <img v-if="imageUrl" :src="imageUrl" class="pic__img" alt="食物图片" width="84" height="84" />
+            <div v-else class="pic__img pic__img--empty"><ImagePlus /></div>
             <div>
               <input ref="fileInput" type="file" accept="image/jpeg,image/png" hidden @change="onFile" />
-              <el-button :loading="imageBusy" @click="fileInput?.click()">{{ imageKey ? '换一张' : '上传图片' }}</el-button>
-              <el-button v-if="imageKey" :disabled="imageBusy" type="danger" plain @click="removeImage">去掉</el-button>
-              <div class="form__tip">居中截成方图，对所有人生效；不算进任何用户的照片空间。</div>
+              <div class="actions">
+                <el-button :loading="imageBusy" @click="fileInput?.click()">{{ imageKey ? '换一张' : '上传图片' }}</el-button>
+                <el-button v-if="imageKey" :disabled="imageBusy" type="danger" plain @click="removeImage">去掉</el-button>
+              </div>
+              <p class="form__tip">JPEG 或 PNG 将居中裁成方图。上传后立即对所有人生效，不占用用户照片空间。</p>
             </div>
           </div>
-        </template>
-      </el-form-item>
-      <el-form-item label="单位" prop="unit">
-        <el-radio-group v-model="form.unit">
-          <el-radio-button value="g">每 100g</el-radio-button>
-          <el-radio-button value="ml">每 100ml</el-radio-button>
-        </el-radio-group>
-      </el-form-item>
-      <el-form-item label="生熟">
-        <el-radio-group v-model="form.cookState">
-          <el-radio-button value="">不标</el-radio-button>
-          <el-radio-button value="raw">生重</el-radio-button>
-          <el-radio-button value="cooked">熟重</el-radio-button>
-        </el-radio-group>
-        <span class="form__tip form__tip--inline">营养数按生的还是熟的重量测的；不标就不在 App 里显示</span>
-      </el-form-item>
-      <el-form-item label="分类" prop="category">
-        <el-select
-          v-model="form.category"
-          filterable
-          allow-create
-          default-first-option
-          placeholder="选一个已有分类，或直接输入新分类"
-          style="width: 360px"
-        >
-          <el-option v-for="c in categories" :key="c" :label="c" :value="c" />
-        </el-select>
-      </el-form-item>
+        </el-form-item>
+      </section>
 
-      <h3 class="form__group">主要营养（每 {{ unitText }}）</h3>
-      <el-form-item v-for="f in MAIN_FIELDS" :key="f.key" :label="f.label" :prop="f.key">
-        <el-input-number v-model="form[f.key]" :min="0" :precision="2" :controls="false" style="width: 200px" />
-        <span v-if="f.key === 'sodium'" class="form__tip form__tip--inline">预置可以不填（国标数据里有不少没测钠的）</span>
-      </el-form-item>
-      <el-form-item label="升糖指数 GI">
-        <el-input-number v-model="form.gi" :min="0" :precision="1" :controls="false" style="width: 200px" />
-        <span class="form__tip form__tip--inline">葡萄糖＝100 基准，选填</span>
-      </el-form-item>
-
-      <h3 class="form__group">常用份（选填，成对）</h3>
-      <el-form-item label="单位">
-        <el-input v-model="form.portionLabel" placeholder="如：个（只填单位，ADR 0066）" maxlength="4" style="width: 200px" />
-      </el-form-item>
-      <el-form-item :label="`克重（${form.unit === 'ml' ? 'ml' : 'g'}）`">
-        <el-input-number v-model="form.portionGrams" :min="0" :precision="2" :controls="false" style="width: 200px" />
-      </el-form-item>
-
-      <h3 class="form__group">其余营养（选填）</h3>
-      <el-collapse v-model="openGroups">
-        <el-collapse-item v-for="g in OPTIONAL_GROUPS" :key="g.title" :name="g.title" :title="g.title">
-          <el-form-item v-for="f in g.fields" :key="f.key" :label="f.label">
-            <el-input-number v-model="form[f.key]" :min="0" :precision="2" :controls="false" style="width: 200px" />
+      <section class="card">
+        <div class="card__head">
+          <h2 class="card__title">主要营养</h2>
+          <span class="page__hint">每 {{ unitText }}</span>
+        </div>
+        <div class="field-grid">
+          <el-form-item v-for="f in MAIN_FIELDS" :key="f.key" :label="f.label" :prop="f.key">
+            <el-input-number v-model="form[f.key]" :min="0" :precision="2" :controls="false" />
+            <p v-if="f.key === 'sodium'" class="form__tip">没有实测值可留空</p>
           </el-form-item>
-        </el-collapse-item>
-      </el-collapse>
+          <el-form-item label="升糖指数 GI">
+            <el-input-number v-model="form.gi" :min="0" :precision="1" :controls="false" />
+            <p class="form__tip">选填，葡萄糖为 100</p>
+          </el-form-item>
+        </div>
+        <div class="card__head food-form__portion">
+          <h2 class="card__title">常用份</h2>
+          <span class="page__hint">选填，单位和用量一起填写</span>
+        </div>
+        <div class="field-grid">
+          <el-form-item label="份量单位">
+            <el-input v-model="form.portionLabel" maxlength="4" placeholder="例如个、杯" />
+          </el-form-item>
+          <el-form-item :label="form.unit === 'ml' ? '每份容量（ml）' : '每份重量（g）'">
+            <el-input-number v-model="form.portionGrams" :min="0" :precision="2" :controls="false" />
+          </el-form-item>
+        </div>
+      </section>
+
+      <section class="card food-form__more">
+        <div class="card__head">
+          <h2 class="card__title">其余营养</h2><span class="page__hint">选填 · 每 {{ unitText }}</span>
+        </div>
+        <el-collapse v-model="openGroups">
+          <el-collapse-item v-for="g in OPTIONAL_GROUPS" :key="g.title" :name="g.title" :title="g.title">
+            <div class="field-grid">
+              <el-form-item v-for="f in g.fields" :key="f.key" :label="f.label">
+                <el-input-number v-model="form[f.key]" :min="0" :precision="2" :controls="false" />
+              </el-form-item>
+            </div>
+          </el-collapse-item>
+        </el-collapse>
+      </section>
     </el-form>
-  </div>
+  </section>
 </template>
 
-<style scoped>
-.form {
-  max-width: 820px;
+<style scoped lang="scss">
+@use '@/app' as *;
+
+.food-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: admin-space(5);
+  container-type: inline-size;
+
+  :deep(.el-input-number) { width: 100%; }
+  :deep(.el-input-number .el-input__inner) { text-align: right; font-family: $font-num; }
+  :deep(.el-form-item) { margin-bottom: admin-space(5); }
+  :deep(.el-collapse) {
+    --el-collapse-header-bg-color: transparent;
+    --el-collapse-content-bg-color: transparent;
+  }
 }
 
-.form__group {
-  margin: 8px 0 16px;
-  font-size: 15px;
-  font-weight: 600;
+.food-form__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 admin-space(5);
 }
 
-.form__group:not(:first-child) {
-  margin-top: 28px;
+.food-form__portion {
+  border-top: 1px solid $app-line;
+  margin-top: admin-space(2);
+  padding-top: admin-space(5);
+}
+
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 admin-space(4);
+}
+
+.food-form__more {
+  grid-column: 1 / -1;
+  .field-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 194px), 1fr));
+    padding-top: admin-space(3);
+  }
 }
 
 .form__tip {
   width: 100%;
-  margin-top: 4px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--el-text-color-secondary);
+  margin-top: admin-space(1);
+  font-size: px($text-sm);
+  line-height: 1.65;
+  color: $admin-muted;
 }
 
-.form__tip--inline {
-  width: auto;
-  margin: 0 0 0 12px;
-}
+.form__warn { color: $admin-warning; }
 
 .pic {
   display: flex;
-  align-items: flex-start;
-  gap: 16px;
+  align-items: center;
+  gap: admin-space(4);
 }
 
 .pic__img {
-  width: 120px;
-  height: 120px;
+  width: 84px;
+  height: 84px;
   flex: none;
-  border-radius: 8px;
+  border-radius: px($radius-md);
   object-fit: cover;
-  background: var(--el-fill-color-light);
 }
 
 .pic__img--empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
+  display: grid;
+  place-items: center;
+  background: $app-canvas;
+  font-size: px($text-xl);
+  color: $admin-muted;
 }
 
-.form__warn {
-  display: block;
-  color: var(--el-color-warning);
+@container (max-width: 922px) {
+  .food-form > .card { grid-column: 1 / -1; }
+}
+
+@container (max-width: 480px) {
+  .pic { flex-wrap: wrap; }
+  .field-grid { gap: 0 admin-space(2); }
 }
 </style>
