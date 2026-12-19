@@ -26,9 +26,9 @@ export function command(file, args, options = {}) {
 
 export const git = (...args) => command('git', args);
 const paths = text => text.split('\0').filter(Boolean);
-const modules = ['frontend', 'admin', 'backend'];
+const modules = ['frontend', 'admin', 'backend', 'android-native'];
 
-// 只根据文件扩大验证范围。无法隔离的变更按三个工程处理。
+// 只根据文件扩大验证范围。无法隔离的变更按全部工程处理。
 export function affected(files, all = false) {
   const found = new Set();
   for (const file of files) {
