@@ -1,0 +1,220 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package com.fitapp.nativeapp
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+
+internal fun planRequest(title: String, moves: List<Move>): Obj {
+    require(title.trim().length in 1..32 && moves.isNotEmpty()) { "请填写计划名并添加动作" }
+    require(moves.distinctBy { it.id }.size == moves.size) { "同一动作不能重复添加" }
+    moves.forEach { move ->
+        require(move.sets.size <= 20) { "单个动作最多 20 组" }
+        require(move.circuit == null || !move.cardio && move.circuit in 1..9) { "请检查循环组" }
+    }
+    return json("name" to title.trim(), "exercises" to moves.map { it.toPlan() })
+}
+
+internal fun scheduleRequest(slot: Long?): Obj = when (slot) {
+    null -> json()
+    0L -> json("isRest" to true)
+    else -> json("planId" to slot)
+}
+
+private data class PlanChoice(val id: Long, val name: String, val moves: List<Move>) {
+    companion object {
+        fun read(data: Obj) = PlanChoice(data.getLong("id"), data.getString("name"),
+            data.getJSONArray("exercises").objects().map(Move::plan))
+    }
+}
+
+@Composable
+internal fun TrainingWeek(app: FitApp) {
+    var setting by rememberSaveable { mutableIntStateOf(-1) }
+    var busy by remember { mutableStateOf(false) }
+    val week = "一二三四五六日"
+    Page(app, "训练安排") {
+        TrainingLoad(app, "schedule", {
+            (app.get("/plans") as Arr).objects() to (app.get("/schedule") as Arr).objects()
+        }) { (plans, days) ->
+            Glass {
+                week.forEachIndexed { i, label ->
+                    val slot = days.find { it.optInt("day") == i }
+                    val plan = plans.find { it.getLong("id") == slot?.optLong("planId") }
+                    val today = app.day.dayOfWeek.value == i + 1
+                    Line(Modifier.fillMaxWidth().clickable { setting = i }.padding(vertical = 12.dp)) {
+                        Label("周$label", bold = true)
+                        if (today) Label("今天", color = Accent, size = 12)
+                        Spacer(Modifier.weight(1f))
+                        when {
+                            plan != null -> Label(plan.str("name"), bold = true)
+                            slot?.optBoolean("isRest") == true -> Label("休息", color = Muted)
+                            else -> Label("未安排", color = Muted)
+                        }
+                        Label("›", size = 20, color = Muted)
+                    }
+                }
+            }
+            Label("按周重复，只影响开始训练时的计划推荐。", color = Muted, size = 13)
+            if (setting in week.indices) {
+                val day = setting
+                fun change(id: Long?) {
+                    if (busy) return
+                    busy = true
+                    app.run {
+                        try {
+                            app.put("/schedule/$day", scheduleRequest(id))
+                            setting = -1
+                        } finally { busy = false }
+                    }
+                }
+                Sheet("周${week[day]} · 训练安排", { setting = -1 }) {
+                    plans.forEach { p -> Glass(onClick = { change(p.getLong("id")) }) { Label(p.str("name"), bold = true) } }
+                    Line {
+                        Chip("休息") { change(0L) }
+                        Chip("清空安排") { change(null) }
+                        if (busy) Label("保存中…", color = Muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
+    var preview by rememberSaveable { mutableLongStateOf(initialId) }
+    var free by remember { mutableStateOf(false) }
+    var next by remember { mutableStateOf<Workout?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var state by remember { mutableStateOf<TrainingState?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    fun start(workout: Workout, current: TrainingState) {
+        if (busy) return
+        busy = true
+        val now = System.currentTimeMillis()
+        app.run {
+            try {
+                app.changeTraining(current.version) {
+                    it.start(workout.copy(startedAt = now), now, current.active?.startedAt)
+                }
+                preview = 0L
+                next = null
+                app.go("session")
+                app.run { flushWorkouts(app) }
+            } finally { busy = false }
+        }
+    }
+
+    fun request(workout: Workout) {
+        if (busy) return
+        busy = true
+        app.run {
+            try { state = app.readWorkout() } finally { busy = false }
+            val existing = state ?: return@run
+            if (existing.active == null) start(workout, existing) else next = workout
+        }
+    }
+
+    @Composable
+    fun choices() {
+        if (starting) {
+            if (app.pref("activeWorkout") == "1") Action("继续进行中的训练", Modifier.fillMaxWidth()) { app.go("session") }
+            Chip("自由训练 · 选择动作") { free = true }
+        }
+        TrainingLoad(app, "plans", {
+            (app.get("/plans") as Arr).objects() to (app.get("/schedule") as Arr).objects()
+                .find { it.getInt("day") + 1 == app.day.dayOfWeek.value }
+        }) { (plans, slot) ->
+            val today = slot?.optLong("planId")
+            if (slot?.optBoolean("isRest") == true) Label("今天休息", color = Muted)
+            if (plans.isEmpty()) Glass(onClick = { app.go("plan-edit") }) {
+                Label("还没有训练计划", bold = true)
+                Label("＋ 新建计划", color = Accent)
+            }
+            plans.sortedByDescending { it.getLong("id") == today }.forEach { p ->
+                val id = p.getLong("id")
+                Glass(onClick = { preview = id }) {
+                    Line {
+                        Label(p.str("name"), Modifier.weight(1f), size = 17, bold = true)
+                        if (today == id) Label("今天 · 建议", size = 12, color = Accent)
+                        Label("›", color = Muted, size = 20)
+                    }
+                    val names = p.arr("exerciseNames")
+                    Label("${p.optInt("exerciseCount")} 个动作  ·  " + (0 until names.length())
+                        .joinToString("、") { names.optString(it) }, color = Muted, size = 13)
+                    if (!p.isNull("lastTrainedAt")) {
+                        val volume = if (p.optBoolean("lastHasStrength") && !p.isNull("lastVolume"))
+                            " · ${volumeText(p.optDouble("lastVolume"))} kg" else ""
+                        Label("上次 ${workoutDate(p.str("lastTrainedAt"))}$volume", size = 12, color = Muted)
+                    }
+                }
+            }
+        }
+    }
+    val conflict = next
+    if (conflict != null) {
+        val prior = state ?: return
+        Sheet("已有训练进行中", { next = null }) {
+            Label("${prior.active?.title} · 已完成 ${prior.active?.doneCount} 组", bold = true)
+            Action("继续上次训练", Modifier.fillMaxWidth()) { next = null; app.go("session") }
+            if (prior.pending != null) Label("保存结果待核实，暂时不能开新训练", color = Muted)
+            else {
+                Label("开新训练会将上次训练移入回收站，保留 30 天。", color = Muted)
+                Chip("开新训练") { start(conflict, prior) }
+            }
+        }
+    } else if (free) {
+        ExercisePicker(app, { free = false }) {
+            free = false
+            request(Workout("自由训练", 0, listOf(it)))
+        }
+    } else if (preview > 0) {
+        val id = preview
+        Sheet("计划预览", { if (starting && initialId > 0) app.back() else preview = 0 }) {
+            TrainingLoad(app, id, { PlanChoice.read(app.get("/plans/$id") as Obj) }) { plan ->
+                Line {
+                    Label(plan.name, Modifier.weight(1f), size = 22, bold = true)
+                    Chip("编辑") { app.go("plan-edit", plan.id) }
+                }
+                plan.moves.forEachIndexed { i, m ->
+                    Glass {
+                        Line {
+                            Label("${i+1}  ${m.name}", Modifier.weight(1f), bold = true)
+                            m.circuit?.let { Label("循环 ${cycleLabel(it)}", color = Accent, size = 13) }
+                        }
+                        Label(m.targets(), color = Muted, size = 13)
+                    }
+                }
+                Action("开始训练", Modifier.fillMaxWidth(), !busy && plan.moves.isNotEmpty()) {
+                    request(Workout(plan.name, 0L, plan.moves.map { it.asSessionMove() }, plan.id))
+                }
+                if (!starting) Chip("删除计划") { confirmDelete = true }
+            }
+            if (confirmDelete) Confirm("删除计划？", "将移入回收站，并移除周安排中的关联。历史记录保留。",
+                { confirmDelete = false }) {
+                confirmDelete = false
+                if (!busy) {
+                    busy = true
+                    app.run {
+                        try { app.delete("/plans/$id"); preview = 0L } finally { busy = false }
+                    }
+                }
+            }
+        }
+    } else if (starting) {
+        Sheet("选择训练计划", { app.back() }) { choices() }
+    } else {
+        Page(app, "训练计划", actions = { Chip("＋ 新建") { app.go("plan-edit") } }) { choices() }
+    }
+}
