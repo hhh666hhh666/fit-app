@@ -151,7 +151,7 @@ internal data class Workout(
     val title: String, val startedAt: Long, val blocks: List<Move>,
     val planId: Long? = null, val current: Int = 0,
     val kcal: String = "", val pauses: List<WorkoutPause> = emptyList(),
-    val clockWarning: Boolean = false
+    val clockWarning: Boolean = false, val previousVolume: Double? = null
 ) {
     val block get() = blocks[current]
     val paused get() = pauses.lastOrNull()?.let { it.to == null } == true
@@ -226,7 +226,7 @@ internal data class Workout(
     fun snapshot() = json("v" to 1, "startedAt" to startedAt, "planId" to planId,
         "title" to title, "blocks" to blocks.map { it.snapshot() }, "current" to current,
         "pauses" to pauses.map { json("from" to it.from, "to" to it.to) },
-        "calories" to kcal, "clockWarning" to clockWarning)
+        "calories" to kcal, "clockWarning" to clockWarning, "previousVolume" to previousVolume)
 
     fun payload(now: Long): Obj {
         require(doneCount > 0) { "没有已完成组" }
@@ -251,7 +251,7 @@ internal data class Workout(
                 List(pauses.length()) { i ->
                     val p = pauses.getJSONObject(i)
                     WorkoutPause(p.getLong("from"), p.str("to").toLongOrNull())
-                }, o.optBoolean("clockWarning")).also {
+                }, o.optBoolean("clockWarning"), o.str("previousVolume").toDoubleOrNull()).also {
                 require(current in blocks.indices && it.startedAt > 0) { "训练快照无效" }
             }
         }

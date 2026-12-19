@@ -93,6 +93,7 @@ internal fun TrainingWeek(app: FitApp) {
 @Composable
 internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
     var preview by rememberSaveable { mutableLongStateOf(initialId) }
+    var comparison by rememberSaveable { mutableStateOf<Double?>(null) }
     var free by remember { mutableStateOf(false) }
     var next by remember { mutableStateOf<Workout?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -105,7 +106,7 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
         val now = System.currentTimeMillis()
         app.run {
             try {
-                app.changeTraining(current.version) {
+                app.changeTraining(current.version, starting = true) {
                     it.start(workout.copy(startedAt = now), now, current.active?.startedAt)
                 }
                 preview = 0L
@@ -144,7 +145,10 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
             }
             plans.sortedByDescending { it.getLong("id") == today }.forEach { p ->
                 val id = p.getLong("id")
-                Glass(onClick = { preview = id }) {
+                Glass(onClick = {
+                    comparison = p.str("lastVolume").toDoubleOrNull()?.takeIf { it > 0 && p.optBoolean("lastHasStrength") }
+                    preview = id
+                }) {
                     Line {
                         Label(p.str("name"), Modifier.weight(1f), size = 17, bold = true)
                         if (today == id) Label("今天 · 建议", size = 12, color = Accent)
@@ -197,7 +201,7 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
                     }
                 }
                 Action("开始训练", Modifier.fillMaxWidth(), !busy && plan.moves.isNotEmpty()) {
-                    request(Workout(plan.name, 0L, plan.moves.map { it.asSessionMove() }, plan.id))
+                    request(Workout(plan.name, 0L, plan.moves.map { it.asSessionMove() }, plan.id, previousVolume = comparison))
                 }
                 if (!starting) Chip("删除计划") { confirmDelete = true }
             }
