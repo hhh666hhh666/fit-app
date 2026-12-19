@@ -110,7 +110,7 @@ private fun ClassicCounts(stats:Obj?,modifier:Modifier) {
 }
 
 @Composable
-private fun LastSession(
+internal fun LastSession(
     last:Obj,detail:Obj,available:Int,overview:Boolean,tight:Boolean,padding:androidx.compose.ui.unit.Dp
 ) {
     val rows=remember(detail) { detail.arr("blocks").objects().map(::lastMovement) }
