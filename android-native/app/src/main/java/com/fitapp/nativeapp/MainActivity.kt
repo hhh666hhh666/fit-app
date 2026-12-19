@@ -50,7 +50,7 @@ class MainActivity:ComponentActivity() {
                             !app.ready -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                             app.locked -> Action("暂时无法读取登录信息，点此重试",Modifier.align(Alignment.Center)){app.restore()}
                             app.userId==0L -> Login(app)
-                            else -> Root(app)
+                            else -> CompositionLocalProvider(LocalPanelApp provides app) { Root(app) }
                         }
                     }
                     app.report?.let { details ->
@@ -148,7 +148,7 @@ private val tabs=listOf("home","log","stats","profile")
         }
         if(current.route in tabs) BottomBar(app,current.route,Modifier.align(Alignment.BottomCenter))
         if(current.route=="home") AutoChanges(app)
-        UploadPanel(app)
+        if(app.sheetHosts.isEmpty()) UploadPanel(app)
     }
 }
 

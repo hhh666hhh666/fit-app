@@ -52,62 +52,62 @@ internal fun SettingsPage(app: FitApp) {
                 for (k in targetNames.keys) put(k,base.str(k))
             } }
             Page(app, "设置",footer={
-            SaveAction(app) {
-                val payload = try { settingsPayload(base, quality, small, threshold, goals) }
-                catch (e: RuntimeException) { app.toast(e.message ?: "请检查目标数值"); return@SaveAction }
-                app.put("/settings",payload)
-                app.toast("已保存")
-                app.back()
-            }
+                SaveAction(app) {
+                    val payload = try { settingsPayload(base, quality, small, threshold, goals) }
+                    catch (e: RuntimeException) { app.toast(e.message ?: "请检查目标数值"); return@SaveAction }
+                    app.put("/settings",payload)
+                    app.toast("已保存")
+                    app.back()
+                }
             }) {
-            Glass {
-                Label("图片上传压缩", bold = true)
-                Label("仅影响之后上传的餐照和日记图片。实况只压缩封面，保留视频和声音。原图可能含位置。", size = 13, color = Muted)
-                qualityNames.forEach { (key, name) ->
-                    Line(Modifier.fillMaxWidth().clickable { quality = key }) {
-                        RadioButton(quality == key, { quality = key })
-                        Label(name)
+                Glass {
+                    Label("图片上传压缩", bold = true)
+                    Label("仅影响之后上传的餐照和日记图片。实况只压缩封面，保留视频和声音。原图可能含位置。", size = 13, color = Muted)
+                    qualityNames.forEach { (key, name) ->
+                        Line(Modifier.fillMaxWidth().clickable { quality = key }) {
+                            RadioButton(quality == key, { quality = key })
+                            Label(name)
+                        }
+                    }
+                    if (quality != "lossless") {
+                        Line {
+                            Label("小图片原图上传",Modifier.weight(1f),bold = true)
+                            Switch(small, { small = it })
+                        }
+                        if (small) Line {
+                            Field(threshold,{ threshold = it },"原图上限（MB）", Modifier.weight(1f),numeric = true)
+                            Chip("恢复默认") { threshold = "2" }
+                        }
                     }
                 }
-                if (quality != "lossless") {
+                Glass {
+                    Label("饮食目标", bold = true)
+                    Label("每日完成度按这些值算，留空表示不设",size = 13,color = Muted)
+                    targetNames.forEach { (key, title) ->
+                        Line {
+                            Label(title,Modifier.weight(1f))
+                            Field(goals[key].orEmpty(),{ goals[key] = it },"不设",Modifier.weight(1f),numeric = true)
+                        }
+                    }
+                }
+                Glass {
+                    Label("训练进行中动效", bold = true)
+                    Label("底栏中间圆钮外圈的动效，仅本机生效", size = 13, color = Muted)
+                    LifeOptions {
+                        for ((k,n) in mapOf("meteor" to "流星","glow" to "流光","off" to "关闭")) {
+                            Chip(n,app.pref("resumeFx","meteor")==k) { app.setPref("resumeFx",k) }
+                        }
+                    }
+                }
+                Glass {
+                    Label("首页样式", bold = true)
+                    Label("仅本机生效，点选即存", size = 13, color = Muted)
                     Line {
-                        Label("小图片原图上传",Modifier.weight(1f),bold = true)
-                        Switch(small, { small = it })
-                    }
-                    if (small) Line {
-                        Field(threshold,{ threshold = it },"原图上限（MB）", Modifier.weight(1f),numeric = true)
-                        Chip("恢复默认") { threshold = "2" }
+                        for ((k,n) in mapOf("overview" to "数据概览", "classic" to "经典简洁")) {
+                            Chip(n, app.pref("homeStyle", "overview") == k) { app.setPref("homeStyle",k) }
+                        }
                     }
                 }
-            }
-            Glass {
-                Label("饮食目标", bold = true)
-                Label("每日完成度按这些值算，留空表示不设",size = 13,color = Muted)
-                targetNames.forEach { (key, title) ->
-                    Line {
-                        Label(title,Modifier.weight(1f))
-                        Field(goals[key].orEmpty(),{ goals[key] = it },"不设",Modifier.weight(1f),numeric = true)
-                    }
-                }
-            }
-            Glass {
-                Label("训练进行中动效", bold = true)
-                Label("底栏中间圆钮外圈的动效，仅本机生效", size = 13, color = Muted)
-                LifeOptions {
-                    for ((k,n) in mapOf("meteor" to "流星","glow" to "流光","off" to "关闭")) {
-                        Chip(n,app.pref("resumeFx","meteor")==k) { app.setPref("resumeFx",k) }
-                    }
-                }
-            }
-        Glass {
-            Label("首页样式", bold = true)
-            Label("仅本机生效，点选即存", size = 13, color = Muted)
-            Line {
-                for ((k,n) in mapOf("overview" to "数据概览", "classic" to "经典简洁")) {
-                    Chip(n, app.pref("homeStyle", "overview") == k) { app.setPref("homeStyle",k) }
-                }
-            }
-        }
             }
         }
     }

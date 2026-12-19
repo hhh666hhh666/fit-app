@@ -58,6 +58,7 @@ class FitApp(val context:Context) {
     private var serial=0L
     val stack=mutableStateListOf(Destination("home"))
     internal val images by lazy { loader() }
+    internal val sheetHosts=mutableStateListOf<Any>()
     val uploads=mutableStateListOf<Upload>()
     internal val crops=mutableMapOf<String,Obj>()
     private val prefs=mutableStateMapOf<String,String>()
@@ -121,6 +122,7 @@ class FitApp(val context:Context) {
         scope.cancel()
         scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         clearDiaryMemory()
+        sheetHosts.clear()
         uploads.clear()
         crops.clear()
         cache.clear()

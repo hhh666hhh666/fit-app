@@ -126,6 +126,7 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
 @Composable fun Sheet(title:String,onDismiss:()->Unit,content:@Composable ColumnScope.()->Unit) {
     ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
         shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=Sky) {
+        SheetUploads()
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())
             .padding(start=20.dp,end=20.dp,bottom=24.dp),Arrangement.spacedBy(12.dp)) {
             Line(Modifier.fillMaxWidth()) {

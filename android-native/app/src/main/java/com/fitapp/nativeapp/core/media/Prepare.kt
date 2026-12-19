@@ -8,7 +8,6 @@ import java.io.File
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.asRequestBody
 import okio.BufferedSink
 import okio.source
 
@@ -37,6 +36,12 @@ private fun Dimensions.jpeg(source:File,out:File,edge:Int,quality:Int) {
         try { out.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG,quality,it)) } }
         finally { if(image!==decoded) image.recycle() }
     } finally { decoded.recycle() }
+}
+
+private fun animatedWebp(source:File):Boolean = source.inputStream().use { input ->
+    val header=ByteArray(21)
+    if(input.read(header)!=header.size) return@use true
+    String(header,12,4,Charsets.US_ASCII)=="VP8X" && (header[20].toInt() and 2)!=0
 }
 
 private fun metadata(source:File,name:String,quality:String):Obj {
@@ -98,7 +103,7 @@ internal suspend fun prepare(context:Context,task:Upload,options:Obj?,dir:File,p
             val motion=runCatching { inspectMotion(source) }
             val clip=motion.getOrNull()
             val candidate=when {
-                motion.isFailure || mime=="image/webp" -> null
+                motion.isFailure || (mime=="image/webp" && animatedWebp(source)) -> null
                 clip!=null -> runCatching {
                     clip.validateVideo(source)
                     dim.jpeg(source,jpeg,edge,q)

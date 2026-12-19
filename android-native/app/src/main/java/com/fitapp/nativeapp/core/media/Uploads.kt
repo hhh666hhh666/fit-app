@@ -22,6 +22,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.PopupPositionProvider
 import kotlinx.coroutines.*
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
@@ -142,9 +143,28 @@ private fun FitApp.retry(task:Upload) {
 }
 
 @Composable private fun Meter(scan:Boolean,value:Int) {
-    if(scan) LinearProgressIndicator(modifier=Modifier.fillMaxWidth(),color=Teal,trackColor=Water.copy(.24f))
+    if(scan && !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+        Box(Modifier.fillMaxWidth().height(4.dp).background(Teal,CircleShape))
+    } else if(scan) LinearProgressIndicator(modifier=Modifier.fillMaxWidth(),color=Teal,trackColor=Water.copy(.24f))
     else LinearProgressIndicator(progress={value/100f},modifier=Modifier.fillMaxWidth(),
         color=if(value==100)Teal else Accent,trackColor=Tint)
+}
+
+internal val LocalPanelApp=staticCompositionLocalOf<FitApp?> { null }
+private object PanelPosition:PopupPositionProvider {
+    override fun calculatePosition(anchorBounds:IntRect,windowSize:IntSize,layoutDirection:LayoutDirection,
+                                   popupContentSize:IntSize)=IntOffset((windowSize.width-popupContentSize.width)/2,0)
+}
+
+// A modal sheet has its own Android window. Only its topmost host presents the queue.
+@Composable internal fun SheetUploads() {
+    val app=LocalPanelApp.current ?: return
+    val owner=remember { Any() }
+    DisposableEffect(app,owner) {
+        app.sheetHosts.add(owner)
+        onDispose { app.sheetHosts.remove(owner) }
+    }
+    if(app.sheetHosts.lastOrNull()===owner) UploadPanel(app)
 }
 
 @Composable fun UploadPanel(app:FitApp) {
@@ -162,7 +182,7 @@ private fun FitApp.retry(task:Upload) {
         failed>0 -> "$failed 项待处理"
         else -> "上传 ${tasks.count { it.success }}/${tasks.size} · $percent%"
     }
-    Popup(alignment=Alignment.TopCenter,onDismissRequest={open=false},
+    Popup(popupPositionProvider=PanelPosition,onDismissRequest={open=false},
         properties=PopupProperties(focusable=open,dismissOnClickOutside=true)) {
         Column(Modifier.statusBarsPadding().padding(top=52.dp).width(if(open) 316.dp else 152.dp)
             .shadow(9.dp,FitRound).background(Surface,FitRound).padding(horizontal=16.dp,vertical=10.dp),
