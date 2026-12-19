@@ -56,8 +56,9 @@ onShow(() => void flushAbandoned())
   z-index: 100000;
   box-sizing: border-box;
   margin: auto;
-  width: min(92vw, 660rpx);
+  width: min(92vw, 440px);
   max-height: 90vh;
+  max-height: 90dvh;
   overflow: auto;
   padding: $diagnostic-padding;
   border: none;
@@ -68,29 +69,69 @@ onShow(() => void flushAbandoned())
   font: $text-md $font-text;
 }
 .diagnostic-copy::backdrop { background: $app-mask; }
-.diagnostic-copy textarea {
+.diagnostic-copy[open] {
+  display: flex;
+  flex-direction: column;
+  gap: $diagnostic-gap;
+  line-height: 1.5;
+  font-size: 16px;
+}
+.diagnostic-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
+}
+.diagnostic-toggle {
+  line-height: 44px;
+  color: $app-ink-muted;
+  cursor: pointer;
+}
+.diagnostic-row {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  gap: $diagnostic-gap;
+  margin-top: $diagnostic-gap;
+  color: $app-ink-muted;
+}
+.diagnostic-row code {
+  color: $app-ink;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.diagnostic-actions {
+  display: flex;
+  gap: $diagnostic-gap;
+}
+.diagnostic-text {
   box-sizing: border-box;
   display: block;
   width: 100%;
-  margin-block: $diagnostic-gap;
+  max-height: 35vh;
+  overflow-wrap: anywhere;
   padding: $diagnostic-gap;
   border: 1px solid $app-line;
   border-radius: $radius-xs;
   color: $app-ink;
   background: $app-surface-2;
-  font-size: $text-base;
+  font-size: 14px;
   line-height: 1.45;
   user-select: text;
   -webkit-user-select: text;
 }
-.diagnostic-copy button {
-  width: 100%;
-  min-height: 88rpx;
+.diagnostic-button {
+  flex: 1;
+  min-height: 44px;
   border: none;
   border-radius: $radius-sm;
-  background: $accent-bg;
-  color: $accent-strong;
+  background: $accent-strong;
+  color: $app-surface;
   font: inherit;
+}
+.diagnostic-button:first-child {
+  background: $app-surface-2;
+  color: $app-ink;
 }
 
 /* ── 数字字体：Nunito 700 / 800，自托管、只含拉丁子集（ADR 0041）──

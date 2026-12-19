@@ -43,3 +43,12 @@ export function gapText(gap?: number | null): string {
   if (gap == null || !Number.isFinite(gap)) return ''
   return gap >= 0 ? `缺口 ${Math.round(gap)}` : `盈余 ${Math.abs(Math.round(gap))}`
 }
+
+// 与包装识别、食物导入一致。仅在改写输入值时换算，切换显示单位不反复舍入。
+export function convertEnergy(raw: string, to: '大卡' | '千焦'): string {
+  if (!raw.trim()) return ''
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 0) return raw
+  const value = to === '大卡' ? n / 4.184 : n * 4.184
+  return String(Math.round(value * 100) / 100)
+}

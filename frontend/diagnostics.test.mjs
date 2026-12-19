@@ -42,6 +42,21 @@ function moduleUnderTest(path, modules, uni, fetch, window = {}) {
   return exports
 }
 
+function mockDialog(dialogs) {
+  return {
+    querySelector: () => null,
+    body: { append(dialog) { dialogs.push(dialog) } },
+    createElement(tag) {
+      return {
+        tag, children: [], append(...items) { this.children.push(...items) },
+        replaceWith(node) { this.replacement = node },
+        setAttribute(name, value) { this[name] = value },
+        focus() {}, select() { this.selected = true }, remove() { this.removed = true }
+      }
+    }
+  }
+}
+
 test('三张餐照第二次失败，已上传一张，停止并释放三个临时地址', async t => {
   const urls = ['blob:1', 'blob:2', 'blob:3']
   const released = [], uploaded = [], dialogs = [], invalidated = []
@@ -49,8 +64,7 @@ test('三张餐照第二次失败，已上传一张，停止并释放三个临�
   const uni = {
     chooseImage: o => o.success({ tempFilePaths: urls }),
     getStorageSync: () => 'synthetic',
-    showLoading() {}, hideLoading() {}, showToast() {},
-    showModal: o => { dialogs.push(o.content); o.complete() }
+    showLoading() {}, hideLoading() {}, showToast() {}
   }
   const fetch = async (url, init) => {
     if (url.startsWith('blob:')) return new Response(new Blob(['photo'], { type: 'image/jpeg' }))
@@ -58,7 +72,9 @@ test('三张餐照第二次失败，已上传一张，停止并释放三个临�
     return uploaded.length === 1 ? Response.json({ code: 0 })
       : new Response('<html>CANARY</html>', { status: 502, headers: { 'X-Request-Id': 'd'.repeat(32) } })
   }
-  const diagnosis = moduleUnderTest('./src/api/diagnosis.ts', { '@/utils/diagnostics': diagnostics }, uni, fetch)
+  const diagnosis = moduleUnderTest('./src/api/diagnosis.ts', {
+    '@/utils/diagnostics': diagnostics, '@/utils/backStack': { pushBack: () => () => {} }
+  }, uni, fetch, { document: mockDialog(dialogs) })
   const photo = moduleUnderTest('./src/utils/photo.ts', {
     '@/api/diagnosis': diagnosis, '@/api/nutrition': { getSettings: async () => ({}) },
     '@/api/base': { API_BASE: '/api' }, '@/api/cache': { invalidate: x => invalidated.push(x) },
@@ -71,23 +87,22 @@ test('三张餐照第二次失败，已上传一张，停止并释放三个临�
   assert.deepEqual(released, urls)
   assert.deepEqual(invalidated, ['diet'])
   assert.equal(dialogs.length, 1)
-  assert.match(dialogs[0], /HTTP 502/)
-  assert.doesNotMatch(dialogs[0], /CANARY|synthetic|breakfast/)
+  const body = dialogs[0].children[1]
+  assert.equal(body.tag, 'details')
+  assert.ok(!body.open)
+  assert.equal(body.children[0].tag, 'summary')
+  assert.equal(body.children[0].textContent, '诊断详情')
+  const rows = body.children.slice(2).map(row => row.children.map(el =>
+    el.textContent ?? el.children.filter(child => typeof child === 'string').join('')
+  ).join(' '))
+  assert.ok(rows.includes('HTTP 502') && rows.includes('请求 ' + 'd'.repeat(32)))
+  assert.doesNotMatch(JSON.stringify(dialogs[0]), /CANARY|synthetic|breakfast/)
 })
 
 test('训练超时只发一次，复制失败可选中。普通业务拒绝和登录不弹诊断', async () => {
   const calls = [], dialogs = []
-  const elements = {}
-  let dismissed = false
-  const document = {
-    querySelector: () => null, body: { append() {} },
-    createElement(tag) {
-      return (elements[tag] = {
-        append() {}, setAttribute(name, value) { this[name] = value },
-        focus() {}, select() { this.selected = true }, remove() { this.removed = true }
-      })
-    }
-  }
+  let dismissed = false, copied
+  const document = mockDialog(dialogs)
   const uni = {
     getStorageSync: () => 'synthetic',
     request(o) {
@@ -96,8 +111,7 @@ test('训练超时只发一次，复制失败可选中。普通业务拒绝和�
       else o.success({ statusCode: 200, data: { code: 400, message: '输入有误' } })
     },
     showToast() {},
-    showModal(o) { dialogs.push(o); o.success({ confirm: true }); o.complete() },
-    setClipboardData(o) { o.fail() }
+    setClipboardData(o) { copied = o.data; o.fail() }
   }
   const diagnosis = moduleUnderTest('./src/api/diagnosis.ts', {
     '@/utils/diagnostics': diagnostics,
@@ -108,13 +122,19 @@ test('训练超时只发一次，复制失败可选中。普通业务拒绝和�
   }, uni)
   await assert.rejects(unwrap(request.post('/workouts')), /结果未确认，请先查看训练日志/)
   assert.equal(calls.length, 1)
-  assert.equal(elements.textarea.value, dialogs[0].content)
-  assert.ok(elements.textarea.readOnly && elements.textarea.selected)
-  assert.equal(elements.dialog.open, '')
-  assert.match(elements.textarea.value, /\nANDROID\n/)
-  assert.doesNotMatch(elements.textarea.value, /synthetic|HTTP|业务码/)
-  elements.button.onclick()
-  assert.ok(dismissed && elements.dialog.removed)
+  const dialog = dialogs[0]
+  const [heading, body, actions] = dialog.children
+  assert.equal(heading.textContent, '结果未确认，请先查看训练日志')
+  actions.children[1].onclick()
+  const textarea = body.replacement
+  assert.equal(textarea.tag, 'textarea')
+  assert.equal(textarea.value, copied)
+  assert.ok(textarea.readOnly && textarea.selected)
+  assert.equal(dialog.open, '')
+  assert.match(textarea.value, /\nANDROID\n/)
+  assert.doesNotMatch(textarea.value, /synthetic|HTTP|业务码/)
+  actions.children[0].onclick()
+  assert.ok(dismissed && dialog.removed)
   await assert.rejects(unwrap(request.post('/auth/login')), /输入有误/)
   assert.equal(calls[1].header['X-Operation-Id'], undefined)
   await assert.rejects(unwrap(request.get('/account')), /输入有误/)

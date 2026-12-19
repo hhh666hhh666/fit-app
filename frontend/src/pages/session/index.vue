@@ -110,9 +110,8 @@ function goalText(e: {
 }
 
 /** 「上次数据」：有 exerciseId 时从真接口取（自动/手动切动作时都要重拉）。 */
-async function loadLastForBlock(i: number) {
-  const b = session.value?.blocks[i]
-  if (!b || !b.exerciseId) return
+async function loadLastForBlock(b: SessionBlock) {
+  if (!b.exerciseId) return
   try {
     const rec = await getLastRecord(b.exerciseId)
     if (!rec) {
@@ -145,7 +144,6 @@ function initFreeBlock() {
     }
   ]
   session.value = s
-  void loadLastForBlock(0)
 }
 
 /** 从「开始训练」带计划进来：拉计划详情，全部动作进场（各自按目标预填组行）。 */
@@ -176,7 +174,6 @@ async function loadPlan(pid: number) {
       }
     })
     session.value = s
-    void loadLastForBlock(0)
   } catch {
     // request 层已统一提示；退化为自由训练块，不白屏
     initFreeBlock()
@@ -193,7 +190,6 @@ async function bootstrap(q: Record<string, string | undefined>) {
   const existing = q.fresh === '1' ? null : loadSession()
   if (existing && existing.blocks.length > 0) {
     session.value = existing
-    await loadLastForBlock(existing.current)
     return
   }
   clearSession()
@@ -260,7 +256,6 @@ function switchTo(i: number) {
   const s = session.value
   if (!s || i === s.current || !s.blocks[i]) return
   s.current = i
-  void loadLastForBlock(i)
 }
 
 /** 查当前动作的要领：前进一页到动作详情，会话页留在栈里，返回即接着练。 */
@@ -314,7 +309,8 @@ function nextInCircuit(blockIdx: number, setIdx: number): { b: number; s: number
   const seq = circuitSequenceOf(no)
   const pos = seq.findIndex((p) => p.b === blockIdx && p.s === setIdx)
   if (pos < 0) return null
-  return seq[pos + 1] ?? null
+  // 临时调整循环顺序后，后面的组可能已经做过。
+  return seq.slice(pos + 1).find(p => !session.value?.blocks[p.b].sets[p.s].done) ?? null
 }
 
 /** 这一组现在能不能勾：循环组内要等序列里前面的组都完成；普通动作仍按动作内顺序（ADR 0021）。 */
@@ -339,6 +335,10 @@ const circuitHint = computed(() => {
   const b = curBlock.value
   if (!s || !b || b.circuitNo == null) return ''
   const list = s.blocks
+  const first = circuitSequenceOf(b.circuitNo).find(p => !list[p.b].sets[p.s].done)
+  if (first && first.b !== s.current) {
+    return `循环 ${circuitLabel(b.circuitNo)} · 轮到 ${list[first.b].name} 第 ${first.s + 1} 组`
+  }
   const idxs: number[] = []
   list.forEach((x, i) => {
     if (x.circuitNo === b.circuitNo) idxs.push(i)
@@ -444,7 +444,6 @@ function advanceTo(from: number, target: number, tip: string, pr: boolean) {
     const s = session.value
     if (!s || ended || s.current !== from) return
     s.current = target
-    void loadLastForBlock(target)
     uni.showToast({ title: tip, icon: 'none' })
   }, pr ? 900 : 450)
 }
@@ -661,7 +660,10 @@ function leaveSession() {
   uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/home/index' }) })
 }
 
+const submitting = ref(false)
+
 async function finish() {
+  if (submitting.value) return
   const s = session.value
   if (!s) return
   const doneBlocks = s.blocks
@@ -706,6 +708,7 @@ async function submit(doneBlocks: { b: SessionBlock; sets: SessionSet[] }[]) {
   const kcalText = (s.calories ?? '').trim()
   const kcal = kcalText === '' ? undefined : Number(kcalText)
   try {
+    submitting.value = true
     const detail = await createWorkout({
       planId: s.planId,
       title: s.title,
@@ -736,6 +739,7 @@ async function submit(doneBlocks: { b: SessionBlock; sets: SessionSet[] }[]) {
       fail: () => uni.reLaunch({ url: '/pages/summary/index' })
     })
   } catch {
+    submitting.value = false
     // request 层已统一提示；留在本页可重试（会话还在，数据不丢）
   }
 }
@@ -746,9 +750,21 @@ function goalValue(goal: string): string {
   return goal.replace(/^目标 /, '')
 }
 
-function comingSoon(tip: string) {
-  uni.showToast({ title: tip, icon: 'none' })
+function editSessionPlan() {
+  if (!session.value || paused.value || ended || submitting.value) return
+  if (advanceTimer) clearTimeout(advanceTimer)
+  justDone.value = null
+  training.editing = session.value
+  uni.navigateTo({
+    url: '/pages/plan-edit/index?session=1',
+    fail: () => { training.editing = null }
+  })
 }
+
+// 移除后再添加同一动作时 ID 不变，新块仍需加载上次记录。
+watch(curBlock, block => {
+  if (block) void loadLastForBlock(block)
+})
 </script>
 
 <template>
@@ -908,15 +924,24 @@ function comingSoon(tip: string) {
             </view>
           </view>
 
-          <!-- 3. 加一组 ／ 添加动作（临场增删动作见待办，暂为占位） -->
+          <!-- 3. 加一组 ／ 编辑本次计划 -->
           <view class="card__actions">
             <view class="card__action" :class="{ 'card__action--locked': paused }" @click="addSet">
               <FtIcon name="plus" :size="18" :stroke="2" />
               <text>加一组</text>
             </view>
-            <view class="card__action" @click="comingSoon('动作选择建设中')">
-              <FtIcon name="plus" :size="18" :stroke="2" />
-              <text>添加动作</text>
+            <view
+              class="card__action"
+              :class="{ 'card__action--locked': paused || submitting }"
+              role="button"
+              :aria-disabled="paused || submitting"
+              :tabindex="paused || submitting ? -1 : 0"
+              @click="editSessionPlan"
+              @keydown.enter="editSessionPlan"
+              @keydown.space.prevent="editSessionPlan"
+            >
+              <FtIcon name="sliders" :size="18" :stroke="2" />
+              <text>编辑本次计划</text>
             </view>
           </view>
         </view>
@@ -1385,7 +1410,7 @@ function comingSoon(tip: string) {
   @include press(shrink);
 }
 
-/* ── 加一组 ／ 添加动作 ── */
+/* ── 加一组 ／ 编辑本次计划 ── */
 .card__actions {
   display: flex;
   gap: 16rpx;

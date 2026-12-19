@@ -4,6 +4,7 @@ export interface PickedExercise {
   id: number
   name: string
   muscle: string
+  metric?: string | null
 }
 
 /**

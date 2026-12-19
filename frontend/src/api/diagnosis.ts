@@ -9,24 +9,56 @@ export function begin(action: Action, allowed = true, sensitive = false) {
     allowed && import.meta.env.VITE_DIAGNOSTICS_ENABLED === 'true')
 }
 
-// APK 不依赖 WebChromeClient 的 JS 对话框。只读文本域保留换行，长按也能选取。
-function manualCopy(text: string) {
+// 诊断字段只做排版，复制和手动选取始终使用原文。
+export function offerCopy(title: string, text: string) {
+  if (!text) return
   const doc = window.document
   if (doc.querySelector('.diagnostic-copy')) return
   const dialog = doc.createElement('dialog')
   dialog.className = 'diagnostic-copy'
-  dialog.setAttribute('aria-label', '手动复制诊断信息')
-  const label = doc.createElement('label')
-  label.textContent = '请长按或选中下方诊断信息复制'
-  const area = doc.createElement('textarea')
-  area.readOnly = true
-  area.rows = 10
-  area.value = text
-  label.append(area)
-  const button = doc.createElement('button')
-  button.type = 'button'
-  button.textContent = '关闭'
-  dialog.append(label, button)
+  dialog.setAttribute('aria-label', title)
+  const heading = doc.createElement('strong')
+  heading.textContent = title
+  const body = doc.createElement('details')
+  const toggle = doc.createElement('summary')
+  toggle.className = 'diagnostic-toggle'
+  toggle.textContent = '诊断详情'
+  body.append(toggle)
+  body.className = 'diagnostic-body'
+  const [time, platform, version, action, ...fields] = text.split('\n')
+  const summary = doc.createElement('div')
+  summary.textContent = [action, platform, version].join(' · ')
+  body.append(summary)
+  for (const line of ['时间 ' + time, ...fields]) {
+    const split = line.indexOf(' ')
+    const row = doc.createElement('div')
+    row.className = 'diagnostic-row'
+    const label = doc.createElement('span')
+    label.textContent = line.slice(0, split)
+    const value = doc.createElement('code')
+    const raw = line.slice(split + 1)
+    if (/^[a-f0-9]{32}$/.test(raw)) {
+      // 窄屏优先在中点换行，避免末尾两三个字符单独占一行。
+      value.append(raw.slice(0, 16), doc.createElement('wbr'), raw.slice(16))
+    } else {
+      value.textContent = raw
+    }
+    row.append(label, value)
+    body.append(row)
+  }
+
+  const actions = doc.createElement('div')
+  actions.className = 'diagnostic-actions'
+  const dismiss = doc.createElement('button')
+  dismiss.className = 'diagnostic-button'
+  dismiss.type = 'button'
+  dismiss.textContent = '关闭'
+  const copy = doc.createElement('button')
+  copy.className = 'diagnostic-button'
+  copy.type = 'button'
+  copy.textContent = '复制诊断'
+  actions.append(dismiss, copy)
+  dialog.append(heading, body, actions)
   const previous = doc.activeElement
   const close = () => {
     unregister()
@@ -34,33 +66,28 @@ function manualCopy(text: string) {
     if (previous && previous instanceof HTMLElement) previous.focus()
   }
   const unregister = pushBack(close)
-  button.onclick = close
+  dismiss.onclick = close
   dialog.oncancel = event => { event.preventDefault(); close() }
+  const manualCopy = () => {
+    heading.textContent = '请长按或选中诊断信息复制'
+    copy.remove()
+    const area = doc.createElement('textarea')
+    area.className = 'diagnostic-text'
+    area.readOnly = true
+    area.rows = 10
+    area.value = text
+    area.setAttribute('aria-label', '诊断信息')
+    body.replaceWith(area)
+    area.focus()
+    area.select()
+  }
+  copy.onclick = () => {
+    try { uni.setClipboardData({ data: text, success: close, fail: manualCopy }) }
+    catch { manualCopy() }
+  }
   doc.body.append(dialog)
   if (typeof dialog.showModal === 'function') dialog.showModal()
   else dialog.setAttribute('open', '')
-  area.focus()
-  area.select()
-}
-
-let visible = false
-export function offerCopy(title: string, text: string) {
-  if (!text || visible) return
-  visible = true
-  const fallback = () => manualCopy(text)
-  try {
-    uni.showModal({
-      title, content: text, confirmText: '复制诊断', cancelText: '关闭',
-      success: result => {
-        if (!result.confirm) return
-        try { uni.setClipboardData({ data: text, fail: fallback }) } catch { fallback() }
-      },
-      complete: () => { visible = false }
-    })
-  } catch {
-    visible = false
-    fallback()
-  }
 }
 
 // 只包装本站接口。正文仍由调用方读取一次，图片保持流式传输。
