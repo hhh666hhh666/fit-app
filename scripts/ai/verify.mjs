@@ -33,6 +33,12 @@ export function plan({ baseSha, modules }, shell) {
   groups.push([step('docs-tests', [process.execPath, '--test', 'scripts/ai/check-docs.test.mjs',
     'scripts/ai/workflow.test.mjs', 'scripts/ai/release.test.mjs'])]);
   for (const cwd of modules) {
+    if (cwd === 'android-native') {
+      const wrapper = windows ? ['cmd.exe', '/d', '/c', 'gradlew.bat'] : ['./gradlew'];
+      groups.push([step('android-native/debug', [...wrapper,
+        ':app:testDebugUnitTest', ':app:lintDebug', ':app:assembleDebug'], cwd)]);
+      continue;
+    }
     if (cwd === 'backend') {
       groups.push([step('backend/test', tool('mvn', ['-B', '-ntp', 'test']), cwd)]);
       continue;
@@ -73,7 +79,7 @@ async function runStep({ name, argv: [file, ...args], cwd }) {
   const start = Date.now();
   try {
     const { stdout, stderr } = await execute(file, args, {
-      cwd, encoding: 'buffer', timeout: 900000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
+      cwd, encoding: 'buffer', timeout: cwd === 'android-native' ? 1500000 : 900000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
     });
     return { name, code: 0, ms: Date.now() - start, ...summarize(decode(stdout) + '\n' + decode(stderr)) };
   } catch (e) {
@@ -109,10 +115,14 @@ function snapshot(options) {
 // Git 树涵盖全部受控文件。额外核对构建环境和本地覆盖配置，只保存摘要。
 export function inputKey(state, session, groups) {
   const env = Object.keys(process.env).filter(k =>
-    /^(PATH$|HOME$|USERPROFILE$|JAVA|JDK|M2|MAVEN|NODE|NPM|VITE|UNI_|SPRING|CI$|LANG|LC_|TZ$|GIT_)/i.test(k)
+    /^(PATH$|HOME$|USERPROFILE$|ANDROID_|GRADLE_|JAVA|JDK|M2|MAVEN|NODE|NPM|VITE|UNI_|SPRING|CI$|LANG|LC_|TZ$|GIT_)/i.test(k)
   ).sort().map(k => [k, process.env[k]]);
   const configs = [path.join(os.homedir(), '.npmrc'), path.join(os.homedir(), '.m2', 'settings.xml'),
     'frontend/CHANGELOG.md'];
+  if (state.modules.includes('android-native')) {
+    configs.push('android-native/local.properties',
+      path.join(process.env.GRADLE_USER_HOME || path.join(os.homedir(), '.gradle'), 'gradle.properties'));
+  }
   for (const dir of ['.', ...state.modules]) {
     for (const name of fs.readdirSync(dir)) {
       if (/^(?:\.env(?:\.|$)|\.npmrc$)/.test(name)) configs.push(path.join(dir, name));
@@ -125,6 +135,8 @@ export function inputKey(state, session, groups) {
 
 // 记录已安装依赖的文件清单和元数据，识别工作树外的依赖变化及本地重装。
 export function dependencies(modules) {
+  // Android SDK 和本机 Gradle 插件不在依赖清单内，交由 Gradle 自行判断任务是否仍是最新。
+  if (modules.includes('android-native')) return null;
   const hash = createHash('sha256');
   for (const mod of modules) {
     const dir = mod === 'backend' ? path.join(os.homedir(), '.m2/repository') : mod + '/node_modules';
@@ -152,7 +164,7 @@ export function reusable(record, key, groups, deps) {
 function installed(modules) {
   try {
     const versions = [git('--version'), command(bash(), ['--version'])];
-    if (modules.some(m => m !== 'backend')) versions.push(command(...toolCommand('npm', '--version')));
+    if (modules.some(m => m === 'frontend' || m === 'admin')) versions.push(command(...toolCommand('npm', '--version')));
     if (modules.includes('backend')) {
       if (process.env.MAVEN_OPTS?.includes('maven.repo.local') ||
           fs.existsSync(path.join(os.homedir(), '.m2/settings.xml'))) return null;

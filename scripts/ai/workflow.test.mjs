@@ -9,13 +9,16 @@ import { dependencies, inputKey, plan, reusable, schedule, summarize } from './v
 import { validate } from './create-pr.mjs';
 import { checkRun, inspect, jobs, watch } from './watch-ci.mjs';
 
-const all = ['frontend', 'admin', 'backend'];
+const all = ['frontend', 'admin', 'backend', 'android-native'];
 
 test('用户可见日志、共享字段和跨模块影响扩大检查范围', () => {
   assert.deepEqual(affected(['README.md']), []);
   assert.deepEqual(affected(['CHANGELOG.md']), ['frontend']);
   assert.deepEqual(affected(['admin/src/App.vue']), ['admin']);
   assert.deepEqual(affected(['backend/pom.xml']), ['backend']);
+  assert.deepEqual(affected(['android-native/app/build.gradle.kts']), ['android-native']);
+  assert.deepEqual(affected(['android-native/CHANGELOG.md']), ['android-native']);
+  assert.deepEqual(affected(['android-native/app/src/Main.kt', 'backend/src/Api.java']), all);
   assert.deepEqual(affected(['frontend/src/utils/food-fields.ts']), ['frontend', 'admin']);
   for (const files of [['frontend/x', 'backend/y'], ['.github/workflows/ci.yml'],
     ['.agents/skills/wrap-up/SKILL.md'], ['scripts/ai/verify.mjs']]) assert.deepEqual(affected(files), all);
@@ -33,6 +36,14 @@ test('验证覆盖仓库守卫和各工程，工作流名称与 CI 同步', () =
   assert.deepEqual(names.filter(n => n.startsWith('frontend/')), ['frontend/ci', 'frontend/typecheck',
     'frontend/test:photo', 'frontend/build:h5']);
   assert.ok(names.includes('backend/test') && names.includes('admin/build'));
+  const native = groups.flat().filter(s => s.cwd === 'android-native');
+  assert.equal(native.length, 1);
+  const tasks = [':app:testDebugUnitTest', ':app:lintDebug', ':app:assembleDebug'];
+  const wrapper = process.platform === 'win32' ? ['cmd.exe', '/d', '/c', 'gradlew.bat'] : ['./gradlew'];
+  assert.deepEqual(native[0].argv, [...wrapper, ...tasks]);
+  assert.ok(yaml.includes('working-directory: android-native'));
+  assert.ok(yaml.includes('run: ./gradlew --no-daemon ' + tasks.join(' ')));
+  assert.equal(dependencies(['android-native']), null);
 });
 
 test('摘要保留测试数量和去重后的警告，忽略测试标题中的提醒', () => {
@@ -148,6 +159,9 @@ test('CI 缺项、运行中、跳过、取消、失败、混合运行及过期�
   const inspectChecks = list => inspect({ ...pr, statusCheckRollup: list }, head);
   assert.deepEqual(inspectChecks([]).pending, jobs);
   assert.equal(inspectChecks(checks.slice(1)).pending.length, 1);
+  const android = 'Android 原生 · 单测、Lint 与 Debug 构建';
+  assert.deepEqual(inspectChecks(checks.filter(c => c.name !== android)).pending, [android]);
+  assert.throws(() => checkRun({ ...run, jobs: run.jobs.filter(j => j.name !== android) }, head));
   assert.ok(inspectChecks([{ ...checks[0], status: 'IN_PROGRESS' }, ...checks.slice(1)]).pending);
   for (const conclusion of ['FAILURE', 'SKIPPED', 'CANCELLED']) {
     assert.throws(() => inspectChecks([{ ...checks[0], conclusion }, ...checks.slice(1)]));

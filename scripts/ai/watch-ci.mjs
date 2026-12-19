@@ -3,7 +3,7 @@ import { cli, command } from './preflight.mjs';
 
 // 与 ci.yml 的 job.name 一一核对。单独检查运行结论会漏掉 skipped。
 export const jobs = ['文档 · 链接与引用自检', '后端 · Maven 单测',
-  '前端 · 类型检查与构建', '管理端 · 类型检查与构建'];
+  '前端 · 类型检查与构建', '管理端 · 类型检查与构建', 'Android 原生 · 单测、Lint 与 Debug 构建'];
 
 export function inspect(pr, head) {
   if (pr.headRefOid !== head) throw Error('PR 提交已变化，请复核新差异');
@@ -31,9 +31,9 @@ export function checkRun(run, head, event = 'pull_request') {
   return true;
 }
 
-export const watchOptions = { timeout: { type: 'string', default: '1200' } };
+export const watchOptions = { timeout: { type: 'string', default: '1800' } };
 
-export async function watch({ pr, head, timeout = '1200' }, gh = args => JSON.parse(command('gh', args))) {
+export async function watch({ pr, head, timeout = '1800' }, gh = args => JSON.parse(command('gh', args))) {
   if (!/^[1-9]\d*$/.test(pr) || !/^[0-9a-f]{40}$/.test(head) || !/^[1-9]\d{0,4}$/.test(timeout)) {
     throw Error('需要 --pr 编号、--head 完整提交号，--timeout 使用正整数秒');
   }
