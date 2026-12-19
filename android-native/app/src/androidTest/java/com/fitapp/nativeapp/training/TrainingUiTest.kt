@@ -1,0 +1,101 @@
+package com.fitapp.nativeapp
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+// 用内存中的训练和拦截保存回调驱动真实表单，不读写测试账号的训练记录。
+class TrainingUiTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun render(content: @Composable (FitApp) -> Unit) {
+        compose.setContent {
+            val app = (LocalContext.current.applicationContext as FitApplication).app
+            Column(Modifier.verticalScroll(rememberScrollState())) { content(app) }
+        }
+    }
+
+    private fun field(text: String) = compose.onNode(hasSetTextAction() and hasText(text))
+
+    @Test fun completeSetsInOrderThenUndoFromFirst() {
+        val move = Move(null, "卧推", "chest", sets = listOf(Lift(), Lift("22", "6")))
+        var session by mutableStateOf(Workout("测试", 1000L, listOf(move)))
+        render { app ->
+            SessionMoveCard(app, session.block, session.next()?.second ?: -1, emptySet(),
+                flash = null, editable = true, saved = true,
+                onChange = { session = session.replace(it) },
+                onComplete = { session = session.complete(it, 31000L + it * 40000L) },
+                onUndo = { session = session.undo(it) })
+        }
+        compose.onNodeWithContentDescription("完成第 2 组").assertDoesNotExist()
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("20")
+        compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("5")
+        compose.onNodeWithContentDescription("完成第 1 组").performClick()
+        compose.runOnIdle { assertEquals(1, session.doneCount) }
+        compose.onNodeWithContentDescription("完成第 2 组").performClick()
+        compose.runOnIdle { assertEquals(232.0, session.volume, 0.01) }
+        compose.onNodeWithText("20 kg × 5").performTouchInput { longClick() }
+        compose.onNodeWithText("取消完成").performClick()
+        compose.onNodeWithText("本动作第 1 组和后续已完成组都将回到未完成。").assertExists()
+        compose.onNodeWithText("确认").performClick()
+        compose.runOnIdle { assertEquals(0, session.doneCount) }
+        compose.onNodeWithContentDescription("完成第 1 组").assertExists()
+    }
+
+    @Test fun templateExpandsAfterThreeAndReordersWithoutChangingSource() {
+        val source = listOf("卧推", "飞鸟", "推举", "深蹲").mapIndexed { i, name ->
+            Move(i + 1L, name, "chest", sets = listOf(Lift("20", "5")))
+        }
+        var saved: List<Move>? = null
+        render { app -> PlanForm(app, "计划", source, false) { _, moves -> saved = moves } }
+        compose.onNodeWithText("深蹲").assertDoesNotExist()
+        compose.onNodeWithText("展开其余 1 个动作").performScrollTo().performClick()
+        compose.onNodeWithText("深蹲").performScrollTo().performClick()
+        compose.onNodeWithText("上移").performClick()
+        compose.onNodeWithText("A").performClick()
+        field("20").performTextReplacement("32.5")
+        compose.onNodeWithText("保存计划").performScrollTo().performClick()
+        compose.runOnIdle {
+            val moved = requireNotNull(saved)[2]
+            assertEquals("深蹲", moved.name)
+            assertEquals(1, moved.circuit)
+            assertEquals("32.5", moved.sets.single().weight)
+            assertEquals("20", source.last().sets.single().weight)
+        }
+    }
+
+    @Test fun emptyDurationAndCaloriesClearValuesAfterValidation() {
+        val data = json("title" to "爬楼", "calories" to 210)
+        val block = Move(null, "楼梯", "cardio", metric = "floors",
+            sets = listOf(Lift(floors = "10", seconds = 102)))
+        var saved: Obj? = null
+        render { app -> DetailForm(app, data, listOf(block)) { saved = it } }
+        field("210").performTextClearance()
+        field("01:42").performTextReplacement("01:67")
+        compose.onNodeWithText("保存修改").performScrollTo().performClick()
+        compose.onNodeWithText("组用时请按 01:42 填写").assertExists()
+        compose.runOnIdle { assertNull(saved) }
+        field("01:67").performTextClearance()
+        compose.onNodeWithText("保存修改").performScrollTo().performClick()
+        compose.runOnIdle {
+            val body = requireNotNull(saved)
+            val set = body.arr("blocks").getJSONObject(0).arr("sets").getJSONObject(0)
+            assertTrue(body.has("calories") && body.isNull("calories"))
+            assertTrue(set.has("durationSec") && set.isNull("durationSec"))
+            assertEquals(10, set.getInt("floors"))
+            assertEquals(0.0, set.getDouble("weight"), 0.0)
+            assertEquals(1, set.getInt("reps"))
+        }
+    }
+}

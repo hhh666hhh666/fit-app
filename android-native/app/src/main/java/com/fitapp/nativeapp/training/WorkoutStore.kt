@@ -85,7 +85,8 @@ internal suspend fun FitApp.changeTraining(
     if (starting) check(load("trash.restoring") == null) { "正在恢复其他训练，请先核对回收站" }
     val updated = map(state)
     store(WORKOUT_STATE, updated.encode())
-    setPref("activeWorkout", if (updated.active != null) "1" else "")
+    val activeFlag = if (updated.active != null) "1" else ""
+    if (pref("activeWorkout") != activeFlag) setPref("activeWorkout", activeFlag)
     updated
 }
 

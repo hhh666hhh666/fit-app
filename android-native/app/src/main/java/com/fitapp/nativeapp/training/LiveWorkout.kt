@@ -56,10 +56,12 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
     var flash by mutableStateOf<Pair<Int, Int>?>(null)
     var processing by mutableStateOf(false)
     val dirty get() = writing || issue.isNotEmpty()
-    val locked get() = submitting || state.pending != null
+    private var confirming by mutableStateOf(false)
+    private var failedTransition: (() -> Unit)? = null
+    val locked get() = submitting || state.pending != null || confirming
     private var expected = initial.version
 
-    fun edit(next: Workout, ack: (() -> Unit)? = null) {
+    fun edit(next: Workout) {
         if (locked) return
         work = next
         issue = ""
@@ -80,9 +82,42 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
             } finally {
                 writing = false
             }
-            if (issue.isBlank()) ack?.invoke()
         }
     }
+
+    // 组完成、撤销和暂停在 Room 写入成功后才切换界面。失败保留原动作和原始时刻供重试。
+    private fun transition(next: Workout, acknowledged: () -> Unit = {}) {
+        if (dirty || submitting || state.pending != null || processing) return
+        confirming = true
+        writing = true
+        app.run {
+            try {
+                val updated = app.changeTraining(expected) { it.update(next) }
+                expected = updated.version
+                state = updated
+                work = next
+                failedTransition = null
+                confirming = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                issue = "未保存到本机 · ${e.message ?: "请重试"}"
+                failedTransition = { transition(next, acknowledged) }
+            } finally { writing = false }
+            if (issue.isBlank()) acknowledged()
+        }
+    }
+
+    fun retry() {
+        val failed = failedTransition
+        if (failed == null) edit(work) else {
+            issue = ""
+            failed()
+        }
+    }
+
+    fun togglePause() = transition(work.pauseAt(System.currentTimeMillis()))
+    fun undo(index: Int) = transition(work.undo(index))
 
     fun complete(index: Int, pr: Boolean, feedback: () -> Unit) {
         if (dirty || locked || processing) return
@@ -91,7 +126,7 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
         val next = runCatching { row.complete(index, System.currentTimeMillis()) }
             .getOrElse { app.toast(it.message ?: "请检查本组数据"); return }
         // 先持久化下一动作，再短暂展示刚完成的组。退到后台不会丢失进度。
-        edit(next) {
+        transition(next) {
             flash = prior to index
             processing = true
             feedback()
@@ -235,9 +270,8 @@ private fun SessionClock(model: LiveDraft) {
         }
     }
     val w = model.work
-    Line(Modifier.clip(CircleShape).clickable {
-        val latest = model.work
-        model.edit(latest.pauseAt(System.currentTimeMillis()))
+    Line(Modifier.clip(CircleShape).clickable(enabled = !model.dirty && !model.processing) {
+        model.togglePause()
     }.background(Surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Box(Modifier.size(8.dp).background(if (w.paused) Muted else Accent, CircleShape))
         Num(workoutClock(w.seconds(now)), size = 21)
@@ -282,7 +316,7 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
         }
         if (model.issue.isNotBlank()) Line {
             Label(model.issue, Modifier.weight(1f), size = 13, color = Danger)
-            Chip("重试") { model.edit(model.work) }
+            Chip("重试") { model.retry() }
         }
         if (w.clockWarning) Label("设备时间发生变化，请核对时长", color = Danger, size = 13)
         if (w.paused) Label("已暂停 · 恢复计时后可继续录入", color = Muted, bold = true)
@@ -312,7 +346,7 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
                         model.complete(n, record) {
                             feedback.performHapticFeedback(if (record) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
                         }
-                    }, onUndo = { model.edit(model.work.undo(it)) })
+                    }, onUndo = model::undo)
                 if (editable) Line {
                     Chip("＋ 动作") { add = true }
                     Chip("编辑本次") { if (!model.dirty) app.go("plan-edit", arg = "live") }
@@ -353,7 +387,7 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
 }
 
 @Composable
-private fun SessionMoveCard(
+internal fun SessionMoveCard(
     app: FitApp, move: Move, active: Int, records: Set<Int>, flash: Int?, editable: Boolean, saved: Boolean,
     onChange: (Move) -> Unit, onComplete: (Int) -> Unit, onUndo: (Int) -> Unit
 ) {

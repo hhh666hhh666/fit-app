@@ -1,0 +1,72 @@
+package com.fitapp.nativeapp
+
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.nio.ByteBuffer
+
+class ContractTest {
+    @Test fun envelopeAndDates() {
+        val item=Protocol.decode(200,"""{"code":0,"data":{"extra":1,"maybe":null}}""") as Obj
+        assertEquals("default",item.str("maybe","default"))
+        assertEquals(1,item.getInt("extra"))
+        assertEquals(localTimestamp("2026-10-01T12:13:14"),localTimestamp("2026-10-01 12:13:14"))
+        assertEquals("dev",clientVersion(true,"1.2.3"))
+        assertEquals("1.2.3",clientVersion(false,"1.2.3"))
+        assertEquals(-1,assertThrows(ApiError::class.java){ Protocol.decode(200,"{}") }.code)
+        assertEquals(403,assertThrows(ApiError::class.java){ Protocol.decode(403,"") }.code)
+    }
+
+    @Test fun imageAuthAndOperationHeaders() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Type","application/json").setBody("""{"code":401}"""))
+            val target=File.createTempFile("remote","part")
+            try {
+                val api=Transport(server.url("/api").toString())
+                val error=assertThrows(ApiError::class.java) { runBlocking { api.download("test","/diet/photos/1",target) } }
+                assertEquals(401,error.code)
+                assertEquals(0L,target.length())
+                val request=server.takeRequest()
+                assertEquals("/api/diet/photos/1",request.path)
+                assertEquals("Bearer test",request.getHeader("Authorization"))
+                assertEquals("ANDROID",request.getHeader("X-Client-Type"))
+                assertNotNull(request.getHeader("X-Operation-Id"))
+            } finally { target.delete() }
+        }
+    }
+
+    @Test fun cropsAndQualityBoundaries() {
+        val box=cropBox(1500,3000,2f,1.2f,-1f)
+        assertEquals(750,box.getInt("size"))
+        assertEquals(750,box.getInt("x"))
+        assertEquals(0,box.getInt("y"))
+        assertEquals("small",originalMode(json(),2097152,true))
+        assertNull(originalMode(json(),2097153,true))
+        assertNull(originalMode(json("smallPhotoOriginal" to false),1,true))
+        assertEquals("lossless",originalMode(json("photoQuality" to "lossless"),30000000,true))
+    }
+
+    @Test fun motionReplacementPreservesTailAndRejectsCorruption() {
+        val files=List(3) { File.createTempFile("motion",".jpg") }
+        val (source,jpeg,result)=files
+        try {
+            val cover=byteArrayOf(-1,-40,-1,-38,1,2,-1,-39)
+            val video=ByteBuffer.allocate(28).apply {
+                putInt(8);putInt(0x66747970);putInt(8);putInt(0x6d6f6f76)
+                putInt(12);putInt(0x6d646174);putInt(12345)
+            }.array()
+            source.writeBytes(cover+video)
+            jpeg.writeBytes(cover)
+            assertNull(inspectMotion(jpeg))
+            val clip=Clip(cover.size.toLong(),video.size.toLong(),"100000")
+            clip.pack(source,jpeg,result)
+            val packed=inspectMotion(result)!!
+            assertEquals(clip.timestamp,packed.timestamp)
+            assertArrayEquals(video,result.readBytes().copyOfRange(packed.start.toInt(),result.length().toInt()))
+            result.appendBytes(byteArrayOf(0))
+            assertThrows(IllegalArgumentException::class.java){inspectMotion(result)}
+        } finally { files.forEach { it.delete() } }
+    }
+}
