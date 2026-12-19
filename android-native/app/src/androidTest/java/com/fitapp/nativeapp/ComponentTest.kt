@@ -1,0 +1,48 @@
+package com.fitapp.nativeapp
+
+import android.net.Uri
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.*
+
+class ComponentTest {
+    @get:Rule val ui=createComposeRule()
+
+    @Test fun themeAndScanStayConsistentInSheets() {
+        val app=(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
+        ui.waitUntil(15000) { app.ready }
+        Assume.assumeTrue(app.userId==0L && app.uploads.isEmpty())
+        val task=Upload("/food-recognition",Uri.EMPTY,"营养表",emptyMap(),"test",true,"test",{},{}).apply {
+            state="上传中"
+            percent=42
+        }
+        var sheet by mutableStateOf(false)
+        try {
+            ui.runOnUiThread { app.uploads.add(task) }
+            ui.setContent {
+                FitTheme {
+                    CompositionLocalProvider(LocalPanelApp provides app) {
+                        if(app.sheetHosts.isEmpty()) UploadPanel(app)
+                        if(sheet) Sheet("当前餐次",{sheet=false}) { Label("选择图片") }
+                    }
+                }
+            }
+            Assert.assertEquals(0xffd9521b.toInt(),Accent.toArgb())
+            Assert.assertEquals(0xff1d1d1f.toInt(),Ink.toArgb())
+            ui.onNodeWithText("上传 0/1 · 42%").assertIsDisplayed()
+            ui.runOnIdle { sheet=true }
+            ui.onNodeWithText("当前餐次").assertIsDisplayed()
+            ui.onNodeWithText("上传 0/1 · 42%").performClick()
+            ui.runOnIdle { task.state="识别中" }
+            ui.onNodeWithText("正在识别").assertIsDisplayed()
+            ui.onNodeWithText("营养表 · 识别中").assertIsDisplayed()
+            ui.onNodeWithText("%",substring=true).assertDoesNotExist()
+            ui.onNodeWithText("正在识别").performClick()
+            ui.runOnIdle { sheet=false }
+            ui.onNodeWithText("正在识别").assertIsDisplayed()
+        } finally { ui.runOnUiThread { app.uploads.remove(task) } }
+    }
+}
