@@ -51,13 +51,13 @@ private suspend fun resumeSnapshot(app:FitApp, raw:String) {
     if (hasWorkout(app)) { app.toast("请先结束当前训练，再恢复这一场"); return }
     try {
         val data=receivedPayload(raw)
+        // The training transaction removes the receipt and marker atomically.
         restoreTraining(app,data)
-        app.store(receivedKey,null)
-        app.store(restoringKey,null)
         app.toast("训练已恢复，可从底栏继续")
     } catch(e:CancellationException) {
         throw e
     } catch(_:Exception) {
+        app.store(restoringKey,null)
         app.toast("暂时无法恢复，已在本机保留快照")
     }
 }
@@ -76,6 +76,8 @@ internal fun TrashPage(app:FitApp) {
     var loaded by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var storageError by remember { mutableStateOf(false) }
+    var pending by remember { mutableIntStateOf(0) }
+    var checking by remember { mutableStateOf(false) }
     var actionFailed by remember { mutableStateOf(false) }
     // Remain usable after a local storage failure without requesting another server restore.
     val key=app.userId to app.epoch
@@ -86,7 +88,14 @@ internal fun TrashPage(app:FitApp) {
         try {
             snapshot=app.load(receivedKey)
             unknown=app.load(restoringKey)
-            flushWorkouts(app)
+            pending=app.readWorkout().abandoned.size
+            if(pending>0) {
+                checking=true
+                try {
+                    flushWorkouts(app)
+                    pending=app.readWorkout().abandoned.size
+                } finally { checking=false }
+            }
         } catch(e:CancellationException) {
             throw e
         } catch(_:Exception) {
@@ -120,6 +129,11 @@ internal fun TrashPage(app:FitApp) {
         Chip("清空") { if(!busy) action="清空" }
     }) {
         Label("记录保留 30 天，过期后自动删除。长按可多选。",color=Muted,size=13)
+        if(pending>0) Glass {
+            Label("本机还有 $pending 场未传至回收站的训练",color=Muted)
+            if(checking) Label("正在补传…",color=Accent)
+            else Chip("重新补传") { retry++ }
+        }
         if(storageError || actionFailed) Glass {
             Label("部分结果未确认，请核对列表。",color=Danger)
             Chip("重新读取") { retry++ }
@@ -129,6 +143,7 @@ internal fun TrashPage(app:FitApp) {
             Chip("重试本机保存") { mutate {
                 app.store(receivedKey,memory)
                 receivedMemory.remove(key)
+                resumeSnapshot(app,memory)
             } }
         } else if (snapshot!=null) Glass {
             Label("本机有一份尚未恢复的训练快照",bold=true)
@@ -206,7 +221,7 @@ internal fun TrashPage(app:FitApp) {
             else mutate {
                 val payload=json("ids" to ids)
                 when(method){
-                    "放弃快照" -> { app.store(receivedKey,null); app.store(restoringKey,null) }
+                    "放弃快照" -> app.storeAll(mapOf(receivedKey to null,restoringKey to null))
                     "清空" -> { app.post("/trash/clear"); page=0 }
                     "永久删除" -> { app.post("/trash/purge",payload); page=0 }
                     "恢复" -> {
