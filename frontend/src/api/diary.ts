@@ -28,6 +28,7 @@ export interface DiaryPayload {
 }
 
 export interface DiaryAlbumPhoto {
+  motion?: boolean
   id: number
   sizeBytes: number
   createdAt: string

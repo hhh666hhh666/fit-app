@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
 
     /** 走「拍照」时的输出地址；相册结果不经过它（用于区分二者判断）。 */
     private Uri cameraOutputUri;
+    private PhotoSaver photoSaver;
 
     /**
      * 状态栏（含挖孔）高度，单位是 CSS px（物理像素 ÷ density）。H5 经
@@ -122,10 +123,16 @@ public class MainActivity extends Activity {
 
         // H5 可调的壳能力（目前只有震动），见 ShellBridge
         webView.addJavascriptInterface(new ShellBridge(this), "FitShell");
+        photoSaver = new PhotoSaver(this, webView, siteRoot());
 
         // 站点内的跳转留在 App 内，不抛去系统浏览器；虚拟域的请求交给 LocalWeb
         assetLoader = LocalWeb.loader(this);
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                photoSaver.cancel();
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 // 非虚拟域（线上地址、API）返回 null ＝ 不拦截，交回网络
@@ -377,6 +384,10 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == PhotoSaver.CREATE_DOCUMENT) {
+            photoSaver.selected(resultCode == RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
         if (requestCode == REQ_FILE_CHOOSER) {
             Uri[] results = null;
             if (resultCode == RESULT_OK) {
@@ -396,6 +407,12 @@ public class MainActivity extends Activity {
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    protected void onDestroy() {
+        photoSaver.close();
+        super.onDestroy();
     }
 
     @Override

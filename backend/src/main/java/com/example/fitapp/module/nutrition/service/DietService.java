@@ -539,7 +539,9 @@ public class DietService {
     public List<MealPhoto> album(Long userId, Integer offset, Integer limit) {
         int size = (limit == null || limit < 1) ? 60 : Math.min(limit, 200);
         int start = (offset == null || offset < 0) ? 0 : offset;
-        return mealPhotoMapper.selectAlbum(userId, start, size);
+        List<MealPhoto> photos = mealPhotoMapper.selectAlbum(userId, start, size);
+        photos.forEach(p -> p.setMotion(photoStorage.isMotion(p.getPath(), p.getMime())));
+        return photos;
     }
 
     /** 上限的展示文案（GB，最多一位小数）。 */
@@ -570,12 +572,19 @@ public class DietService {
 
     /** 某一餐的全部照片（只出元数据），按上传先后。 */
     public List<MealPhoto> mealPhotos(Long userId, String dateStr, String meal) {
-        return mealPhotoMapper.selectList(Wrappers.<MealPhoto>lambdaQuery()
-                .select(MealPhoto::getId, MealPhoto::getLogDate, MealPhoto::getMeal, MealPhoto::getSizeBytes)
+        List<MealPhoto> photos = mealPhotoMapper.selectList(Wrappers.<MealPhoto>lambdaQuery()
+                .select(MealPhoto::getId, MealPhoto::getLogDate, MealPhoto::getMeal, MealPhoto::getSizeBytes,
+                        MealPhoto::getPath, MealPhoto::getMime)
                 .eq(MealPhoto::getUserId, userId)
                 .eq(MealPhoto::getLogDate, parseDate(dateStr))
                 .eq(MealPhoto::getMeal, meal)
                 .orderByAsc(MealPhoto::getId));
+        for (MealPhoto p : photos) {
+            p.setMotion(photoStorage.isMotion(p.getPath(), p.getMime()));
+            p.setPath(null);
+            p.setMime(null);
+        }
+        return photos;
     }
 
     /**

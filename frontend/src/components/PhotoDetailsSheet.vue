@@ -4,7 +4,8 @@ import FtSheet from '@/components/FtSheet.vue'
 import { getPhotoDetails, type PhotoDetails } from '@/api/nutrition'
 import { QUALITY_LABEL, readCameraInfo, type CameraInfo } from '@/utils/photo-upload'
 
-const props = defineProps<{ kind: 'diet' | 'diary'; id: number; url?: string | null }>()
+import type { MotionDetails } from '@/utils/useMotion'
+const props = defineProps<{ kind: 'diet' | 'diary'; id: number; url?: string | null; motion?: MotionDetails }>()
 defineEmits<{ close: [] }>()
 const detail = ref<PhotoDetails>()
 const camera = ref<CameraInfo>({})
@@ -61,8 +62,14 @@ const groups = computed<Group[]>(() => {
     lossless: '无损档',
     small: `未超过 ${info?.thresholdMb} MB`,
     noSaving: '压缩后体积未减小',
+    motionFallback: '保护实况，保留原件',
     jpeg: '未跳过'
   }
+  const m = props.motion
+  const live: Group[] = m ? [{ title: '实况照片', rows: [
+    ['实况时长', m.duration ? m.duration.toFixed(2) + ' 秒' : undefined],
+    ['视频分辨率', m.dimensions], ['视频编码', m.codec], ['音轨', m.audio ? '有' : '无']
+  ] }] : []
   return [
     { title: '文件', rows: [
       ['原文件名', info?.fileName],
@@ -72,9 +79,10 @@ const groups = computed<Group[]>(() => {
       ['像素数', dim && (dim.width * dim.height).toLocaleString()],
       ['上传时间', data.createdAt?.replace('T', ' ').slice(0, 19)]
     ] },
+    ...live,
     { title: '上传处理', rows: [
       ['画质档位', info && QUALITY_LABEL[info.quality]],
-      ['实际处理', info && (info.action === 'jpeg' ? 'JPEG 压缩' : '原图直传')],
+      ['实际处理', info && (info.action === 'jpeg' ? (m ? '仅压缩封面' : 'JPEG 压缩') : '原图直传')],
       ['跳过压缩原因', info && reason[info.action]],
       ['JPEG 参数', info && (info.jpegQuality ? (info.jpegQuality / 100).toFixed(2) : '不适用')],
       ['原始分辨率', original],

@@ -121,7 +121,7 @@ async function save() {
       <!-- 图片压缩 -->
       <view class="glass block">
         <text class="card-title">图片上传压缩</text>
-        <text class="block__hint">适用于餐照和日记图片，仅影响之后的上传。</text>
+        <text class="block__hint">仅影响之后上传的餐照和日记图片。实况照片只压缩封面，保留视频和现场声音。无法安全压缩时会上传原图，可能包含位置。</text>
         <view
           v-for="q in QUALITIES"
           :key="q.key"

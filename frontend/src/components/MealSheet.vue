@@ -30,6 +30,7 @@ import {
 } from '@/api/nutrition'
 import { choosePhoto, compress, deletePhoto, fetchMealPhoto, pickAndUploadPhotos } from '@/utils/photo'
 import PhotoViewer from '@/components/PhotoViewer.vue'
+import MotionBadge from '@/components/MotionBadge.vue'
 import ComboEditSheet from '@/components/ComboEditSheet.vue'
 import FoodRow from '@/components/FoodRow.vue'
 import RecognizeHint from '@/components/RecognizeHint.vue'
@@ -335,10 +336,12 @@ function viewPhoto(i: number) {
 
 async function loadOriginal(i: number) {
   const p = photos.value[i]
-  viewer.value.index = i
-  if (!p || viewer.value.urls[i]) return
+  const current = viewer.value
+  current.urls[current.index] = null
+  current.index = i
+  if (!p) return
   const { url } = await fetchMealPhoto(p.id, false)
-  if (viewer.value.show) viewer.value.urls[i] = url
+  if (viewer.value === current && current.show && current.index === i) current.urls[i] = url
 }
 
 function closeViewer() {
@@ -1194,6 +1197,7 @@ const unitText = (f: { unit?: string | null }) => (f.unit === 'ml' ? 'ml' : 'g')
             <view v-if="photos.length" class="photo__grid">
               <view v-for="(p, i) in photos" :key="p.id" class="photo__cell" role="button" @click="viewPhoto(i)">
                 <image v-if="thumbs[p.id]" class="photo__img" :src="thumbs[p.id]" mode="aspectFill" />
+                <MotionBadge v-if="p.motion" />
               </view>
               <view class="photo__add" role="button" aria-label="再加几张照片" @click="shoot">
                 <FtIcon name="plus" :size="18" :stroke="2" />
@@ -1627,6 +1631,7 @@ const unitText = (f: { unit?: string | null }) => (f.unit === 'ml' ? 'ml' : 'g')
 }
 
 .photo__cell {
+  position: relative;
   background: $app-surface-2;
 }
 
@@ -1652,7 +1657,7 @@ const unitText = (f: { unit?: string | null }) => (f.unit === 'ml' ? 'ml' : 'g')
   display: flex;
   align-items: center;
   border-radius: $radius-pill;
-  background: $viewer-chip;
+  background: $viewer-scrim;
   font-size: $text-base;
   font-weight: $weight-bold;
   color: $viewer-ink;

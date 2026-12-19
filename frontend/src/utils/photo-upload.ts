@@ -1,3 +1,5 @@
+import { inspectMotion, packMotion } from './motion-photo.ts'
+
 /** 餐照与日记共用。识别另走固定尺寸的 compress。 */
 export type PhotoQuality = 'lossless' | 'high' | 'medium' | 'low'
 export const DEFAULT_SMALL_MB = 2
@@ -20,7 +22,7 @@ export interface CameraInfo {
 export interface UploadInfo extends CameraInfo {
   fileName?: string
   quality: PhotoQuality
-  action: 'lossless' | 'small' | 'noSaving' | 'jpeg'
+  action: 'lossless' | 'small' | 'noSaving' | 'jpeg' | 'motionFallback'
   thresholdMb?: number
   originalBytes: number
   originalWidth?: number
@@ -83,8 +85,19 @@ export async function prepareUpload(original: Blob, settings: UploadSettings, en
   }
   const edge = quality === 'low' ? LOW_EDGE : Infinity
   const jpegQuality = JPEG_QUALITY[quality]
-  const { blob, width, height } = await encode(original, jpegQuality / 100, edge)
-  if (canKeep && blob.size >= original.size && Math.max(width, height) <= edge) {
+  const fallback = () => result(original, { ...base, action: 'motionFallback' })
+  const motion = await inspectMotion(original).catch(() => 'unknown' as const)
+  if (motion === 'unknown') return fallback()
+  let encoded
+  try {
+    const cover = await encode(motion?.cover ?? original, jpegQuality / 100, edge)
+    encoded = motion ? { ...cover, blob: await packMotion(cover.blob, motion) } : cover
+  } catch (error) {
+    if (motion) return fallback()
+    throw error
+  }
+  const { blob, width, height } = encoded
+  if (canKeep && blob.size >= original.size && (motion || Math.max(width, height) <= edge)) {
     return result(original, { ...base, action: 'noSaving' })
   }
   return result(blob, {

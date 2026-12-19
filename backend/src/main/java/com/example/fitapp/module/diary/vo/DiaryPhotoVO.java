@@ -10,5 +10,6 @@ public class DiaryPhotoVO {
 
     private Long id;
     private Integer sizeBytes;
+    private boolean motion;
     private LocalDateTime createdAt;
 }

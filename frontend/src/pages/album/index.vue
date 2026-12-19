@@ -6,6 +6,8 @@ import { listDiaryAlbum } from '@/api/diary'
 import { deleteDiaryPhoto, deletePhoto, fetchDiaryPhoto, fetchMealPhoto } from '@/utils/photo'
 import PhotoDetailsSheet from '@/components/PhotoDetailsSheet.vue'
 import PhotoViewer from '@/components/PhotoViewer.vue'
+import MotionBadge from '@/components/MotionBadge.vue'
+import type { MotionDetails } from '@/utils/useMotion'
 import FtEmpty from '@/components/FtEmpty.vue'
 import FtPageHeader from '@/components/FtPageHeader.vue'
 import { ensureLogin } from '@/utils/guard'
@@ -34,6 +36,7 @@ const TABS: { key: AlbumTab; label: string }[] = [
 
 /** 一张照片；meal 为空的是日记图片（按上传日期分组）。 */
 interface AlbumRow {
+  motion?: boolean
   id: number
   date: string
   meal?: MealKey
@@ -50,12 +53,13 @@ const thumbs = ref<Record<string, string>>({})
 
 /** 看大图：urls 与 rows 一一对应，未加载的位置为 null。 */
 const detailsOpen = ref(false)
+const motion = ref<MotionDetails>()
 const viewer = ref({ show: false, index: 0, urls: [] as (string | null)[] })
 
 const currentPhoto = computed(() => rows.value[viewer.value.index])
 
 onShow(() => {
-  if (!ensureLogin()) return
+  if (!ensureLogin() || viewer.value.show) return
   void reload()
 })
 
@@ -69,10 +73,10 @@ function switchTab(t: AlbumTab) {
 async function fetchPage(offset: number): Promise<AlbumRow[]> {
   if (tab.value === 'meal') {
     const list = await listAlbum(offset, PAGE_SIZE)
-    return list.map((r) => ({ id: r.id, date: r.logDate, meal: r.meal }))
+    return list.map((r) => ({ id: r.id, date: r.logDate, meal: r.meal, motion: r.motion }))
   }
   const list = await listDiaryAlbum(offset, PAGE_SIZE)
-  return list.map((r) => ({ id: r.id, date: r.createdAt.slice(0, 10) }))
+  return list.map((r) => ({ id: r.id, date: r.createdAt.slice(0, 10), motion: r.motion }))
 }
 
 function keyOf(r: AlbumRow) {
@@ -159,12 +163,14 @@ function openViewer(r: AlbumRow) {
 async function loadOriginal(i: number) {
   const r = rows.value[i]
   const current = viewer.value
-  if (!r || !current.show || current.urls[i]) return
+  if (!r || !current.show) return
   const { url } = r.meal ? await fetchMealPhoto(r.id, false) : await fetchDiaryPhoto(r.id, false)
-  if (viewer.value === current && current.show) current.urls[i] = url
+  if (viewer.value === current && current.show && current.index === i) current.urls[i] = url
 }
 
 function onViewerChange(i: number) {
+  // 大图可能已被缓存淘汰，返回上一张时重新按 key 取有效地址。
+  viewer.value.urls[viewer.value.index] = null
   viewer.value.index = i
   void loadOriginal(i)
 }
@@ -242,6 +248,7 @@ function dateText(iso: string): string {
           <view class="grid">
             <view v-for="r in g.items" :key="r.id" class="cell" role="button" @click="openViewer(r)">
               <image v-if="thumbs[keyOf(r)]" class="cell__img" :src="thumbs[keyOf(r)]" mode="aspectFill" />
+              <MotionBadge v-if="r.motion" />
               <text v-if="r.meal" class="cell__tag" :class="'cell__tag--' + r.meal">{{ MEAL_LABEL[r.meal] }}</text>
             </view>
           </view>
@@ -264,6 +271,8 @@ function dateText(iso: string): string {
         :caption="viewerCaption"
         @close="closeViewer"
         @change="onViewerChange"
+        @motion="motion = $event"
+        :obscured="detailsOpen"
       >
         <view class="vw-action" role="button" @click="detailsOpen = true">详情</view>
         <view class="vw-action" role="button" @click="removeCurrent">删除</view>
@@ -276,6 +285,7 @@ function dateText(iso: string): string {
         :kind="currentPhoto.meal ? 'diet' : 'diary'"
         :id="currentPhoto.id"
         :url="viewer.urls[viewer.index]"
+        :motion="motion"
         @close="detailsOpen = false"
       />
     </Transition>
@@ -389,7 +399,7 @@ function dateText(iso: string): string {
   display: flex;
   align-items: center;
   border-radius: $radius-pill;
-  background: $viewer-chip;
+  background: $viewer-scrim;
   font-size: $text-base;
   font-weight: $weight-bold;
   color: $viewer-ink;

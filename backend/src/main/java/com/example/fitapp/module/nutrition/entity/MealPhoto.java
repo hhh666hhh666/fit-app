@@ -34,6 +34,9 @@ public class MealPhoto {
 
     private Integer sizeBytes;
 
+    @TableField(exist = false)
+    private Boolean motion;
+
     @TableField(typeHandler = JacksonTypeHandler.class)
     private PhotoUploadInfo uploadInfo;
 

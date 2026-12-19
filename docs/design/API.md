@@ -60,6 +60,8 @@
 
 ## 照片上传与详情
 
+餐照列表、指定餐次照片和日记相册条目新增布尔值 `motion`，仅作实况标识提示。旧服务端缺失该值时仍按实际文件播放。`info.action` 新增 `motionFallback` 表示为保护实况而回退到原件。成功压缩封面仍记 `jpeg`。现有详情和二进制接口不变。见 [ADR 0080](../adr/0080-motion-photo.md)。
+
 [ADR 0071](../adr/0071-photo-upload-details.md)。账号设置的新增字段见 `SettingDTO`。旧客户端省略时保留已有偏好。餐照和日记的上传表单可附带 JSON 部件 `info`（`common.PhotoUploadInfo`），上传结果仍返回图片 ID。缺失、无法解析、超长或与实际文件冲突的 `info` 按未提供处理。文件类型、大小、配额和权限仍按原规则校验。详情分别通过 `GET /api/diet/photos/{id}/details` 和 `GET /api/diary/photos/{id}/details` 读取，仅限本人。`common.PhotoDetailVO` 的文件类型和大小取存储记录。没有可用的展示信息时省略 `uploadInfo`。
 
 ## 日记接口

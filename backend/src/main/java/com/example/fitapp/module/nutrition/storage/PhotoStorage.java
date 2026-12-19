@@ -99,6 +99,10 @@ public class PhotoStorage {
         return readOrNull(root.resolve(relKey + "." + extOf(mime)));
     }
 
+    public boolean isMotion(String relKey, String mime) {
+        return relKey != null && "image/jpeg".equals(mime) && MotionPhoto.detect(imageFile(relKey, mime));
+    }
+
     /** 原图文件；不存在返回 null。取原图走它流式返回，不经内存（ADR 0051）。 */
     public Path imageFile(String relKey, String mime) {
         Path p = root.resolve(relKey + "." + extOf(mime));

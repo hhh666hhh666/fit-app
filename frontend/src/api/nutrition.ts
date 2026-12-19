@@ -627,6 +627,7 @@ export function getStorage() {
 
 /** 相册里的一条（只有元数据；图片数据走缩略图 / 原图接口）。 */
 export interface AlbumPhoto {
+  motion?: boolean
   id: number
   logDate: string
   meal: MealKey
