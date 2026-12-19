@@ -17,6 +17,7 @@ import FtButton from '@/components/FtButton.vue'
 import FtIcon from '@/components/FtIcon.vue'
 import FtPageHeader from '@/components/FtPageHeader.vue'
 import { ask } from '@/utils/confirm'
+import { convertEnergy } from '@/utils/energy'
 import { PORTION_UNITS, portionUnit } from '@/utils/diet'
 
 // ── 食物新增 / 编辑 / 复制为自定义（营养 45 项：主组必填 ＋ 五类折叠；另有扩展字段 GI，常显）──
@@ -64,6 +65,26 @@ const form = reactive<Record<string, string>>({
 
 /** 每 100g 热量的合理上限：纯油脂约 900 kcal，超过就在保存前提醒一次（每 100ml 不提醒）。 */
 const KCAL_PER100G_MAX = 900
+
+const energyUnits = ['大卡', '千焦'] as const
+const energyUnit = ref<typeof energyUnits[number]>('大卡')
+function chooseEnergyUnit() {
+  uni.showActionSheet({
+    itemList: ['大卡（kcal）', '千焦（kJ）'],
+    success: ({ tapIndex }) => { energyUnit.value = energyUnits[tapIndex] }
+  })
+}
+
+// 表单、每份预览和保存始终用大卡。保留手输的千焦原文，包括小数点等输入中间态。
+const typedKj = ref<string | null>(null)
+const kj = computed(() => typedKj.value ?? convertEnergy(form.kcal, '千焦'))
+const energy = computed({
+  get: () => energyUnit.value === '大卡' ? form.kcal : kj.value,
+  set(value: string) {
+    typedKj.value = energyUnit.value === '千焦' ? value : null
+    form.kcal = energyUnit.value === '千焦' ? convertEnergy(value, '大卡') : value
+  }
+})
 
 /** 当前填的常用份份量（正数才有效）。 */
 function servingAmount(): number | null {
@@ -173,6 +194,7 @@ function fillForm(f: FoodPayload) {
   form.name = f.name ?? ''
   form.aliases = (f.aliases ?? []).join('、')
   form.unit = f.unit
+  typedKj.value = null
   form.kcal = toStr(f.kcal)
   form.protein = toStr(f.protein)
   form.fat = toStr(f.fat)
@@ -366,7 +388,7 @@ function buildPayload(): FoodPayload | null {
   const main: Record<string, number> = {}
   for (const r of required) {
     const v = numOrNull(r.key)
-    if (v == null) {
+    if (v === null) {
       uni.showToast({ title: `${r.label}不能为空`, icon: 'none' })
       return null
     }
@@ -517,7 +539,7 @@ async function save() {
         <text class="block__title">常用份（可选）</text>
         <view class="fld fld--col">
           <text class="fld__label">按什么算一份</text>
-          <view class="units">
+          <view class="portion-units">
             <text
               v-for="u in PORTION_UNITS"
               :key="u"
@@ -579,10 +601,22 @@ async function save() {
       <!-- 主组（必填） -->
       <view class="glass block">
         <text class="block__title">主要营养（每 100{{ form.unit === 'ml' ? 'ml' : 'g' }}，必填）</text>
-        <view class="fld">
-          <text class="fld__label">热量（大卡）<text v-if="isMissing('kcal')" class="fld__warn"> 待补</text><text v-else-if="isUncertain('kcal')" class="fld__warn"> 待核对</text></text>
-          <input v-model="form.kcal" type="digit" class="fld__input ft-num" placeholder="–" placeholder-class="ph" />
-          <text v-if="perServing('kcal')" class="fld__per ft-num">{{ perServing('kcal') }}</text>
+        <view class="fld energy-field">
+          <view class="energy-row">
+            <text class="fld__label">热量<text v-if="isMissing('kcal')" class="fld__warn"> 待补</text><text v-else-if="isUncertain('kcal')" class="fld__warn"> 待核对</text></text>
+            <input v-model="energy" type="digit" class="fld__input ft-num" :aria-label="'热量（' + energyUnit + '）'" placeholder="–" placeholder-class="ph" />
+            <view
+              class="energy-unit" role="button" tabindex="0" :aria-label="'切换热量单位，当前为' + energyUnit"
+              @click="chooseEnergyUnit" @keydown.enter="chooseEnergyUnit" @keydown.space.prevent="chooseEnergyUnit"
+            >
+              <text>{{ energyUnit }}</text>
+              <FtIcon name="chevron-down" :size="14" :stroke="2" />
+            </view>
+          </view>
+          <text v-if="form.kcal && Number.isFinite(Number(form.kcal))" class="energy-preview">
+            ≈ {{ energyUnit === '千焦' ? form.kcal + ' 大卡' : kj + ' 千焦' }}
+            <template v-if="perServing('kcal')"> · {{ perServing('kcal') }} 大卡</template>
+          </text>
         </view>
         <view class="fld">
           <text class="fld__label">蛋白质（g）<text v-if="isMissing('protein')" class="fld__warn"> 待补</text><text v-else-if="isUncertain('protein')" class="fld__warn"> 待核对</text></text>
@@ -854,13 +888,13 @@ async function save() {
   gap: 16rpx;
 }
 
-.units {
+.portion-units {
   display: flex;
   flex-wrap: wrap;
   gap: 12rpx;
 }
 
-.unit {
+.portion-units .unit {
   @include press(dim);
   min-width: 56rpx;
   padding: 10rpx 22rpx;
@@ -883,6 +917,39 @@ async function save() {
   background: $app-surface;
   font-size: $text-md;
   color: $app-ink;
+}
+
+.energy-field {
+  flex-direction: column;
+  align-items: stretch;
+  padding-block: $energy-padding;
+}
+
+.energy-row {
+  display: flex;
+  align-items: center;
+}
+
+.energy-row .fld__input {
+  min-width: 0;
+}
+
+.energy-unit {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-left: $energy-gap;
+  gap: $energy-icon-gap;
+  font-size: $text-base;
+  color: $app-ink-muted;
+  @include press(dim);
+}
+
+.energy-preview {
+  padding-bottom: $energy-gap;
+  text-align: right;
+  font-size: $text-sm;
+  color: $app-ink-muted;
 }
 
 .fld__label {

@@ -124,7 +124,7 @@ function onTapExercise(e: ExerciseItem) {
     uni.navigateTo({ url: `/pages/exercise-detail/index?id=${e.id}` })
     return
   }
-  pick.pick({ id: e.id, name: e.name, muscle: e.muscle })
+  pick.pick({ id: e.id, name: e.name, muscle: e.muscle, metric: e.metric })
   uni.navigateBack()
 }
 
@@ -303,7 +303,7 @@ async function confirmCreate() {
       <view class="glass elist">
         <view class="elist__head">
           <text class="elist__count">{{ sectTitle }}</text>
-          <text v-if="picking" class="elist__tip">点选即加入计划</text>
+          <text v-if="picking" class="elist__tip">点选动作后返回</text>
           <text v-else-if="!selectMode" class="elist__tip">长按自定义或已下架的动作可批量删除</text>
         </view>
         <view

@@ -3,6 +3,9 @@ import { computed, nextTick, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { createPlan, deletePlan, getPlan, updatePlan } from '@/api/plan'
 import type { PlanSavePayload } from '@/api/plan'
+import { useTrainingStore } from '@/stores/training'
+import type { Session } from '@/utils/session'
+import { applySessionPlan, sessionRows, type PlanRow as Row, type SetTarget } from '@/utils/session-plan'
 import { usePickStore } from '@/stores/pick'
 import { muscleLabel } from '@/utils/format'
 import { formatSetTargets, targetModeOf } from '@/utils/plan-target'
@@ -17,25 +20,10 @@ import { ask, TRASH_HINT } from '@/utils/confirm'
 
 // ── 计划编辑/新建（晴窗，ADR 0041）──
 
-/** 一组的目标：三项都可空（只记次数、只记重量、只记层数都合法）。 */
-interface SetTarget {
-  reps: number | null
-  weight: number | null
-  /** 该组目标层数：仅爬楼（`metric = floors`）使用（ADR 0031）。 */
-  floors: number | null
-}
-
-interface Row {
-  exerciseId: number
-  name: string
-  muscle: string
-  /** 记录口径（`floors`＝爬楼）；新建动作时未知，判有氧用肌群兜底。 */
-  metric: string | null
-  /** 逐组目标；**长度即组数**，空数组＝不设目标（ADR 0027）。 */
-  sets: SetTarget[]
-  /** 循环组号；null＝不参与循环（ADR 0028）。 */
-  circuitNo: number | null
-}
+const training = useTrainingStore()
+const sessionMode = ref(false)
+let editingSession: Session | null = null
+let replacing: number | null = null
 
 const MAX_SETS = 20
 const ACTION_PREVIEW_COUNT = 3
@@ -56,6 +44,19 @@ const isEdit = computed(() => editId.value != null)
 
 onLoad((query) => {
   const q = (query || {}) as Record<string, string | undefined>
+  if (q.session === '1') {
+    sessionMode.value = true
+    editingSession = training.editing
+    training.editing = null
+    if (!editingSession) {
+      uni.redirectTo({ url: '/pages/session/index' })
+      return
+    }
+    name.value = editingSession.title
+    rows.value = sessionRows(editingSession)
+    expanded.value = true
+    return
+  }
   const id = Number(q.id)
   if (id) {
     editId.value = id
@@ -107,21 +108,30 @@ function toSets(
 // 从动作库（点选模式）返回：取走选中动作并入编排；重复则提示
 onShow(() => {
   if (!ensureLogin()) return
+  const index = replacing
+  replacing = null
   const p = pick.take()
   if (!p) return
   if (rows.value.some((r) => r.exerciseId === p.id)) {
     uni.showToast({ title: '该动作已在计划中', icon: 'none' })
     return
   }
-  rows.value.push({
+  const row: Row = {
     exerciseId: p.id,
     name: p.name,
     muscle: p.muscle,
-    metric: null,
-    sets: [],
+    metric: p.metric ?? null,
+    sets: sessionMode.value ? [{ reps: null, weight: null, floors: null }] : [],
     circuitNo: null
-  })
-  lastAddedId.value = p.id
+  }
+  if (index != null) {
+    if (!isCardio(row)) row.circuitNo = rows.value[index].circuitNo
+    rows.value.splice(index, 1, row)
+    lastAddedId.value = null
+  } else {
+    rows.value.push(row)
+    lastAddedId.value = p.id
+  }
 })
 
 async function locateAddedExercise() {
@@ -132,7 +142,7 @@ async function locateAddedExercise() {
   uni.pageScrollTo({ selector: `#plan-exercise-${exerciseId}`, duration: 200 })
 }
 
-const totalSets = computed(() => rows.value.reduce((sum, r) => sum + r.sets.length, 0))
+const totalSets = computed(() => rows.value.reduce((sum, r) => sum + r.sets.length + (r.completed ?? 0), 0))
 
 /** 有氧动作（按层数录或纯有氧肌群）：不参与循环组（ADR 0028）。 */
 function isCardio(r: Row): boolean {
@@ -143,7 +153,9 @@ function isCardio(r: Row): boolean {
  * 计划行摘要（ADR 0027／0031）：折叠规则抽在 `utils/plan-target` 里，与会话页、预览弹层共用同一份念法。
  */
 function targetText(r: Row): string {
-  return formatSetTargets(r.sets, targetModeOf(r.metric, r.muscle))
+  const target = formatSetTargets(r.sets, targetModeOf(r.metric, r.muscle))
+  if (!r.completed) return target
+  return r.sets.length ? target.replace('目标', '剩余') : '已完成'
 }
 
 // ── 行操作：调整目标 / 上移 / 下移 / 移除（拖拽排序留后续迭代）──
@@ -151,7 +163,9 @@ function onRowTap(i: number) {
   const itemList = ['调整目标组次']
   if (i > 0) itemList.push('上移')
   if (i < rows.value.length - 1) itemList.push('下移')
-  itemList.push('从计划中移除')
+  if (sessionMode.value && !rows.value[i].completed) itemList.push('替换动作')
+  if (!rows.value[i].completed) itemList.push('从计划中移除')
+  else if (rows.value[i].sets.length) itemList.push('只保留已完成组')
   uni.showActionSheet({
     itemList,
     success: ({ tapIndex }) => {
@@ -159,7 +173,13 @@ function onRowTap(i: number) {
       if (action === '调整目标组次') openTargetEditor(i)
       else if (action === '上移') move(i, i - 1)
       else if (action === '下移') move(i, i + 1)
-      else if (action === '从计划中移除') rows.value.splice(i, 1)
+      else if (action === '替换动作') {
+        replacing = i
+        addExercise()
+      } else if (action === '只保留已完成组') {
+        rows.value[i].sets = []
+        rows.value[i].targetsChanged = true
+      } else if (action === '从计划中移除') rows.value.splice(i, 1)
     }
   })
 }
@@ -251,6 +271,10 @@ function confirmTarget() {
   const row = rows.value[t.index]
   const mode = targetModeOf(row.metric, row.muscle)
 
+  if (sessionMode.value && !t.count.trim()) {
+    uni.showToast({ title: '请填写组数', icon: 'none' })
+    return
+  }
   if (t.count.trim() === '') {
     row.sets = []
     targetSheet.value.show = false
@@ -264,6 +288,7 @@ function confirmTarget() {
 
   // 纯有氧（口径不是 floors）：只记组数，组内数值一律留空
   if (mode === 'cardio') {
+    row.targetsChanged = true
     row.sets = Array.from({ length: n }, () => ({ reps: null, weight: null, floors: null }))
     targetSheet.value.show = false
     return
@@ -280,6 +305,7 @@ function confirmTarget() {
       }
       parsed.push({ reps: null, weight: null, floors })
     }
+    row.targetsChanged = true
     row.sets = parsed
     targetSheet.value.show = false
     return
@@ -300,10 +326,11 @@ function confirmTarget() {
     parsed.push({ reps, weight, floors: null })
   }
   // 填了组数却一个值都没有 = 把「不设目标」表达成了 N 个空行，没有意义
-  if (parsed.every((s) => s.reps == null && s.weight == null)) {
+  if (!sessionMode.value && parsed.every((s) => s.reps == null && s.weight == null)) {
     uni.showToast({ title: '每组的次数或重量至少填一项', icon: 'none' })
     return
   }
+  row.targetsChanged = true
   row.sets = parsed
   targetSheet.value.show = false
 }
@@ -357,6 +384,15 @@ async function save() {
     uni.showToast({ title: '至少添加一个动作', icon: 'none' })
     return
   }
+  if (sessionMode.value) {
+    if (!editingSession || !applySessionPlan(editingSession, planName, rows.value)) {
+      uni.showToast({ title: '请保留已完成的组', icon: 'none' })
+      return
+    }
+    saving.value = true
+    uni.navigateBack()
+    return
+  }
   const payload: PlanSavePayload = {
     name: planName,
     exercises: rows.value.map((r) => ({
@@ -404,7 +440,7 @@ function removePlan() {
 <template>
   <view class="pe">
     <view class="pe__body">
-      <FtPageHeader :title="isEdit ? '编辑计划' : '新建计划'" back>
+      <FtPageHeader :title="sessionMode ? '编辑本次计划' : isEdit ? '编辑计划' : '新建计划'" back>
         <template #right>
           <view v-if="isEdit" class="pill pill--danger" role="button" @click="removePlan">删除</view>
         </template>
@@ -412,7 +448,7 @@ function removePlan() {
 
       <!-- 名称 -->
       <view class="glass block">
-        <text class="block__label">计划名称</text>
+        <text class="block__label">{{ sessionMode ? '本次训练名称' : '计划名称' }}</text>
         <input
           v-model="name"
           class="name-input"
@@ -420,6 +456,7 @@ function removePlan() {
           placeholder-class="ph"
           maxlength="32"
         />
+        <text v-if="sessionMode" class="block__stat">保留已完成组，修改不影响计划库。</text>
         <text class="block__stat ft-num">{{ rows.length }} 个动作 · 共 {{ totalSets }} 组</text>
       </view>
 
@@ -475,7 +512,7 @@ function removePlan() {
               <text class="erow__name">{{ r.name }}</text>
               <text v-if="r.circuitNo != null" class="badge">循环{{ circuitLabel(r.circuitNo) }}</text>
             </view>
-            <text class="erow__sub">{{ muscleLabel(r.muscle) }}</text>
+            <text class="erow__sub">{{ muscleLabel(r.muscle) }}<template v-if="r.completed"> · 已做 {{ r.completed }} 组</template></text>
           </view>
           <text class="erow__target ft-num">{{ targetText(r) }}</text>
         </view>
@@ -504,7 +541,7 @@ function removePlan() {
     <!-- 保存：贴底悬浮的主按钮，与编辑食物页同一位置 -->
     <view class="pe__bottom">
       <FtButton variant="primary" block :disabled="saving" class="pe__save" @click="save">
-        {{ isEdit ? '保存修改' : '创建计划' }}
+        {{ sessionMode ? '应用到本次训练' : isEdit ? '保存修改' : '创建计划' }}
       </FtButton>
     </view>
 
@@ -513,18 +550,18 @@ function removePlan() {
       <FtSheet
         v-if="targetSheet.show"
         guard
-        title="目标组次"
+        :title="sessionMode ? '调整剩余组次' : '目标组次'"
         :sub="rows[targetSheet.index]?.name"
         @close="targetSheet.show = false"
       >
         <scroll-view scroll-y class="ts__scroll">
           <view class="field">
-            <text class="field__label">组数</text>
+            <text class="field__label">{{ sessionMode ? '剩余组数' : '组数' }}</text>
             <input
               :value="targetSheet.count"
               type="number"
               class="field__input ft-num"
-              placeholder="不设"
+              :placeholder="sessionMode ? '必填' : '不设'"
               placeholder-class="ph"
               @input="onCountInput"
             />
@@ -556,7 +593,8 @@ function removePlan() {
             </view>
           </view>
 
-          <text v-if="editingIsFloors" class="ts__hint">
+          <text v-if="sessionMode" class="ts__hint">只调整未完成的组，按剩余顺序编号。每组的数值可以在训练时填写。</text>
+          <text v-else-if="editingIsFloors" class="ts__hint">
             每组层数可留空（全空＝只记组数）；开始训练时按各组目标预填
           </text>
           <text v-else-if="editingIsCardio" class="ts__hint">有氧动作只记组数，不设每组次数与重量</text>

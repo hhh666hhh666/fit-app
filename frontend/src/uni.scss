@@ -415,9 +415,12 @@ $tabbar-space: calc(124px + env(safe-area-inset-bottom));
 $tabbar-scrim-h: calc(#{$tabbar-gap} + #{$tabbar-h} + #{$tabbar-btn} / 2 + 14px + env(safe-area-inset-bottom));
 $tabbar-scrim: linear-gradient(180deg, rgba($app-canvas-bottom, 0) 0%, rgba($app-canvas-bottom, 0.94) 42%, $app-canvas-bottom 70%);
 
-// 诊断信息手动复制弹层
-$diagnostic-padding: 32rpx;
-$diagnostic-gap: 20rpx;
+// 食物热量输入与诊断弹窗
+$energy-padding: 4rpx;
+$energy-gap: 12rpx;
+$energy-icon-gap: 4rpx;
+$diagnostic-padding: 16px;
+$diagnostic-gap: 10px;
 
 // ── 管理端（独立桌面网页）──
 // 4px 布局网格。组件圆角、字号沿用上面的 rpx，管理端编译时按 2rpx = 1px 换算。
