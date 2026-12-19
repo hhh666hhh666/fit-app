@@ -66,7 +66,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * 饮食记录：当日总览 / 条目增改删 / 每餐照片（上传即替换）/ 饮水加减 / 趋势。
+ * 饮食记录：当日总览 / 条目增改删 / 每餐照片（支持多张）/ 饮水加减 / 趋势。
  * 营养一律按条目快照（per100 × grams ÷ 100）现算；目标与饮水步进来自设置。
  */
 @Service
@@ -464,37 +464,39 @@ public class DietService {
         // OOM-killer 杀掉重启的那几秒，正是它们会失败的地方（原委见 TransientRetry 的注释）。
         Long[] id = new Long[1];
         TransientRetry.run("上传餐照", PHOTO_WRITE_ATTEMPTS, () -> {
-            MealPhoto existing = mealPhotoMapper.selectOne(Wrappers.<MealPhoto>lambdaQuery()
-                    .eq(MealPhoto::getPath, relKey));
-            if (existing != null) {
-                id[0] = existing.getId();
-                return;
+            synchronized (PhotoUploadPolicy.writeLock(userId)) {
+                MealPhoto existing = mealPhotoMapper.selectOne(Wrappers.<MealPhoto>lambdaQuery()
+                        .eq(MealPhoto::getPath, relKey));
+                if (existing != null) {
+                    id[0] = existing.getId();
+                    return;
+                }
+
+                // 容量闸（ADR 0013）：达上限直接拒绝。
+                // 它抛的 BusinessException 不属可重试族，会直接穿过 TransientRetry 冒到全局处理器。
+                checkPhotoQuota(userId, size);
+
+                // 落盘放在写库之前：文件写不成就别动数据库。反过来（先写库、文件失败）会留下
+                // 「记录指向不存在的图」；而写库失败时重试会往同一路径再写一遍——同路径覆盖，
+                // 天然幂等，也不会堆积孤儿。
+                try {
+                    photoStorage.write(relKey, mime, file, thumb);
+                } catch (IOException e) {
+                    throw new BusinessException(ResultCode.SYSTEM_ERROR, "照片保存失败，请稍后重试");
+                }
+
+                MealPhoto p = new MealPhoto();
+                p.setUserId(userId);
+                p.setLogDate(date);
+                p.setMeal(meal);
+                p.setMime(mime);
+                p.setUploadInfo(info == null ? null : info.forFile(size, mime));
+                p.setSizeBytes((int) size);
+                p.setPath(relKey);
+                p.setThumbBytes(thumb == null ? null : thumb.length);
+                mealPhotoMapper.insert(p);
+                id[0] = p.getId();
             }
-
-            // 容量闸（ADR 0013）：达上限直接拒绝。
-            // 它抛的 BusinessException 不属可重试族，会直接穿过 TransientRetry 冒到全局处理器。
-            checkPhotoQuota(userId, size);
-
-            // 落盘放在写库之前：文件写不成就别动数据库。反过来（先写库、文件失败）会留下
-            // 「记录指向不存在的图」；而写库失败时重试会往同一路径再写一遍——同路径覆盖，
-            // 天然幂等，也不会堆积孤儿。
-            try {
-                photoStorage.write(relKey, mime, file, thumb);
-            } catch (IOException e) {
-                throw new BusinessException(ResultCode.SYSTEM_ERROR, "照片保存失败，请稍后重试");
-            }
-
-            MealPhoto p = new MealPhoto();
-            p.setUserId(userId);
-            p.setLogDate(date);
-            p.setMeal(meal);
-            p.setMime(mime);
-            p.setUploadInfo(info == null ? null : info.forFile(size, mime));
-            p.setSizeBytes((int) size);
-            p.setPath(relKey);
-            p.setThumbBytes(thumb == null ? null : thumb.length);
-            mealPhotoMapper.insert(p);
-            id[0] = p.getId();
         });
         return id[0];
     }

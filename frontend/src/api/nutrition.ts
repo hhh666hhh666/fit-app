@@ -1,4 +1,5 @@
-import { apiFetch, begin, readResult } from './diagnosis'
+import { begin, readResult, uploadForm } from './diagnosis'
+import type { UploadRun } from '@/utils/upload-queue'
 import request, { unwrap } from './request'
 import { mutating, read } from './cache'
 import { API_BASE } from './base'
@@ -265,28 +266,30 @@ export interface FoodDraft {
   duplicateFoodName?: string | null
 }
 
-/**
- * 识别一张照片（multipart）。走裸 fetch——与餐照同套路：request 封装只处理 JSON，
- * multipart 与鉴权参照 utils/photo.ts。失败抛 Error（message 即后端给的降级原因）。
- */
-export async function recognizeFood(blob: Blob, hint?: string | null): Promise<FoodDraft> {
-  const token = (uni.getStorageSync('fitapp_token') as string) || ''
+function recognitionRequest<T>(path: string, fd: FormData): UploadRun<T> {
+  const op = begin('识别')
+  return async (signal, progress) => {
+    const token = uni.getStorageSync('fitapp_token') as string
+    progress(0)
+    const res = await uploadForm(API_BASE + path, fd, token ? { Authorization: `Bearer ${token}` } : {}, op, signal, progress)
+    const body = await readResult(res)
+    if (body?.code === 0 && body.data) return body.data as T
+    // 仅开发页显式开启。保留真实上传和服务端校验，只模拟未配置模型时的识别结果。
+    if (import.meta.env.DEV && new URLSearchParams(location.search).get('mockAI') === '1' &&
+        body?.code === 1000 && body.message?.includes('缺少 API Key')) {
+      progress(1)
+      const { mockRecognition } = await import('./mock-recognition')
+      return await mockRecognition(path, fd, signal) as T
+    }
+    throw new Error(body?.message || '识别失败，请重试')
+  }
+}
+
+export function recognizeFood(blob: Blob, hint?: string | null): UploadRun<FoodDraft> {
   const fd = new FormData()
   fd.append('file', blob, blob.type === 'image/png' ? 'label.png' : 'label.jpg')
   if (hint) fd.append('hint', hint)
-  const res = await apiFetch(`${API_BASE}/food-recognition`, {
-    method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: fd
-  }, begin('识别'))
-  let body: { code?: number; message?: string; data?: FoodDraft } | null = null
-  try {
-    body = await readResult(res)
-  } catch {
-    /* 非 JSON（如 nginx 错误页） */
-  }
-  if (res.ok && body && body.code === 0 && body.data) return body.data
-  throw new Error((body && body.message) || '识别失败，请重试')
+  return recognitionRequest('/food-recognition', fd)
 }
 
 // ── 餐次 AI 识别（ADR 0052）：饭菜照片估算 / 营养成分表换算 → 临时食物草稿（不落库）──
@@ -326,32 +329,19 @@ export interface RecognitionTurn {
 }
 
 /**
- * 识别一张照片为临时食物草稿（multipart，裸 fetch，同 recognizeFood）。失败抛 Error。
+ * 识别一张照片为临时食物草稿。失败抛 Error。
  * 第 1 轮可带拍照前的提示词；主人回复时带上前面的对话和这一轮的回复，照片每轮都重新发（ADR 0060）。
  */
-export async function recognizeMeal(
+export function recognizeMeal(
   blob: Blob,
   opts?: { hint?: string | null; history?: RecognitionTurn[]; reply?: string }
-): Promise<MealDraft> {
-  const token = (uni.getStorageSync('fitapp_token') as string) || ''
+): UploadRun<MealDraft> {
   const fd = new FormData()
   fd.append('file', blob, blob.type === 'image/png' ? 'meal.png' : 'meal.jpg')
   if (opts?.hint) fd.append('hint', opts.hint)
   if (opts?.history?.length) fd.append('history', JSON.stringify(opts.history))
   if (opts?.reply) fd.append('reply', opts.reply)
-  const res = await apiFetch(`${API_BASE}/food-recognition/meal`, {
-    method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: fd
-  }, begin('识别'))
-  let body: { code?: number; message?: string; data?: MealDraft } | null = null
-  try {
-    body = await readResult(res)
-  } catch {
-    /* 非 JSON（如 nginx 错误页） */
-  }
-  if (res.ok && body && body.code === 0 && body.data) return body.data
-  throw new Error((body && body.message) || '识别失败，请重试')
+  return recognitionRequest('/food-recognition/meal', fd)
 }
 
 /** 识别用量汇总（「我的」页外卡两值；不显示费用）。 */

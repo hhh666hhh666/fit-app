@@ -57,8 +57,10 @@ public class FoodImageService {
 
     /** 给自建食物设图（换图也走这里）。 */
     public Food setOwn(Long userId, Long foodId, MultipartFile file, CropDTO crop) {
-        Food f = requireOwn(userId, foodId);
-        return replace(f, file, crop);
+        synchronized (PhotoUploadPolicy.writeLock(userId)) {
+            Food f = requireOwn(userId, foodId);
+            return replace(f, file, crop);
+        }
     }
 
     /** 管理端给预置食物设图。 */

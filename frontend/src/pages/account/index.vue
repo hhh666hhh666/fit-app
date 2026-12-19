@@ -16,6 +16,7 @@ import {
   type AccountInfo,
   type AvatarItem
 } from '@/api/account'
+import { onImageSaved, uploads } from '@/utils/upload-queue'
 import { resetCaches } from '@/api/cache'
 import { fetchAvatar, pickAvatarOriginal, uploadAvatar, type CropBox } from '@/utils/photo'
 import { invalidateAvatar } from '@/utils/photo-cache'
@@ -41,6 +42,16 @@ onShow(() => {
   if (!ensureLogin()) return
   void load()
 })
+
+onImageSaved(target => {
+  if (target.kind === 'avatar') void load()
+})
+
+function uploadingAvatar() {
+  const pending = uploads.some(item => item.kind === 'avatar' && item.stage !== '已保存')
+  if (pending) toast('请先完成或移除头像上传')
+  return pending
+}
 
 async function load() {
   try {
@@ -102,6 +113,7 @@ function naturalSize(url: string): Promise<{ width: number; height: number }> {
 }
 
 async function pickNew() {
+  if (uploadingAvatar()) return
   const blob = await pickAvatarOriginal()
   if (!blob) return
   const url = URL.createObjectURL(blob)
@@ -116,6 +128,7 @@ async function pickNew() {
 
 /** 切回历史里的某张或重裁当前头像：都要在原图上重新裁一次，框默认停在上次的位置。 */
 function openExisting(a: AvatarItem) {
+  if (uploadingAvatar()) return
   cropper.value = {
     src: null,
     width: a.width,
@@ -138,10 +151,13 @@ function recropCurrent() {
 function onCropConfirm(crop: CropBox) {
   const c = cropper.value
   if (!c) return
+  if (c.blob) {
+    closeCropper()
+    void uploadAvatar(c.blob, crop)
+    return
+  }
   void run(async () => {
-    if (c.blob) {
-      if (!(await uploadAvatar(c.blob, crop))) return
-    } else if (c.avatarId) {
+    if (c.avatarId) {
       await recropAvatar(c.avatarId, crop)
       invalidateAvatar(c.avatarId)
       delete thumbs.value[c.avatarId]
@@ -168,6 +184,7 @@ function removeInCropper() {
 }
 
 function stopUsing() {
+  if (uploadingAvatar()) return
   void ask({ title: '不用头像？', content: '「我的」页回到显示首字母；历史里的头像都还在。', confirmText: '不用了' }).then(
     (ok) => {
       if (!ok) return

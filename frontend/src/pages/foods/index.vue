@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { onReachBottom, onShow } from '@dcloudio/uni-app'
+import { onBeforeUnmount, ref, watch } from 'vue'
+import { onHide, onReachBottom, onShow } from '@dcloudio/uni-app'
 import {
   deleteCombo,
   exportFoods,
@@ -10,10 +10,12 @@ import {
   listFoods,
   recognizeFood,
   type FoodComboVO,
+  type FoodDraft,
   type FoodItem,
   type ImportResult
 } from '@/api/nutrition'
-import { choosePhoto, compress } from '@/utils/photo'
+import { onImageSaved } from '@/utils/upload-queue'
+import { pickRecognition } from '@/utils/photo'
 import { useRecognitionStore } from '@/stores/recognition'
 import { ensureLogin } from '@/utils/guard'
 import ComboEditSheet from '@/components/ComboEditSheet.vue'
@@ -165,31 +167,38 @@ const recognizing = ref(false)
 /** 识别前的提示词弹层（ADR 0060）。 */
 const hintSheet = ref(false)
 
+onImageSaved(target => {
+  if (target.kind === 'food' && visible) void reload()
+})
+let visible = false
+let pendingDraft: FoodDraft | undefined
+const recognitionScope = new AbortController()
+onBeforeUnmount(() => recognitionScope.abort())
+onHide(() => { visible = false })
+onShow(() => {
+  visible = true
+  openRecognizedFood()
+})
+
+function openRecognizedFood() {
+  if (!visible || !pendingDraft || !ensureLogin()) return
+  recognition.set(pendingDraft)
+  pendingDraft = undefined
+  uni.navigateTo({ url: '/pages/food-edit/index?recognized=1' })
+}
+
 async function startRecognize(hint: string | null) {
   if (recognizing.value) return
   hintSheet.value = false
-  const picked = await choosePhoto()
-  if (picked.cancelled || !picked.path) {
-    // 真失败才提示；用户取消静默（与 photo.ts 的口径一致）
-    if (picked.error) {
-      uni.showToast({ title: '没能打开相机或相册，请检查权限设置', icon: 'none' })
-    }
-    return
-  }
   recognizing.value = true
-  uni.showLoading({ title: '识别中…', mask: true })
+  const { signal } = recognitionScope
   try {
-    const original = await (await fetch(picked.path)).blob()
-    const blob = await compress(original, 0.85)
-    const draft = await recognizeFood(blob, hint)
-    recognition.set(draft)
-    uni.navigateTo({ url: '/pages/food-edit/index?recognized=1' })
-  } catch (e) {
-    // 后端降级原因（如未配置 Key）原样透出
-    uni.showToast({ title: (e as Error)?.message || '识别失败', icon: 'none' })
+    const result = await pickRecognition('营养成分表', signal, image => recognizeFood(image, hint))
+    if (!result || signal.aborted) return
+    pendingDraft = result.draft
+    openRecognizedFood()
   } finally {
     recognizing.value = false
-    uni.hideLoading()
   }
 }
 
@@ -291,7 +300,7 @@ function copyExport() {
         </view>
 
         <view class="ops">
-          <view class="ops__btn" role="button" @click="hintSheet = true">拍照识别</view>
+          <view class="ops__btn" role="button" @click="!recognizing && (hintSheet = true)">{{ recognizing ? '识别中…' : '拍照识别' }}</view>
           <view class="ops__btn" role="button" @click="openImport">导入 JSON</view>
           <view class="ops__btn" role="button" @click="doExport">导出 JSON</view>
         </view>

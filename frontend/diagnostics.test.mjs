@@ -29,6 +29,7 @@ test('旧协议与错误页', () => {
 import ts from 'typescript'
 import { readFileSync } from 'node:fs'
 import * as diagnostics from './src/utils/diagnostics.ts'
+import * as mealUpload from './src/utils/upload-queue.ts'
 
 function moduleUnderTest(path, modules, uni, fetch, window = {}) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -37,8 +38,8 @@ function moduleUnderTest(path, modules, uni, fetch, window = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   })
   const exports = {}
-  const run = new Function('exports', 'require', 'uni', 'fetch', 'location', 'window', outputText)
-  run(exports, name => modules[name] ?? { remember() {}, clearReports() {} }, uni, fetch, { hostname: 'appassets.androidplatform.net' }, window)
+  const run = new Function('exports', 'require', 'uni', 'fetch', 'location', 'window', 'XMLHttpRequest', outputText)
+  run(exports, name => modules[name] ?? { remember() {}, clearReports() {} }, uni, fetch, { hostname: 'appassets.androidplatform.net' }, window, window.XMLHttpRequest)
   return exports
 }
 
@@ -57,35 +58,62 @@ function mockDialog(dialogs) {
   }
 }
 
-test('三张餐照第二次失败，已上传一张，停止并释放三个临时地址', async t => {
+test('三张餐照第二张失败，第三张继续，重试后释放失败项并保持诊断编号', async t => {
   const urls = ['blob:1', 'blob:2', 'blob:3']
-  const released = [], uploaded = [], dialogs = [], invalidated = []
+  const released = [], uploaded = [], dialogs = [], invalidated = [], notices = []
   t.mock.method(URL, 'revokeObjectURL', url => released.push(url))
   const uni = {
     chooseImage: o => o.success({ tempFilePaths: urls }),
     getStorageSync: () => 'synthetic',
-    showLoading() {}, hideLoading() {}, showToast() {}
+    showToast({ title }) { notices.push(title) }
   }
-  const fetch = async (url, init) => {
-    if (url.startsWith('blob:')) return new Response(new Blob(['photo'], { type: 'image/jpeg' }))
-    uploaded.push(init.headers.get('X-Operation-Id'))
-    return uploaded.length === 1 ? Response.json({ code: 0 })
-      : new Response('<html>CANARY</html>', { status: 502, headers: { 'X-Request-Id': 'd'.repeat(32) } })
+  const fetch = async () => ({ blob: async () => new Blob(['photo'], { type: 'image/jpeg' }) })
+  class XMLHttpRequest {
+    upload = {}
+    headers = new Headers()
+    open(method, url) { assert.equal(method, 'POST'); assert.match(url, /meal=breakfast/) }
+    setRequestHeader(name, value) { this.headers.set(name, value) }
+    getResponseHeader(name) { return name === 'x-request-id' ? 'd'.repeat(32) : null }
+    send(body) {
+      assert.ok(body.has('file') && body.has('info'))
+      uploaded.push(this.headers.get('X-Operation-Id'))
+      this.upload.onprogress({ lengthComputable: true, loaded: 1, total: 2 })
+      const current = mealUpload.uploads.find(item => item.stage === '正在上传')
+      assert.equal(current.fraction, 0.5)
+      this.upload.onload()
+      assert.equal(current.stage, '正在保存')
+      this.status = uploaded.length === 2 ? 502 : 200
+      this.responseText = this.status === 200 ? '{"code":0}' : '<html>CANARY</html>'
+      this.onload()
+      this.onloadend()
+    }
   }
   const diagnosis = moduleUnderTest('./src/api/diagnosis.ts', {
     '@/utils/diagnostics': diagnostics, '@/utils/backStack': { pushBack: () => () => {} }
-  }, uni, fetch, { document: mockDialog(dialogs) })
+  }, uni, fetch, { document: mockDialog(dialogs), XMLHttpRequest })
   const photo = moduleUnderTest('./src/utils/photo.ts', {
+    './upload-queue': mealUpload,
     '@/api/diagnosis': diagnosis, '@/api/nutrition': { getSettings: async () => ({}) },
     '@/api/base': { API_BASE: '/api' }, '@/api/cache': { invalidate: x => invalidated.push(x) },
     './photo-upload': { prepareUpload: async blob => ({ blob, info: { action: 'original' } }) }
   }, uni, fetch)
-  assert.equal(await photo.pickAndUploadPhotos('2026-12-13', 'breakfast'), 1)
-  assert.equal(uploaded.length, 2)
+  await photo.pickAndUploadPhotos('2026-12-13', 'breakfast')
+  t.after(mealUpload.resetUploads)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(notices.length, 0)
+  assert.equal(uploaded.length, 3)
   assert.match(uploaded[0], /^[a-f0-9]{32}$/)
-  assert.equal(uploaded[0], uploaded[1])
-  assert.deepEqual(released, urls)
-  assert.deepEqual(invalidated, ['diet'])
+  assert.equal(new Set(uploaded).size, 1)
+  assert.deepEqual(released, ['blob:1', 'blob:3'])
+  assert.deepEqual(invalidated, ['diet', 'diet'])
+  const second = mealUpload.uploads[1]
+  assert.equal(second.stage, '上传失败')
+  mealUpload.retryUpload(second)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(uploaded.length, 4)
+  assert.equal(second.stage, '已保存')
+  assert.deepEqual(released, ['blob:1', 'blob:3', 'blob:2'])
+  assert.deepEqual(invalidated, ['diet', 'diet', 'diet'])
   assert.equal(dialogs.length, 1)
   const body = dialogs[0].children[1]
   assert.equal(body.tag, 'details')

@@ -1,8 +1,9 @@
-import { apiFetch, begin, readResult } from '@/api/diagnosis'
+import { apiFetch, begin, readResult, uploadForm } from '@/api/diagnosis'
 // ── 餐照：选择 / 压缩（四档）/ 上传 / 取图（H5 原生通道；<img> 带不了鉴权头，一律 fetch→blob）──
 //    取图结果进 blob 缓存（ADR 0035）：页面卸载不释放，重复打开同一张不发请求。
 
-import { getSettings } from '@/api/nutrition'
+import { getSettings, type MealKey } from '@/api/nutrition'
+import { enqueueUpload, uploads, type UploadRun, type UploadTarget } from './upload-queue'
 import { encodeJpeg, prepareUpload, readCameraInfo, type UploadSettings } from './photo-upload'
 import { API_BASE } from '@/api/base'
 import { invalidate } from '@/api/cache'
@@ -90,14 +91,14 @@ function releasePicked(path: string) {
   if (path.startsWith('blob:')) URL.revokeObjectURL(path)
 }
 
-async function photoForm(picked: PickedPhoto, settings: UploadSettings): Promise<FormData | null> {
+class PhotoTooLarge extends Error {}
+
+async function photoForm(picked: PickedPhoto, settings: UploadSettings): Promise<FormData> {
   const original = await (await fetch(picked.path)).blob()
   const { blob, info } = await prepareUpload(original, settings)
   if (blob.size > MAX_BYTES) {
-    uni.hideLoading()
     const suggestion = info.action === 'motionFallback' ? '实况原图过大，请换一张' : '请换更低的压缩档或其他照片'
-    uni.showToast({ title: `照片超过 ${MAX_PHOTO_MB}MB，${suggestion}`, icon: 'none' })
-    return null
+    throw new PhotoTooLarge(`照片超过 ${MAX_PHOTO_MB}MB，${suggestion}`)
   }
   // 原图仍含 EXIF，可在看图时读取。仅重编码时需在原图释放前摘录。
   const camera = info.action === 'jpeg' ? await readCameraInfo(original) : {}
@@ -131,50 +132,52 @@ function choosePhotos(count: number): Promise<PickedPhoto[]> {
   })
 }
 
-/**
- * 选图 →（按档压缩）→ 逐张上传到这一餐（一餐可以有多张，ADR 0045）。
- * 返回传成功的张数；取消或全部失败时为 0（失败已 toast）。
- */
-export async function pickAndUploadPhotos(date: string, meal: string): Promise<number> {
-  const paths = await choosePhotos(MAX_PICK)
-  if (paths.length === 0) return 0
+/** 每次选择固定日期和餐次。等待中的原图只持有临时地址，轮到时再读取和压缩。 */
+export async function pickAndUploadPhotos(date: string, meal: MealKey) {
+  const target = { kind: 'meal', date, meal } as const
+  const url = `${API_BASE}/diet/photos?date=${encodeURIComponent(date)}&meal=${encodeURIComponent(meal)}`
+  const picked = await pickBatch()
   const op = begin('上传照片')
+  for (const photo of picked) void queuePhoto(target, url, photo, op)
+}
+
+async function pickBatch() {
   const owner = uni.getStorageSync(TOKEN_KEY)
-  let uploaded = 0
-  uni.showLoading({ title: '上传中…' })
-  try {
-    const settings = await getSettings()
-    for (const picked of paths) {
-      const fd = await photoForm(picked, settings)
-      if (!fd || owner !== uni.getStorageSync(TOKEN_KEY)) return uploaded
-      const res = await apiFetch(
-        `${API_BASE}/diet/photos?date=${encodeURIComponent(date)}&meal=${encodeURIComponent(meal)}`,
-        { method: 'POST', headers: authHeader(), body: fd }, op
-      )
-      let body: { code?: number; message?: string } | null = null
-      try {
-        body = await readResult(res)
-      } catch {
-        /* 非 JSON（如 nginx 错误页） */
-      }
-      if (!res.ok || !body || body.code !== 0) {
-        uni.hideLoading()
-        uni.showToast({ title: (body && body.message) || '上传失败', icon: 'none' })
-        return uploaded
-      }
-      uploaded++
+  if (!owner) return []
+  const photos = await choosePhotos(MAX_PICK)
+  if (owner === uni.getStorageSync(TOKEN_KEY)) return photos
+  photos.forEach(picked => releasePicked(picked.path))
+  return []
+}
+
+function queuePhoto(target: Extract<UploadTarget, { kind: 'meal' | 'diary' }>, url: string,
+  picked: PickedPhoto, op: ReturnType<typeof begin>, scope?: AbortSignal) {
+  const owner = uni.getStorageSync(TOKEN_KEY)
+  return enqueueUpload(target, async (signal, progress) => {
+    const checkOwner = () => {
+      if (signal.aborted || !owner || owner !== uni.getStorageSync(TOKEN_KEY)) throw new Error('登录状态已变化')
     }
-    uni.hideLoading()
-    return uploaded
-  } catch {
-    uni.hideLoading()
-    uni.showToast({ title: '照片处理失败', icon: 'none' })
-    return uploaded
-  } finally {
-    for (const picked of paths) releasePicked(picked.path)
-    // 哪怕只传成功一部分：这一餐的照片和存储占用都变了（ADR 0035）
-    if (uploaded > 0) invalidate('diet')
-  }
+    checkOwner()
+    let fd: FormData
+    try {
+      const settings = await getSettings()
+      checkOwner()
+      fd = await photoForm(picked, settings)
+    } catch (e) {
+      if (e instanceof PhotoTooLarge) throw e
+      throw new Error('照片处理失败，请重试')
+    }
+    checkOwner()
+    progress(0)
+    const body = await uploadForm(url, fd, authHeader(), op, signal, progress).then(readResult).catch(() => null)
+    checkOwner()
+    if (body?.code !== 0 || (target.kind === 'diary' && !Number.isSafeInteger(body.data))) {
+      throw new Error(body?.message || '未确认保存，请先检查相册')
+    }
+    if (target.kind === 'diary') invalidate('diet', 'diary')
+    else invalidate('diet')
+    return body.data as number
+  }, { release: () => releasePicked(picked.path), scope })
 }
 
 /** 取一张图：内存 → 磁盘 → 网络，命中前两层都零请求（ADR 0036）。 */
@@ -225,42 +228,42 @@ export function fetchTrashThumb(id: number): Promise<string | null> {
 
 // ── 日记图片（ADR 0044）：共用压缩、配额和 blob 缓存，按 id 取 ──
 
-/** 选图 →（按档压缩）→ 上传，返回图片 id；取消或失败返回 null（失败已 toast）。 */
-export async function pickAndUploadDiaryPhoto(): Promise<number | null> {
+/** 选图顺序与上传完成顺序独立。先把每张图的回填位置交给编辑器。 */
+export async function pickDiaryPhotos(scope: AbortSignal) {
+  const photos = await pickBatch()
+  const op = begin('上传照片')
+  return photos.map(photo => queuePhoto({ kind: 'diary' }, `${API_BASE}/diary/photos`, photo, op, scope))
+}
+
+/** 识别用的原图只在排队和压缩期间持有。重试复用压缩图，多轮追问也沿用它。 */
+export async function pickRecognition<T>(label: string, scope: AbortSignal,
+  recognize: (blob: Blob) => UploadRun<T>) {
+  const owner = uni.getStorageSync(TOKEN_KEY)
   const picked = await choosePhoto()
-  if (picked.cancelled) return null
   if (!picked.path) {
-    console.warn('[photo] 打开相机/相册失败')
-    uni.showToast({ title: '没能打开相机或相册，请检查权限设置', icon: 'none' })
+    if (!picked.cancelled) uni.showToast({ title: '没能打开相机或相册，请检查权限设置', icon: 'none' })
     return null
   }
-  uni.showLoading({ title: '上传中…' })
-  try {
-    const fd = await photoForm({ path: picked.path, fileName: picked.fileName }, await getSettings())
-    if (!fd) return null
-    const res = await apiFetch(`${API_BASE}/diary/photos`, { method: 'POST', headers: authHeader(), body: fd })
-    let body: { code?: number; message?: string; data?: number } | null = null
-    try {
-      body = await readResult(res)
-    } catch {
-      /* 非 JSON（如 nginx 错误页） */
-    }
-    uni.hideLoading()
-    if (res.ok && body && body.code === 0 && body.data != null) {
-      // 存储占用变了，相册也多了一张
-      invalidate('diet', 'diary')
-      return body.data
-    }
-    uni.showToast({ title: (body && body.message) || '上传失败', icon: 'none' })
+  const path = picked.path
+  if (!owner || owner !== uni.getStorageSync(TOKEN_KEY) || scope.aborted) {
+    releasePicked(path)
     return null
-  } catch {
-    uni.hideLoading()
-    // 断网时插不了图，但文字还能接着写（ADR 0044）
-    uni.showToast({ title: '图片没传上去，文字可以先写', icon: 'none' })
-    return null
-  } finally {
-    releasePicked(picked.path)
   }
+  let image: Blob | undefined
+  let run: UploadRun<T> | undefined
+  return enqueueUpload({ kind: 'ai', label }, async (signal, progress) => {
+    if (!image) {
+      try {
+        image = await compress(await (await fetch(path)).blob(), 0.85)
+        releasePicked(path)
+      } catch {
+        throw new Error('图片处理失败，请换一张')
+      }
+    }
+    if (signal.aborted || owner !== uni.getStorageSync(TOKEN_KEY)) throw new Error('登录状态已变化')
+    run ??= recognize(image)
+    return { image, draft: await run(signal, progress) }
+  }, { scope, release: () => { if (!image) releasePicked(path) } })
 }
 
 /** 取一张日记图片。deleted＝接口明确说没有这张（要显示「图片已删除」），和网络失败区分开。 */
@@ -355,38 +358,41 @@ export async function pickCropOriginal(label: string): Promise<Blob | null> {
   } catch {
     uni.showToast({ title: '这张图读不出来，换一张试试', icon: 'none' })
     return null
+  } finally {
+    releasePicked(picked.path)
   }
 }
 
-/** 上传新头像（原图 ＋ 裁剪框），成功返回 true；失败已 toast。 */
-export async function uploadAvatar(blob: Blob, crop: CropBox): Promise<boolean> {
-  uni.showLoading({ title: '上传中…' })
-  try {
+/** 同一个头像或食物封面只保留一个在途写入，避免较早的请求覆盖新图。 */
+function uploadCrop(target: Extract<UploadTarget, { kind: 'avatar' | 'food' }>, blob: Blob, crop: CropBox) {
+  const owner = uni.getStorageSync(TOKEN_KEY)
+  const avatar = target.kind === 'avatar'
+  const conflict = uploads.some(item => item.stage !== '已保存' && (avatar
+    ? item.kind === 'avatar' : item.kind === 'food' && item.foodId === target.foodId))
+  if (conflict) {
+    uni.showToast({ title: '请先处理上一张图片', icon: 'none' })
+    return Promise.resolve(null)
+  }
+  const path = avatar ? '/account/avatars' : `/foods/${target.foodId}/image`
+  const op = begin('上传照片')
+  return enqueueUpload(target, async (signal, progress) => {
+    if (!owner || owner !== uni.getStorageSync(TOKEN_KEY)) throw new Error('登录状态已变化')
     const fd = new FormData()
-    fd.append('file', blob, blob.type === 'image/png' ? 'avatar.png' : 'avatar.jpg')
+    fd.append('file', blob, (avatar ? 'avatar' : 'food') + (blob.type === 'image/png' ? '.png' : '.jpg'))
     fd.append('x', String(crop.x))
     fd.append('y', String(crop.y))
     fd.append('size', String(crop.size))
-    const res = await apiFetch(`${API_BASE}/account/avatars`, { method: 'POST', headers: authHeader(), body: fd })
-    let body: { code?: number; message?: string } | null = null
-    try {
-      body = await readResult(res)
-    } catch {
-      /* 非 JSON（如 nginx 错误页） */
-    }
-    uni.hideLoading()
-    if (res.ok && body && body.code === 0) {
-      // 账号（当前头像）和存储占用都变了
-      invalidate('account', 'diet')
-      return true
-    }
-    uni.showToast({ title: (body && body.message) || '上传失败', icon: 'none' })
-    return false
-  } catch {
-    uni.hideLoading()
-    uni.showToast({ title: '上传失败，请检查网络', icon: 'none' })
-    return false
-  }
+    progress(0)
+    const body = await uploadForm(API_BASE + path, fd, authHeader(), op, signal, progress).then(readResult)
+    if (signal.aborted) return null
+    if (body?.code !== 0 || (!avatar && !body.data?.imageKey)) throw new Error(body?.message || '图片保存失败')
+    invalidate(avatar ? 'account' : 'food', 'diet')
+    return avatar ? true : body.data.imageKey as string
+  })
+}
+
+export async function uploadAvatar(blob: Blob, crop: CropBox) {
+  return (await uploadCrop({ kind: 'avatar' }, blob, crop)) === true
 }
 
 /** 取头像的一种图；取不到返回 null。 */
@@ -403,35 +409,10 @@ export function fetchFoodImage(id: number, imageKey: string, kind: FoodImageKind
   return fetchCached(`${API_BASE}/foods/${id}/image?kind=${kind}&v=${imageKey}`, `food-${kind}:${id}:${imageKey}`)
 }
 
-/** 给自建食物设图（本机原图 ＋ 裁剪框，服务端截方图），成功返回新的 imageKey；失败已 toast、返回 null。 */
-export async function uploadFoodImage(foodId: number, blob: Blob, crop: CropBox): Promise<string | null> {
-  uni.showLoading({ title: '上传中…' })
-  try {
-    const fd = new FormData()
-    fd.append('file', blob, blob.type === 'image/png' ? 'food.png' : 'food.jpg')
-    fd.append('x', String(crop.x))
-    fd.append('y', String(crop.y))
-    fd.append('size', String(crop.size))
-    const res = await apiFetch(`${API_BASE}/foods/${foodId}/image`, { method: 'POST', headers: authHeader(), body: fd })
-    let body: { code?: number; message?: string; data?: { imageKey?: string | null } } | null = null
-    try {
-      body = await readResult(res)
-    } catch {
-      /* 非 JSON（如 nginx 错误页） */
-    }
-    uni.hideLoading()
-    if (res.ok && body && body.code === 0) {
-      // 食物列表（缩略图版本号）和存储占用都变了
-      invalidate('food', 'diet')
-      return body.data?.imageKey ?? null
-    }
-    uni.showToast({ title: (body && body.message) || '上传失败', icon: 'none' })
-    return null
-  } catch {
-    uni.hideLoading()
-    uni.showToast({ title: '上传失败，请检查网络', icon: 'none' })
-    return null
-  }
+/** 新建自定义食物时等食物保存后再入队。 */
+export async function uploadFoodImage(foodId: number, blob: Blob, crop: CropBox) {
+  const result = await uploadCrop({ kind: 'food', foodId }, blob, crop)
+  return typeof result === 'string' ? result : null
 }
 
 /** 去掉自建食物的图片（旧图直接删，不进回收站）。成功返回 true；失败已 toast。 */

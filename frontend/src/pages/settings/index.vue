@@ -8,11 +8,22 @@ import FtButton from '@/components/FtButton.vue'
 import FtIcon from '@/components/FtIcon.vue'
 import FtPageHeader from '@/components/FtPageHeader.vue'
 import { getResumeFx, RESUME_FX_OPTIONS, setResumeFx, type ResumeFx } from '@/utils/resume-fx'
+import { getHomeStyle, HOME_STYLES, setHomeStyle, type HomeStyle } from '@/utils/home-overview'
 
 // ── 设置：图片上传压缩（四档）＋ 饮食目标（饮水步进不在这里——在饮食页就地改）
 //    ＋ 训练进行中动效（本机偏好，点选即存，不走下面的「保存」）──
 
 const resumeFx = ref<ResumeFx>(getResumeFx())
+const homeStyle = ref(getHomeStyle())
+
+function pickHomeStyle(style: HomeStyle) {
+  try {
+    setHomeStyle(style)
+    homeStyle.value = style
+  } catch {
+    uni.showToast({ title: '首页样式未保存，请检查本机存储', icon: 'none' })
+  }
+}
 
 function pickResumeFx(fx: ResumeFx) {
   resumeFx.value = fx
@@ -177,6 +188,22 @@ async function save() {
         <view class="fld">
           <text class="fld__label">饮水（ml）</text>
           <input v-model="targets.water" type="number" class="fld__input ft-num" placeholder="–" placeholder-class="ph" />
+        </view>
+      </view>
+
+      <view class="glass block" role="radiogroup" aria-label="首页样式">
+        <text class="card-title">首页样式</text>
+        <text class="block__hint">仅本机，点选即生效</text>
+        <view v-for="o in HOME_STYLES" :key="o.key" class="opt" role="radio"
+          :aria-checked="homeStyle === o.key" tabindex="0" @click="pickHomeStyle(o.key)"
+          @keydown.enter.prevent="pickHomeStyle(o.key)" @keydown.space.prevent="pickHomeStyle(o.key)">
+          <view class="opt__mid">
+            <text class="opt__label">{{ o.label }}</text>
+            <text class="opt__desc">{{ o.desc }}</text>
+          </view>
+          <view class="radio" :class="{ 'radio--on': homeStyle === o.key }">
+            <FtIcon v-if="homeStyle === o.key" name="check" :size="13" :stroke="2.4" tone="inverse" />
+          </view>
         </view>
       </view>
 

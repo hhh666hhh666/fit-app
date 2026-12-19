@@ -59,28 +59,30 @@ public class DiaryPhotoService {
     public Long upload(Long userId, MultipartFile file, PhotoUploadInfo info) {
         String mime = uploadPolicy.validate(file);
         long size = file.getSize();
-        dietService.checkPhotoQuota(userId, size);
         byte[] thumb = PhotoUploadPolicy.makeThumb(file);
-        String relKey = userId + "/diary/" + UUID.randomUUID().toString().replace("-", "");
-        try {
-            photoStorage.write(relKey, mime, file, thumb);
-        } catch (IOException e) {
-            throw new BusinessException(ResultCode.SYSTEM_ERROR, "照片保存失败，请稍后重试");
+        synchronized (PhotoUploadPolicy.writeLock(userId)) {
+            dietService.checkPhotoQuota(userId, size);
+            String relKey = userId + "/diary/" + UUID.randomUUID().toString().replace("-", "");
+            try {
+                photoStorage.write(relKey, mime, file, thumb);
+            } catch (IOException e) {
+                throw new BusinessException(ResultCode.SYSTEM_ERROR, "照片保存失败，请稍后重试");
+            }
+            DiaryPhoto p = new DiaryPhoto();
+            p.setUserId(userId);
+            p.setMime(mime);
+            p.setUploadInfo(info == null ? null : info.forFile(size, mime));
+            p.setSizeBytes((int) size);
+            p.setThumbBytes(thumb == null ? null : thumb.length);
+            p.setPath(relKey);
+            try {
+                photoMapper.insert(p);
+            } catch (RuntimeException e) {
+                photoStorage.delete(relKey);
+                throw e;
+            }
+            return p.getId();
         }
-        DiaryPhoto p = new DiaryPhoto();
-        p.setUserId(userId);
-        p.setMime(mime);
-        p.setUploadInfo(info == null ? null : info.forFile(size, mime));
-        p.setSizeBytes((int) size);
-        p.setThumbBytes(thumb == null ? null : thumb.length);
-        p.setPath(relKey);
-        try {
-            photoMapper.insert(p);
-        } catch (RuntimeException e) {
-            photoStorage.delete(relKey);
-            throw e;
-        }
-        return p.getId();
     }
 
     public PhotoDetailVO details(Long userId, Long id) {
