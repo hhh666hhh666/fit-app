@@ -2,6 +2,7 @@ package com.fitapp.nativeapp
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,7 +24,7 @@ internal fun BowelPage(app: FitApp, arg: String) {
     var adding by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<Obj?>(null) }
     var ask by rememberSaveable { mutableStateOf(arg == "new") }
-    var period by rememberSaveable { mutableIntStateOf(7) }
+    var period by rememberSaveable { mutableIntStateOf(30) }
     var page by rememberSaveable { mutableIntStateOf(0) }
     var fresh by remember { mutableStateOf(false) }
     val quick: (String) -> Unit = { kind ->
@@ -45,7 +46,7 @@ internal fun BowelPage(app: FitApp, arg: String) {
         Line {
             bowelKinds.forEach { (key, name) ->
                 Glass(Modifier.weight(1f), onClick = { quick(key) }) {
-                    Label(name, size = 20, color = if (key == "stool") Accent else Protein, bold = true)
+                    Label(name, size = 20, color = if (key == "stool") MealInks[0] else MealInks[1], bold = true)
                     Label("按现在记一次", size = 13, color = Muted)
                 }
             }
@@ -64,7 +65,7 @@ internal fun BowelPage(app: FitApp, arg: String) {
         Glass {
             Label("全部记录", bold = true)
             LoadLife(app, page, { (app.get("/bowel?limit=31&offset=${page*30}") as Arr).objects() }) { rows ->
-                if (rows.isEmpty()) Label("还没有记录，点上面的按钮记第一次。", color = Muted)
+                if (rows.isEmpty()) Label(if(page==0)"还没有记录，点上面的按钮记第一次。" else "本页没有记录", color = Muted)
                 rows.take(30).forEach { item ->
                     HorizontalDivider(color = LineColor)
                     val detail = listOfNotNull(
@@ -97,13 +98,17 @@ private fun BowelStats(s: Obj) {
         bowelKinds.forEach { (key, name) ->
             val info = s.obj(key)
             Column(Modifier.weight(1f)) {
-                Label(name, color = if (key == "stool") Accent else Protein)
+                Label(name, color = if (key == "stool") MealInks[0] else MealInks[1])
                 Num("${info.optInt("count")} 次")
                 Label("平均每天 ${info.str("perDay","0")} 次", color = Muted, size = 13)
                 val interval = info.str("avgIntervalHours")
                 Label(if (interval.isEmpty()) "间隔 –" else "间隔 $interval 小时", color = Muted, size = 13)
             }
         }
+    }
+    if(bowelKinds.keys.all { s.obj(it).optInt("count")==0 }) {
+        Label("这段时间还没有记录",color=Muted)
+        return
     }
     Label("每天几次", bold = true)
     Stacked(days.map { it.optInt("stool") to it.optInt("urine") })
@@ -119,13 +124,18 @@ private fun BowelStats(s: Obj) {
     listOf("bristol" to bristol, "color" to colors).forEach { (key, items) ->
         Label(if (key == "bristol") "大便形态" else "小便颜色",bold = true)
         val n = s.arr(key)
-        val max = (0..6).maxOf { n.optInt(it) }.coerceAtLeast(1)
+        val max = (0..6).maxOf { n.optInt(it) }
+        if(max==0) {
+            Label(if(key=="color") "还没填过颜色" else "还没填过形态",color=Muted)
+            return@forEach
+        }
         items.forEachIndexed { i, name ->
             Line {
+                if(key=="color") UrineSwatch(i)
                 Label("${i+1}  $name", Modifier.weight(1.3f), size = 13)
                 Box(Modifier.weight(1f).height(6.dp).background(LineColor)) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth(n.optInt(i)/max.toFloat())
-                        .background(if (key=="bristol") Accent else Protein))
+                        .background(if (key=="bristol") MealInks[0] else MealInks[1]))
                 }
                 Num(n.optInt(i).toString(),size = 14)
             }
@@ -136,8 +146,8 @@ private fun BowelStats(s: Obj) {
 @Composable
 private fun Stacked(data: List<Pair<Int,Int>>) {
     val max = (data.maxOfOrNull { it.first + it.second } ?: 0).coerceAtLeast(1)
-    val stoolColor = Accent
-    val urineColor = Protein
+    val stoolColor = MealInks[0]
+    val urineColor = MealInks[1]
     Canvas(Modifier.fillMaxWidth().height(85.dp).semantics {
         contentDescription = data.joinToString("，") { "大便${it.first}次 小便${it.second}次" }
     }) {
@@ -152,6 +162,11 @@ private fun Stacked(data: List<Pair<Int,Int>>) {
 }
 
 @Composable
+private fun UrineSwatch(index:Int) {
+    Box(Modifier.size(19.dp).background(UrineSwatches[index],CircleShape).border(1.dp,LineColor,CircleShape))
+}
+
+@Composable
 private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit) {
     var at by remember { mutableStateOf(row.str("occurredAt").toMinute()) }
     val kind = row.getString("kind")
@@ -160,23 +175,33 @@ private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit)
     var n by remember { mutableIntStateOf(row.optInt(field)) }
     var note by remember { mutableStateOf(row.str("note")) }
     var delete by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     val path = "/bowel/${row.getLong("id")}"
     Sheet((if (fresh) "已记录" else "编辑") + bowelKinds[kind], done) {
         DateLine(at) { at = it }
         Label(if (stool) "布里斯托形态 · 选填" else "小便颜色 · 选填",color = Muted)
         (if (stool) bristol else colors).forEachIndexed { i, desc ->
-            Chip("${i+1}  $desc", n == i+1, Modifier.fillMaxWidth()) { n = if (n == i+1) 0 else i+1 }
+            Line(Modifier.fillMaxWidth().clickable { n=if(n==i+1)0 else i+1 }) {
+                if(!stool) UrineSwatch(i)
+                Label("${i+1}  $desc",Modifier.weight(1f),color=if(n==i+1) Deep else Ink,bold=n==i+1)
+                RadioButton(n==i+1,onClick=null)
+            }
         }
         Field(note, { note = it.take(200) }, "备注（选填）", singleLine = false)
-        SaveAction(app) {
-            app.put(path, json("occurredAt" to at.format(minuteFormat),"kind" to kind,
-                field to n.takeIf { it > 0 }, "note" to note.trim().ifBlank { null }))
-            done()
+        SaveAction(app,enabled=!busy) {
+            if(at.isAfter(LocalDateTime.now())) { app.toast("时刻不能选未来"); return@SaveAction }
+            busy=true
+            try {
+                app.put(path, json("occurredAt" to at.format(minuteFormat),"kind" to kind,
+                    field to n.takeIf { it > 0 }, "note" to note.trim().ifBlank { null }))
+                done()
+            } finally { busy=false }
         }
-        Chip("删除这条记录") { delete = true }
+        if(!busy) Chip("删除这条记录") { delete = true }
     }
     if (delete) Confirm("移到回收站？", "30 天内可以恢复。", { delete = false }) {
         delete = false
-        app.run { app.delete(path); done() }
+        busy=true
+        app.run { try { app.delete(path); done() } finally { busy=false } }
     }
 }

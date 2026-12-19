@@ -1,5 +1,6 @@
 package com.fitapp.nativeapp
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -46,6 +47,31 @@ internal fun measurement(data: Map<String, String>, jin: Boolean, at: LocalDateT
     return payload
 }
 
+internal fun switchMass(input:String,toJin:Boolean):String {
+    if(input.isBlank()) return ""
+    val n=input.trim().toBigDecimalOrNull() ?: return input
+    return displayMass((if(toJin) n else n.divide(BigDecimal(2))).toPlainString(),toJin)
+}
+
+internal fun measuredDays(rows:List<Obj>,key:String):List<Pair<String,Float>> {
+    val records=sortedMapOf<LocalDate,Float>()
+    for(row in rows) {
+        val day=runCatching { LocalDate.parse(row.str("date").take(10)) }.getOrNull() ?: continue
+        val value=row.optDouble(key).toFloat()
+        if(value.isFinite()) records[day]=minOf(records[day] ?: value,value)
+    }
+    if(records.isEmpty()) return emptyList()
+    val start=records.firstKey()
+    val days=records.lastKey().toEpochDay()-start.toEpochDay()+1
+    // An erroneous centuries-old date must not allocate millions of strings.
+    if(days>73050) return records.map { it.key.toString() to it.value }
+    return List(days.toInt()) { i ->
+        val day=start.plusDays(i.toLong())
+        day.toString() to (records[day] ?: Float.NaN)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BodyPage(app: FitApp, arg: String) {
     var page by rememberSaveable { mutableIntStateOf(0) }
@@ -58,7 +84,13 @@ internal fun BodyPage(app: FitApp, arg: String) {
     var energy by remember { mutableStateOf<Obj?>(null) }
     val jin = app.pref("weightUnit", "jin") == "jin"
     val unit = if (jin) "斤" else "kg"
-    Page(app, "身体档案", actions = {
+    var deleting by remember { mutableStateOf(false) }
+    fun leave() {
+        if (selecting) { selecting=false; selected=emptySet() }
+        else app.back()
+    }
+    BackHandler(selecting) { leave() }
+    Page(app, "身体档案",onBack=::leave,actions = {
         Chip(if (selecting) "取消" else "管理") {
             selected = emptySet()
             selecting = !selecting
@@ -90,7 +122,11 @@ internal fun BodyPage(app: FitApp, arg: String) {
                 LaunchedEffect(app.userId) {
                     val last = runCatching { (app.get("/body/records?limit=20&offset=0") as Arr)
                         .objects().firstOrNull { !it.isNull("weight") } }.getOrNull()
-                    editor = last?.apply { remove("id"); remove("date"); remove("note") } ?: json("weight" to overview.obj("latest").str("weight"))
+                    val source=last ?: overview.obj("latest")
+                    editor = Obj(source.toString()).apply {
+                        put("prefilled",source.str("date").take(10))
+                        remove("id"); remove("date"); remove("note")
+                    }
                     new = false
                 }
             }
@@ -98,12 +134,17 @@ internal fun BodyPage(app: FitApp, arg: String) {
         Glass {
             Line {
                 Label("全部记录", Modifier.weight(1f), bold = true)
-                if (selected.isNotEmpty()) Chip("删除 ${selected.size} 项") { delete = true }
+                if (deleting) Label("正在删除…",size=13,color=Muted)
+                else if (selected.isNotEmpty()) Chip("删除 ${selected.size} 项") { delete = true }
             }
             LoadLife(app, page, {
                 (app.get("/body/records?limit=21&offset=${page * 20}") as Arr).objects()
             }) { rows ->
                 if (rows.isEmpty()) Label("还没有记录", color = Muted)
+                val visible=rows.take(20).mapTo(mutableSetOf()) { it.getLong("id") }
+                if(selecting && visible.isNotEmpty()) Chip(if(selected==visible) "取消全选" else "全选本页") {
+                    selected=if(selected==visible) emptySet() else visible
+                }
                 rows.take(20).forEach { row ->
                     val id = row.getLong("id")
                     val fields = girths.mapNotNull { (k, l) ->
@@ -112,7 +153,6 @@ internal fun BodyPage(app: FitApp, arg: String) {
                     val weight = displayMass(row.str("weight"), jin)
                     val diff = displayMass(row.str("diff"), jin)
                     HorizontalDivider(color = LineColor)
-                    @OptIn(ExperimentalFoundationApi::class)
                     Column(Modifier.fillMaxWidth().combinedClickable(onLongClick = {
                         selecting = true
                         selected = selected + id
@@ -134,7 +174,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
                         row.str("note").takeIf { it.isNotBlank() }?.let { Label(it, size = 14) }
                     }
                 }
-                Pages(page, rows.size > 20) { page = it }
+                Pages(page, rows.size > 20) { page = it; selected=emptySet() }
             }
         }
     }
@@ -151,11 +191,16 @@ internal fun BodyPage(app: FitApp, arg: String) {
     if (delete) Confirm("删除 ${selected.size} 条测量记录？", "移入回收站，30 天内可恢复。", { delete = false }) {
         delete = false
         val ids = selected.toList()
-        app.run {
-            app.post("/body/batch-delete", json("ids" to ids))
-            page = 0
-            selected = emptySet()
-            selecting = false
+        if(!deleting && ids.isNotEmpty()) {
+            deleting=true
+            app.run {
+                try {
+                    app.post("/body/batch-delete", json("ids" to ids))
+                    page=0
+                    selected=emptySet()
+                    selecting=false
+                } finally { deleting=false }
+            }
         }
     }
 }
@@ -206,11 +251,12 @@ private fun SeriesCard(overview: Obj, title: String, fields: Map<String,String>,
             fields.forEach { (key, label) -> Chip(label, key == picked) { picked = key } }
         }
         val series = if (picked in girths) "girthSeries" else "${picked}Series"
-        val points = overview.arr(series).objects().filter { !it.isNull(picked) }.sortedBy { it.str("date") }
+        val points=remember(overview,picked) { measuredDays(overview.arr(series).objects(),picked) }
+        val unit=when(picked) { "weight" -> if(jin) "斤" else "kg"; "bodyFat" -> "%"; else -> "cm" }
         if (points.size < 2) Label("至少记录两天后显示趋势", color = Muted)
         else {
-            Trend(points.map { it.getDouble(picked).toFloat() * if (jin && picked == "weight") 2f else 1f },
-                Modifier.fillMaxWidth().height(180.dp), labels = points.map { it.str("date") })
+            Trend(points.map { it.second * if (jin && picked == "weight") 2f else 1f },
+                Modifier.fillMaxWidth().height(180.dp), labels = points.map { it.first },unit=unit)
             Label("每日取最低值", color = Muted, size = 12)
         }
     }
@@ -232,7 +278,16 @@ private fun BodyForm(app: FitApp, row: Obj, jin: Boolean, dismiss: () -> Unit, s
     Sheet(if (id > 0) "编辑记录" else "记录身体数据", dismiss) {
         DateLine(at) { at = it }
         if (id == 0L && data["weight"].orEmpty().isNotBlank()) {
-            Label("已预填上次测量，没量的项目请清空", color = Muted, size = 13)
+            Label("已预填 ${row.str("prefilled")} 的测量，没量的项目请清空", color = Muted, size = 13)
+        }
+        Line {
+            Label("体重单位",Modifier.weight(1f),size=13,color=Muted)
+            for ((n,u) in listOf("斤" to true,"千克" to false)) Chip(n,jin==u) {
+                if(jin!=u) {
+                    data["weight"]=switchMass(data["weight"].orEmpty(),u)
+                    app.setPref("weightUnit",if(u)"jin" else "kg")
+                }
+            }
         }
         val fields = mapOf("weight" to ("体重 " + if (jin) "斤" else "kg"), "bodyFat" to "体脂率 %") +
             girths.mapValues { it.value + " cm" }
