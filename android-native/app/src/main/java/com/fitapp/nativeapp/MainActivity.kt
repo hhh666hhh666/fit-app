@@ -21,6 +21,9 @@ import kotlinx.coroutines.launch
 
 import androidx.compose.ui.graphics.drawscope.rotate
 import android.os.Bundle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
@@ -67,12 +70,14 @@ class MainActivity:ComponentActivity() {
     override fun onResume() { super.onResume(); (application as FitApplication).app.let { app -> app.tick(); if(app.userId>0) app.run { flushWorkouts(app) } } }
 }
 
-@Composable private fun Login(app:FitApp) {
-    var register by rememberSaveable {mutableStateOf(false)}
-    var name by rememberSaveable {mutableStateOf("")}
+@Composable private fun Login(app:FitApp,model:LoginViewModel=viewModel()) {
+    val state by model.state.collectAsStateWithLifecycle()
+    LoginScreen(state,model::mode,model::name) { model.submit(app,it) }
+}
+
+@Composable internal fun LoginScreen(state:LoginState,mode:(Boolean)->Unit,rename:(String)->Unit,submit:(String)->Unit) {
+    val (register,name,waiting,error)=state
     var pass by remember {mutableStateOf("")}
-    var waiting by remember {mutableStateOf(false)}
-    var error by remember {mutableStateOf("")}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement=Arrangement.spacedBy(20.dp)) {
         Spacer(Modifier.height(64.dp))
@@ -85,29 +90,20 @@ class MainActivity:ComponentActivity() {
                 listOf("登录","注册").forEachIndexed { i,title ->
                     val selected=register==(i==1)
                     Box(Modifier.weight(1f).clip(CircleShape).background(if(selected)Surface else Color.Transparent)
-                        .clickable(!waiting){register=i==1;error=""}.padding(10.dp),contentAlignment=Alignment.Center){
+                        .clickable(!waiting){mode(i==1)}.padding(10.dp),contentAlignment=Alignment.Center){
                         Label(title,bold=selected)
                     }
                 }
             }
             Spacer(Modifier.height(8.dp))
             Label("用户名",bold=true)
-            Field(name,{name=it.take(32)},"字母、数字或下划线，3–32 位",Modifier.fillMaxWidth())
+            Field(name,rename,"字母、数字或下划线，3–32 位",Modifier.fillMaxWidth())
             Label("密码",bold=true)
             Field(pass,{pass=it.take(64)},"至少 6 位",Modifier.fillMaxWidth(),password=true)
             if(error.isNotBlank()) Label(error,color=Danger,size=13)
             Spacer(Modifier.height(6.dp))
             Action(if(waiting)"请稍候…" else if(register)"注册" else "登录",Modifier.fillMaxWidth(),!waiting) {
-                if(name.trim().isBlank() || pass.length<6){error="请填写用户名和至少 6 位密码";return@Action}
-                waiting=true;error=""
-                app.run {
-                    try {
-                        val result=app.post(if(register)"/auth/register" else "/auth/login",
-                            json("username" to name.trim(),"password" to pass)) as Obj
-                        app.login(result)
-                    } catch(e:Exception){error=(e as? ApiError)?.message ?: "登录未完成，请稍后重试"}
-                    finally { waiting=false }
-                }
+                submit(pass)
             }
         }
     }
@@ -181,7 +177,7 @@ private val tabs=listOf("home","log","stats","profile")
             val color=if(selected) Deep else Muted
             Column(Modifier.weight(1f).fillMaxHeight().clickable {if(!selected) app.tab(key)},
                 Arrangement.Center,Alignment.CenterHorizontally){
-                Icon(listOf(Icons.Rounded.Home,Icons.Rounded.EventNote,Icons.Rounded.BarChart,Icons.Rounded.Person)[i],
+                Icon(listOf(Icons.Rounded.Home,Icons.AutoMirrored.Rounded.EventNote,Icons.Rounded.BarChart,Icons.Rounded.Person)[i],
                     null,Modifier.size(23.dp),tint=color)
                 Label(listOf("首页","日志","统计","我的")[i],size=11,color=color,bold=selected)
             }
