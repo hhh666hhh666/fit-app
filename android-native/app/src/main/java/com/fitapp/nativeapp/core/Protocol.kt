@@ -12,7 +12,7 @@ typealias Obj = JSONObject
 typealias Arr = JSONArray
 
 fun Arr.objects(): List<Obj> = List(length()) { getJSONObject(it) }
-fun Obj.str(key: String, fallback: String = "") = if (isNull(key)) fallback else getString(key)
+fun Obj.str(key: String, fallback: String = "") = if (isNull(key)) fallback else optString(key,fallback)
 fun Obj.arr(key: String) = optJSONArray(key) ?: Arr()
 fun Obj.obj(key: String) = optJSONObject(key) ?: Obj()
 

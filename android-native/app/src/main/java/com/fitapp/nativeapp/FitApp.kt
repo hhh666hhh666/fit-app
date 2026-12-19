@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.room.Room
+import androidx.room.withTransaction
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -31,7 +32,8 @@ internal fun fingerprint(text:String) = MessageDigest.getInstance("SHA-256").dig
 class FitApp(val context:Context) {
     private val origin=fingerprint(BuildConfig.API)
     private val vault=SessionVault(context,origin)
-    private val records=Room.databaseBuilder(context,LocalData::class.java,"native.db").build().records()
+    private val database=Room.databaseBuilder(context,LocalData::class.java,"native.db").build()
+    private val records=database.records()
     private val transport=Transport(BuildConfig.API)
     private val process=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     internal var scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
@@ -152,6 +154,18 @@ class FitApp(val context:Context) {
         writes.withLock {
             if(data==null) records.remove(account,key)
             else records.put(LocalRecord(account,key,data))
+        }
+    }
+    suspend fun storeAll(items: Map<String,String?>) {
+        currentCoroutineContext().ensureActive()
+        val account=owner
+        writes.withLock {
+            database.withTransaction {
+                for((name,value) in items) {
+                    if(value==null) records.remove(account,name)
+                    else records.put(LocalRecord(account,name,value))
+                }
+            }
         }
     }
     suspend fun load(key:String):String? {

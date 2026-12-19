@@ -64,7 +64,7 @@ class MainActivity:ComponentActivity() {
             }
         }
     }
-    override fun onResume() { super.onResume(); (application as FitApplication).app.tick() }
+    override fun onResume() { super.onResume(); (application as FitApplication).app.let { app -> app.tick(); if(app.userId>0) app.run { flushWorkouts(app) } } }
 }
 
 @Composable private fun Login(app:FitApp) {
