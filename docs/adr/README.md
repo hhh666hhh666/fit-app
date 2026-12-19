@@ -56,7 +56,7 @@ Status: accepted
 | [ADR 0011](./0011-session-early-finish-and-leave-guard.md) | 允许提前结束，零组确认后不提交 | 修订 [ADR 0010](./0010-session-free-switch-and-early-finish.md)（提前结束条件）<br>离页确认 → [ADR 0020](./0020-session-local-persistence-and-wall-clock-timer.md)<br>放弃会话的恢复 → [ADR 0047](./0047-trash-snapshot-table.md) |
 | [ADR 0012](./0012-food-combo.md) | 食物组合保存固定克数，加入时读取当前营养并展开为普通条目 | — |
 | [ADR 0013](./0013-photo-storage-and-quota.md) | 上传生成缩略图，账号配额由配置控制，超限提供清理入口 | 图片存储位置 → [ADR 0026](./0026-photo-storage-and-backup.md)<br>每餐单图 → [ADR 0045](./0045-meal-photos-multiple-per-meal.md)<br>删除与恢复 → [ADR 0047](./0047-trash-snapshot-table.md)<br>单图上限 → [ADR 0051](./0051-photo-limit-50mb-and-avatar.md) |
-| [ADR 0014](./0014-photo-viewer-and-album.md) | 全屏缩放、翻页和按日期分组的相册 | 单图更换 → [ADR 0045](./0045-meal-photos-multiple-per-meal.md)<br>删除与恢复 → [ADR 0047](./0047-trash-snapshot-table.md)<br>相册详情 → [ADR 0071](./0071-photo-upload-details.md) |
+| [ADR 0014](./0014-photo-viewer-and-album.md) | 全屏缩放、翻页和按日期分组的相册 | 单图更换 → [ADR 0045](./0045-meal-photos-multiple-per-meal.md)<br>删除与恢复 → [ADR 0047](./0047-trash-snapshot-table.md)<br>相册详情 → [ADR 0071](./0071-photo-upload-details.md)<br>实况与保存 → [ADR 0080](./0080-motion-photo.md) |
 | [ADR 0015](./0015-diet-trend-zoomable-timeline.md) | 饮食趋势按日期缩放与平移，绘图组件与身体趋势共用 | — |
 | [ADR 0016](./0016-start-training-with-plan-picker.md) | 开始前选择计划或自由训练 | 修订 [ADR 0004](./0004-week-schedule-driven-start.md)（周安排的作用） |
 | [ADR 0017](./0017-body-record-model-and-crud.md) | 体重与四围合并记录，支持编辑和删除，图表按日取最小值 | 体脂率与个人档案 → [ADR 0030](./0030-body-profile-fields-and-body-fat.md) |
@@ -113,7 +113,7 @@ Status: accepted
 | [ADR 0068](./0068-in-app-changelog.md) | 应用内更新日志读取 CHANGELOG.md，升级后弹一次，开发细节仅管理员可见 | — |
 | [ADR 0069](./0069-main-meal-time-prefill-window.md) | 首次记录今天的三餐时按时差预填，保留已有时刻、手选和边吃边数的开始时刻 | 修订 [ADR 0059](./0059-water-per-drink-and-entry-time.md)（今日三餐首次预填）<br>补充 [ADR 0062](./0062-main-meal-single-time-and-clearable-time.md)（今日三餐首次预填） |
 | [ADR 0070](./0070-repeat-snack-suggestion.md) | 加餐建议取最近两次可识别的保存批次，删除或撤销后按仍存在的条目重算 | — |
-| [ADR 0071](./0071-photo-upload-details.md) | 餐照与日记图片按画质处理，符合条件的小图可直传，历史上传字段允许缺失 | 补充 [ADR 0014](./0014-photo-viewer-and-album.md)（相册详情） |
+| [ADR 0071](./0071-photo-upload-details.md) | 餐照与日记图片按画质处理，符合条件的小图可直传，历史上传字段允许缺失 | 补充 [ADR 0014](./0014-photo-viewer-and-album.md)（相册详情）<br>实况封面压缩 → [ADR 0080](./0080-motion-photo.md) |
 | [ADR 0072](./0072-technical-log-retention.md) | 技术日志与注销告知（原期限已修订） | 补充 [ADR 0050](./0050-account-page-password-rename-and-deletion.md)（注销）<br>由 [ADR 0073](./0073-log-error-index.md) 补充关联副本约束<br>[ADR 0074](./0074-local-recovery-binlog.md) 修订恢复日志期限与告知<br>补充 [ADR 0077](./0077-traffic-and-security.md) 的访问事件与安全中心 <br>[ADR 0078](./0078-log-space.md) 修订在线日志留存与清理 |
 | [ADR 0073](./0073-log-error-index.md) | 低频异常异步入库，按留期核验结果启用，备份仅留结构 | 补充 [ADR 0072](./0072-technical-log-retention.md)（关联副本）<br>[ADR 0074](./0074-local-recovery-binlog.md) 修订本地恢复日志留期 <br>[ADR 0078](./0078-log-space.md) 修订在线日志留存与清理 <br>[ADR 0079](./0079-log-health.md) 修订索引启用与容量保护 |
 | [ADR 0074](./0074-local-recovery-binlog.md) | 仅原实例本地恢复日志可按 30 天配置过期，实际清除无确定上限 | 局部修订 [ADR 0072](./0072-technical-log-retention.md) 的注销告知和 [ADR 0073](./0073-log-error-index.md) 的副本留期 <br>[ADR 0079](./0079-log-health.md) 修订索引启用与容量保护 |
@@ -122,3 +122,4 @@ Status: accepted
 | [ADR 0077](./0077-traffic-and-security.md) | 管理端按浏览器统计、按账号分析、按 IP 管理访问 | 补充 [ADR 0048](./0048-admin-console-and-preset-archive.md)、[ADR 0050](./0050-account-page-password-rename-and-deletion.md) 与 [ADR 0072](./0072-technical-log-retention.md) <br>[ADR 0078](./0078-log-space.md) 修订在线日志留存与清理<br>[ADR 0079](./0079-log-health.md) 补充低空间时的访问统计限制 |
 | [ADR 0078](./0078-log-space.md) | 在线日志与访问记录默认永久保存，管理员在数据空间手动清理 | 修订 [ADR 0072](./0072-technical-log-retention.md)、[ADR 0073](./0073-log-error-index.md)、[ADR 0076](./0076-client-audit-retention.md)、[ADR 0077](./0077-traffic-and-security.md) 的留存、淘汰和告知 <br>[ADR 0079](./0079-log-health.md) 修订索引启用与容量保护 |
 | [ADR 0079](./0079-log-health.md) | 索引依据运行巡检启用，按备份时的结构演练恢复 | 修订 [ADR 0026](./0026-photo-storage-and-backup.md)、[ADR 0073](./0073-log-error-index.md)、[ADR 0074](./0074-local-recovery-binlog.md)、[ADR 0076](./0076-client-audit-retention.md)、[ADR 0078](./0078-log-space.md)<br>补充 [ADR 0077](./0077-traffic-and-security.md) 的低空间采集限制 |
+| [ADR 0080](./0080-motion-photo.md) | 实况只压缩封面，整张保存到设备 | 补充 [ADR 0014](./0014-photo-viewer-and-album.md) 的播放和保存，局部修订 [ADR 0071](./0071-photo-upload-details.md) 的实况压缩与回退 |

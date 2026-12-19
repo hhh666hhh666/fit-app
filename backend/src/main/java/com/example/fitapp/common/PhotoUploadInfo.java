@@ -15,7 +15,7 @@ import java.math.BigDecimal;
 public record PhotoUploadInfo(
         @Size(max = 255) String fileName,
         @NotNull @Pattern(regexp = "lossless|high|medium|low") String quality,
-        @NotNull @Pattern(regexp = "lossless|small|noSaving|jpeg") String action,
+        @NotNull @Pattern(regexp = "lossless|small|noSaving|jpeg|motionFallback") String action,
         @Positive long originalBytes,
         @Positive Integer originalWidth,
         @Positive Integer originalHeight,

@@ -95,7 +95,8 @@ async function photoForm(picked: PickedPhoto, settings: UploadSettings): Promise
   const { blob, info } = await prepareUpload(original, settings)
   if (blob.size > MAX_BYTES) {
     uni.hideLoading()
-    uni.showToast({ title: `照片超过 ${MAX_PHOTO_MB}MB，请换更低的压缩档`, icon: 'none' })
+    const suggestion = info.action === 'motionFallback' ? '实况原图过大，请换一张' : '请换更低的压缩档或其他照片'
+    uni.showToast({ title: `照片超过 ${MAX_PHOTO_MB}MB，${suggestion}`, icon: 'none' })
     return null
   }
   // 原图仍含 EXIF，可在看图时读取。仅重编码时需在原图释放前摘录。

@@ -59,6 +59,21 @@ class PhotoUploadInfoReaderTest {
     }
 
     @Test
+    void motionFallbackRequiresAnUnchangedFileAndNoJpegQuality() {
+        PhotoUploadInfo info = parse("""
+                {"quality":"low","action":"motionFallback","originalBytes":900}
+                """);
+        assertNotNull(info);
+        assertSame(info, info.forFile(900, "image/jpeg"));
+        assertNull(info.forFile(899, "image/jpeg"));
+        PhotoUploadInfo reencoded = parse("""
+                {"quality":"low","action":"motionFallback","originalBytes":900,"jpegQuality":70}
+                """);
+        assertNotNull(reencoded);
+        assertNull(reencoded.forFile(900, "image/jpeg"));
+    }
+
+    @Test
     void jpegRequiresQualityDimensionsAndMatchingMime() {
         PhotoUploadInfo info = parse("""
                 {"quality":"high","action":"jpeg","originalBytes":900,"jpegQuality":90,

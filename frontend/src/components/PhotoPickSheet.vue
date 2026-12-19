@@ -8,6 +8,7 @@ import FtButton from '@/components/FtButton.vue'
 import FtEmpty from '@/components/FtEmpty.vue'
 import FtIcon from '@/components/FtIcon.vue'
 import FtSheet from '@/components/FtSheet.vue'
+import MotionBadge from '@/components/MotionBadge.vue'
 
 // ── 写日记时从相册选图（ADR 0046）：餐照和日记两栏都能选，可多选 ──
 //    图片地址归 utils/photo-cache.ts 的 LRU 所有，这里不 revoke。
@@ -23,6 +24,7 @@ const TABS: { key: PhotoSource; label: string }[] = [
 const tab = ref<PhotoSource>('meal')
 const ids = ref<number[]>([])
 const thumbs = ref<Record<string, string>>({})
+const motions = ref<Record<string, boolean>>({})
 const loading = ref(false)
 const finished = ref(false)
 /** 选中的图，按点选先后排，插入正文时也按这个顺序。 */
@@ -38,6 +40,7 @@ async function loadPage(offset: number) {
     const list = await (current === 'meal' ? listAlbum(offset, PAGE_SIZE) : listDiaryAlbum(offset, PAGE_SIZE))
     if (current !== tab.value) return
     const more = list.map((p) => p.id)
+    for (const p of list) motions.value[keyOf(p.id)] = !!p.motion
     ids.value = offset === 0 ? more : ids.value.concat(more)
     finished.value = more.length < PAGE_SIZE
     for (const id of more) void loadThumb(current, id)
@@ -110,6 +113,7 @@ void loadPage(0)
             @click="toggle(id)"
           >
             <image v-if="thumbs[keyOf(id)]" class="ps__img" :src="thumbs[keyOf(id)]" mode="aspectFill" />
+            <MotionBadge v-if="motions[keyOf(id)]" />
             <view v-if="picked.includes(keyOf(id))" class="ps__check">
               <FtIcon name="check" :size="13" :stroke="2.4" tone="inverse" />
             </view>

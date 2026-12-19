@@ -117,7 +117,8 @@ public class DiaryPhotoService {
         int size = (limit == null || limit < 1) ? 60 : Math.min(limit, 200);
         int start = (offset == null || offset < 0) ? 0 : offset;
         return photoMapper.selectList(Wrappers.<DiaryPhoto>lambdaQuery()
-                        .select(DiaryPhoto::getId, DiaryPhoto::getSizeBytes, DiaryPhoto::getCreatedAt)
+                        .select(DiaryPhoto::getId, DiaryPhoto::getSizeBytes, DiaryPhoto::getCreatedAt,
+                                DiaryPhoto::getPath, DiaryPhoto::getMime)
                         .eq(DiaryPhoto::getUserId, userId)
                         .orderByDesc(DiaryPhoto::getCreatedAt)
                         .orderByDesc(DiaryPhoto::getId)
@@ -125,6 +126,7 @@ public class DiaryPhotoService {
                 .stream().map(p -> {
                     DiaryPhotoVO vo = new DiaryPhotoVO();
                     vo.setId(p.getId());
+                    vo.setMotion(photoStorage.isMotion(p.getPath(), p.getMime()));
                     vo.setSizeBytes(p.getSizeBytes());
                     vo.setCreatedAt(p.getCreatedAt());
                     return vo;
