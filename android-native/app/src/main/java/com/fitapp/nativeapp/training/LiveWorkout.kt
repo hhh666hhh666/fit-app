@@ -108,15 +108,8 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
         submitting = true
         app.run {
             try {
-                if (work.doneCount == 0) {
-                    state = app.changeTraining(expected) { it.settle(null) }
-                    app.home()
-                } else {
-                    val now = System.currentTimeMillis()
-                    state = app.changeTraining(expected) { it.freeze(now) }
-                    val id = app.submitFrozen(state)
-                    app.go("summary", id)
-                }
+                val id = app.finishTraining(expected, now = System.currentTimeMillis())
+                if (id == null) app.home() else app.go("summary", id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -137,14 +130,8 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
         submitting = true
         app.run {
             try {
-                if (id != null) {
-                    app.changeTraining(state.version) { it.settle(id) }
-                    app.go("summary", id)
-                } else {
-                    val frozen = app.changeTraining(state.version) { it.copy(version = it.version + 1) }
-                    val result = app.submitFrozen(frozen)
-                    app.go("summary", result)
-                }
+                val result = requireNotNull(app.finishTraining(state.version, matched = id))
+                app.go("summary", result)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -162,7 +149,7 @@ internal fun SessionScreen(app: FitApp) {
     var loaded by remember { mutableStateOf<TrainingState?>(null) }
     LaunchedEffect(retry) {
         loadError = ""
-        try { loaded = app.readWorkout() }
+        try { loaded = app.openTraining() }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { loadError = "训练数据暂时无法读取，原进度仍保留" }
     }
@@ -182,7 +169,10 @@ internal fun SessionScreen(app: FitApp) {
         return
     }
     val model = remember(initial) { LiveDraft(app, initial) }
-    if (model.state.pending != null) CheckWorkout(app, model)
+    if (model.submitting) {
+        BackHandler { app.toast("正在提交，请稍候") }
+        Page(app, "正在提交", back = false) { Label("正在保存「${model.work.title}」…") }
+    } else if (model.state.pending != null) CheckWorkout(app, model)
     else ActiveSession(app, model)
 }
 
@@ -192,7 +182,7 @@ private fun CheckWorkout(app: FitApp, model: LiveDraft) {
     var repeat by remember { mutableStateOf(false) }
     val work = model.work
     val payload = model.state.pending?.obj("body") ?: return
-    Page(app, if (model.submitting) "正在提交" else "结果待核实") {
+    Page(app, "结果待核实") {
         Glass {
             Label(work.title, bold = true)
             Label("${work.doneCount} 组 · ${workoutClock(payload.optInt("durationSec"))} · ${work.kcal.ifEmpty { "未填" }} 大卡")
