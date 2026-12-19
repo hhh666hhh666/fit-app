@@ -2,6 +2,208 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { prepareUpload, validThreshold } from './src/utils/photo-upload.ts'
 import { inspectMotion, packMotion, photoMime } from './src/utils/motion-photo.ts'
+import { DiaryInsertions } from './src/utils/diary-insert.ts'
+import { advanceProgress, cancelUpload, enqueueUpload, onMealPhotosSaved, resetUploads,
+  retryUpload, uploadPercent, uploads } from './src/utils/upload-queue.ts'
+
+const settle = () => new Promise(resolve => setImmediate(resolve))
+function add(meal, name, calls, releases, date = '2026-12-19') {
+  enqueueUpload({ kind: 'meal', date, meal }, (signal, progress) => new Promise((resolve, reject) => {
+    calls.push({ name, signal, progress, resolve, reject })
+    progress(0)
+  }), {
+    release: () => releases.push(name)
+  })
+}
+
+test('餐照并发两张，跨餐次追加，按顺序补位，保存后才到 100%', async t => {
+  const calls = [], releases = [], refreshes = []
+  t.after(resetUploads)
+  t.after(onMealPhotosSaved((...args) => refreshes.push(args)))
+  add('breakfast', 'a', calls, releases)
+  add('lunch', 'b', calls, releases)
+  add('dinner', 'c', calls, releases, '2026-12-20')
+  assert.deepEqual(calls.map(c => c.name), ['a', 'b'])
+  assert.equal(uploads[2].stage, '排队中')
+  calls[0].progress(0.5)
+  assert.equal(uploadPercent(uploads), 16.66)
+  calls[1].progress(1)
+  assert.equal(uploads[1].stage, '正在保存')
+  assert.equal(calls.length, 2)
+  calls[1].resolve()
+  await settle()
+  assert.equal(calls[2].name, 'c')
+  calls[0].progress(1)
+  calls[2].progress(1)
+  assert.ok(uploadPercent(uploads) < 100)
+  calls[0].resolve()
+  calls[2].resolve()
+  await settle()
+  assert.equal(uploadPercent(uploads), 100)
+  assert.deepEqual(releases, ['b', 'a', 'c'])
+  assert.deepEqual(refreshes, [['2026-12-19', 'lunch'], ['2026-12-19', 'breakfast'], ['2026-12-20', 'dinner']])
+})
+
+test('取消排队和在传照片、失败排尾重试、换账号后旧回调失效', async t => {
+  const calls = [], releases = [], saved = []
+  t.after(resetUploads)
+  t.after(onMealPhotosSaved((...args) => saved.push(args)))
+  for (const name of 'abcde') add('lunch', name, calls, releases)
+  cancelUpload(uploads[2])
+  cancelUpload(uploads[0])
+  assert.ok(calls[0].signal.aborted)
+  assert.equal(calls[2].name, 'd')
+  calls[1].reject(new Error('空间不足'))
+  await settle()
+  assert.equal(calls[3].name, 'e')
+  assert.deepEqual(releases, ['c', 'a'])
+  const failed = uploads[0]
+  assert.equal(failed.error, '空间不足')
+  retryUpload(failed)
+  retryUpload(failed)
+  assert.equal(failed.stage, '排队中')
+  cancelUpload(uploads[0])
+  assert.equal(calls[4].name, 'b')
+  resetUploads()
+  assert.ok(calls.every(c => c.signal.aborted))
+  assert.deepEqual(releases.sort(), [...'abcde'])
+  add('snack', 'new', calls, releases)
+  for (const job of calls.slice(0, 5)) job.resolve()
+  await settle()
+  assert.deepEqual(saved, [])
+  assert.deepEqual(uploads.map(i => i.meal), ['snack'])
+})
+
+test('跨入口共用两个名额，AI 分析不假报完成，关闭识别页不影响日记或头像', async t => {
+  t.after(resetUploads)
+  const scope = new AbortController()
+  let finish
+  const ai = enqueueUpload({ kind: 'ai', label: '早餐识别' }, (_, progress) => {
+    progress(1)
+    return new Promise(resolve => { finish = resolve })
+  }, { scope: scope.signal })
+  const diary = enqueueUpload({ kind: 'diary' }, async (_, progress) => { progress(1); return 42 })
+  const avatar = enqueueUpload({ kind: 'avatar' }, async () => true)
+  assert.deepEqual(uploads.map(item => item.stage), ['AI 识别中', '正在保存', '排队中'])
+  assert.ok(uploadPercent(uploads) < 100)
+  scope.abort()
+  finish('过期的识别结果')
+  assert.deepEqual(await Promise.all([ai, diary, avatar]), [null, 42, true])
+  assert.deepEqual(uploads.map(item => item.kind), ['diary', 'avatar'])
+})
+
+test('AI 上传完成独立于识别，迟到的进度不回退，识别失败后重试重新传图', async t => {
+  t.after(resetUploads)
+  const calls = []
+  const result = enqueueUpload({ kind: 'ai', label: '营养成分表' }, (_, progress) =>
+    new Promise((resolve, reject) => calls.push({ progress, resolve, reject })))
+  const item = uploads[0]
+  calls[0].progress(0.32)
+  assert.equal(item.fraction, 0.32)
+  calls[0].progress(1)
+  calls[0].progress(0.5)
+  assert.equal(item.fraction, 1)
+  assert.equal(item.stage, 'AI 识别中')
+  assert.ok(uploadPercent(uploads) < 100)
+  calls[0].reject(new Error('识别服务暂时不可用'))
+  await settle()
+  assert.equal(item.fraction, 1)
+  retryUpload(item)
+  assert.equal(item.fraction, 0)
+  calls[1].progress(0.12)
+  calls[1].reject(new Error('网络异常'))
+  await settle()
+  assert.equal(item.fraction, 0)
+  retryUpload(item)
+  calls[2].progress(1)
+  calls[2].resolve('草稿')
+  assert.equal(await result, '草稿')
+  assert.equal(uploadPercent(uploads), 100)
+})
+
+test('手动重试把结果交回原调用方，登出会结束尚未处理的失败任务', async t => {
+  t.after(resetUploads)
+  let attempts = 0
+  const cover = enqueueUpload({ kind: 'food', foodId: 5 }, async () => {
+    if (!attempts++) throw new Error('请重试')
+    return 'new-key'
+  })
+  const diary = enqueueUpload({ kind: 'diary' }, async () => { throw new Error('网络异常') })
+  await settle()
+  retryUpload(uploads[0])
+  assert.equal(await cover, 'new-key')
+  resetUploads()
+  assert.equal(await diary, null)
+})
+
+test('日记在插图前后继续编辑，后选的图先传完，移除中间一张仍按选择顺序插入', () => {
+  const inserts = new DiaryInsertions()
+  inserts.sync('开头结尾')
+  const [first, second, last] = [1, 2, 3].map(() => inserts.reserve(2))
+  inserts.sync('修改开头结尾')
+  inserts.sync('修改开头结尾补充')
+  const patch = last(33)
+  assert.equal(patch.content, '修改开头\n![图片](diary-photo:33)\n结尾补充')
+  second(null)
+  inserts.sync(patch.content.slice(2))
+  assert.equal(first(11).content, '开头\n![图片](diary-photo:11)\n![图片](diary-photo:33)\n结尾补充')
+  assert.equal(inserts.pending, false)
+})
+
+test('日记多次追加保留各自的插入位置，不覆盖同一位置的新文字', () => {
+  const inserts = new DiaryInsertions()
+  inserts.sync('甲乙')
+  const a = inserts.reserve(0)
+  const b = inserts.reserve(2)
+  inserts.sync('甲乙丙')
+  a(1)
+  assert.equal(b(2).content, '![图片](diary-photo:1)\n甲乙\n![图片](diary-photo:2)\n丙')
+})
+
+test('追加选图时第一张回填，后选图片留在原文末尾，倒序完成也不拆开图片引用', () => {
+  const positions = new DiaryInsertions()
+  positions.sync('你好世界')
+  const first = positions.reserve(2)
+  const picker = positions.track(4)
+  const previous = first(101).content
+  assert.equal(picker.pos, previous.length)
+  assert.equal(positions.pending, false)
+  const second = positions.reserve(picker.pos)
+  const third = positions.reserve(picker.pos)
+  picker.release()
+  third(103)
+  assert.equal(second(102).content, '你好\n![图片](diary-photo:101)\n世界\n![图片](diary-photo:102)\n![图片](diary-photo:103)\n')
+  assert.equal(positions.pending, false)
+})
+
+test('相册或引用弹层位置跟随同位置的回填和两侧编辑，取消后不再移动或阻塞保存', () => {
+  const positions = new DiaryInsertions()
+  positions.sync('你好世界')
+  const first = positions.reserve(2)
+  const picker = positions.track(2)
+  const content = first(101).content
+  assert.equal(content.slice(picker.pos), '世界')
+  positions.sync('## ' + content)
+  positions.sync('## ' + content + '！')
+  assert.equal(('## ' + content + '！').slice(picker.pos), '世界！')
+  const end = picker.pos
+  picker.release()
+  positions.sync('清空重写')
+  assert.equal(picker.pos, end)
+  assert.equal(positions.pending, false)
+})
+
+test('大跨度进度分帧推进，停顿不虚增，单帧耗时过长也不突然跳满', () => {
+  let value = 0
+  for (let n = 0; n < 180; n++) {
+    const next = advanceProgress(value, 0.45, 16)
+    assert.ok(next >= value && next <= 0.45 && next - value < 0.006)
+    value = next
+  }
+  assert.equal(value, 0.45)
+  assert.equal(advanceProgress(value, value, 5000), value)
+  assert.ok(advanceProgress(value, 0.99, 5000) < 0.47)
+})
 
 const settings = { photoQuality: 'high', smallPhotoOriginal: true, smallPhotoMb: 2 }
 const MB = 1024 * 1024

@@ -6,7 +6,8 @@ import { formatDateLabel, nowTime, todayKey, toIsoMinute } from '@/utils/format'
 import { ensureLogin } from '@/utils/guard'
 import { ask } from '@/utils/confirm'
 import { clearDraft, loadDraft, saveDraft, type DiaryDraft } from '@/utils/diary-draft'
-import { pickAndUploadDiaryPhoto } from '@/utils/photo'
+import { connectDiary } from '@/utils/diary-photos'
+import type { DiaryCursor } from '@/utils/diary-insert'
 import DiaryRefSheet from '@/components/DiaryRefSheet.vue'
 import PhotoPickSheet from '@/components/PhotoPickSheet.vue'
 import FtButton from '@/components/FtButton.vue'
@@ -62,10 +63,12 @@ onShow(() => {
 
 function restoreDraft() {
   const draft = loadDraft(entryId.value)
-  if (!draft) return
-  form.value = draft
-  fromDraft.value = true
-  mode.value = 'edit'
+  if (draft) {
+    form.value = draft
+    fromDraft.value = true
+    mode.value = 'edit'
+  }
+  bindPhotos()
 }
 
 async function loadEntry(id: number) {
@@ -118,7 +121,11 @@ watch(
 
 // 被切到后台后随时可能被系统杀掉，不能等定时器
 onHide(flushDraft)
-onBeforeUnmount(flushDraft)
+onBeforeUnmount(() => {
+  flushDraft()
+  closePicker()
+  photos?.disconnect()
+})
 
 async function discardDraft() {
   const ok = await ask({
@@ -129,6 +136,8 @@ async function discardDraft() {
   })
   if (!ok) return
   clearTimeout(draftTimer)
+  closePicker()
+  photos?.disconnect(true)
   clearDraft(entryId.value)
   form.value = { ...saved.value }
   const el = nativeTextarea()
@@ -136,6 +145,7 @@ async function discardDraft() {
     el.value = saved.value.content
     el.dispatchEvent(new Event('input', { bubbles: true }))
   }
+  bindPhotos()
   fromDraft.value = false
   if (entryId.value != null) mode.value = 'preview'
 }
@@ -144,6 +154,10 @@ async function discardDraft() {
 
 async function save() {
   if (saving.value) return
+  if (picking.value || photos?.positions.pending) {
+    uni.showToast({ title: '图片尚未插入，请先完成或移除上传', icon: 'none' })
+    return
+  }
   pullText()
   if (isEmpty.value) {
     uni.showToast({ title: '写点什么再保存', icon: 'none' })
@@ -161,7 +175,9 @@ async function save() {
     const e = oldId == null ? await createDiary(payload) : await updateDiary(oldId, payload)
     clearTimeout(draftTimer)
     clearDraft(oldId)
+    photos?.disconnect()
     entryId.value = e.id
+    bindPhotos()
     form.value = { ...form.value, title: e.title }
     saved.value = { ...form.value }
     fromDraft.value = false
@@ -219,7 +235,9 @@ function selectionRange(): [number, number] {
 function replaceRange(start: number, end: number, text: string, selStart: number, selEnd: number) {
   const el = nativeTextarea()
   const c = currentText()
+  photos?.positions.sync(c)
   const next = c.slice(0, start) + text + c.slice(end)
+  photos?.positions.sync(next)
   if (!el) {
     form.value.content = next
     return
@@ -268,54 +286,82 @@ function insertCode() {
   else wrap('`', '`', '代码')
 }
 
-const uploading = ref(false)
-
-// 插图：传一张新的，或从相册选已有的（ADR 0046）
-const photoSheet = ref(false)
-let photoPos = 0
-
-function insertPhoto() {
-  if (uploading.value) return
-  // 选图期间文本框会失焦，先记下位置
-  const [pos] = selectionRange()
-  uni.showActionSheet({
-    itemList: ['上传新图', '从相册选'],
-    success: ({ tapIndex }) => {
-      if (tapIndex === 0) {
-        void uploadPhoto(pos)
-      } else {
-        photoPos = pos
-        photoSheet.value = true
+let photos: ReturnType<typeof connectDiary> | undefined
+const picking = ref(false)
+function bindPhotos() {
+  photos = connectDiary(entryId.value, {
+    read: () => ({ ...form.value, content: currentText() }),
+    insert({ content, index, length }) {
+      // 异步回填不抢焦点，正在编辑的选区和光标随插图平移。
+      const el = nativeTextarea()
+      if (el) {
+        const [start, end] = selectionRange()
+        el.value = content
+        el.setSelectionRange(start >= index ? start + length : start, end >= index ? end + length : end)
+        el.dispatchEvent(new Event('input', { bubbles: true }))
       }
+      form.value.content = content
+      flushDraft()
     }
   })
 }
 
-function onPickPhotos(markdown: string) {
-  photoSheet.value = false
-  insertBlockAt(photoPos, markdown)
+function syncPhotoPositions() {
+  photos?.positions.sync(currentText())
 }
 
-async function uploadPhoto(pos: number) {
-  uploading.value = true
+// 从点击工具栏开始跟踪位置，菜单或弹层打开期间，已有图片仍可能回填到正文。
+const photoSheet = ref(false)
+let cursor: DiaryCursor | undefined
+
+function startPicker() {
+  if (!photos || cursor || picking.value || saving.value) return false
+  syncPhotoPositions()
+  cursor = photos.positions.track(selectionRange()[0])
+  return true
+}
+
+function closePicker() {
+  cursor?.release()
+  cursor = undefined
+  photoSheet.value = false
+  refSheet.value = false
+}
+
+function insertPhoto() {
+  if (!startPicker()) return
+  uni.showActionSheet({
+    itemList: ['上传新图', '从相册选'],
+    success: ({ tapIndex }) => {
+      if (!cursor) return
+      if (tapIndex === 0) void uploadPhoto()
+      else photoSheet.value = true
+    },
+    fail: closePicker
+  })
+}
+
+function onPickBlock(markdown: string) {
+  if (!cursor) return
+  syncPhotoPositions()
+  const pos = cursor.pos
+  closePicker()
+  insertBlockAt(pos, markdown)
+}
+
+async function uploadPhoto() {
+  if (!cursor) return
+  picking.value = true
   try {
-    const id = await pickAndUploadDiaryPhoto()
-    if (id != null) insertBlockAt(pos, `![图片](diary-photo:${id})`)
+    await photos?.pick(cursor)
   } finally {
-    uploading.value = false
+    closePicker()
+    picking.value = false
   }
 }
 
-let refPos = 0
-
 function openRefSheet() {
-  refPos = selectionRange()[0]
-  refSheet.value = true
-}
-
-function onPickRef(markdown: string) {
-  refSheet.value = false
-  insertBlockAt(refPos, markdown)
+  if (startPicker()) refSheet.value = true
 }
 
 const TOOLS: { key: string; label: string; run: () => void }[] = [
@@ -394,7 +440,7 @@ const TOOLS: { key: string; label: string; run: () => void }[] = [
               >
                 {{ t.label }}
               </view>
-              <view class="tool" :class="{ 'tool--off': uploading }" role="button" @mousedown.prevent @click="insertPhoto">
+              <view class="tool" :class="{ 'tool--off': picking || saving }" role="button" @mousedown.prevent @click="insertPhoto">
                 图片
               </view>
               <view class="tool" role="button" @mousedown.prevent @click="openRefSheet">引用记录</view>
@@ -418,6 +464,7 @@ const TOOLS: { key: string; label: string; run: () => void }[] = [
           <textarea
             v-model="form.content"
             class="entry__text"
+            @input="syncPhotoPositions"
             :maxlength="CONTENT_MAX"
             auto-height
             :show-confirm-bar="false"
@@ -438,10 +485,10 @@ const TOOLS: { key: string; label: string; run: () => void }[] = [
     </view>
 
     <Transition name="ft-sheet">
-      <DiaryRefSheet v-if="refSheet" :date="form.date" @close="refSheet = false" @pick="onPickRef" />
+      <DiaryRefSheet v-if="refSheet" :date="form.date" @close="closePicker" @pick="onPickBlock" />
     </Transition>
     <Transition name="ft-sheet">
-      <PhotoPickSheet v-if="photoSheet" @close="photoSheet = false" @pick="onPickPhotos" />
+      <PhotoPickSheet v-if="photoSheet" @close="closePicker" @pick="onPickBlock" />
     </Transition>
   </view>
 </template>

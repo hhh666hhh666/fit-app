@@ -4,15 +4,20 @@ import {onHide, onPullDownRefresh, onShow} from '@dcloudio/uni-app'
 import FtIcon, { type FtIconName } from '@/components/FtIcon.vue'
 import FtNutrientBars from '@/components/FtNutrientBars.vue'
 import MealSheet from '@/components/MealSheet.vue'
+import { onMealPhotosSaved } from '@/utils/upload-queue'
 import EatCountBar from '@/components/EatCountBar.vue'
 import WhatsNewSheet from '@/components/WhatsNewSheet.vue'
+import HomeOverview from '@/components/HomeOverview.vue'
+import { getBodyOverview, type BodyOverview } from '@/api/body'
+import { getHomeStyle, weekDates } from '@/utils/home-overview'
+import { getWeightUnit } from '@/utils/weight'
 import {useScheduleStore} from '@/stores/schedule'
 import {useDietStore} from '@/stores/diet'
 import {addWater, type DayOverview, getDay, type MealKey} from '@/api/nutrition'
-import {getMonthSummary, getWorkout, listWorkouts} from '@/api/workout'
+import {getMonthSummary, getWorkout, listWorkouts, type WorkoutListItem} from '@/api/workout'
 import {clearAll} from '@/api/cache'
 import {buildNutrientBars} from '@/utils/diet'
-import {formatDateLabel, formatLoad, formatThousands} from '@/utils/format'
+import {formatDateLabel, formatLoad, formatThousands, todayKey as localDate} from '@/utils/format'
 import {ensureLogin} from '@/utils/guard'
 import {openEatCount} from '@/utils/eatCount'
 import FtTabPage from '@/components/FtTabPage.vue'
@@ -22,11 +27,13 @@ import { useTabPage } from '@/utils/tab-page'
 const tab = useTabPage('home')
 
 // 页头：大标题是日期，上标是「周几 · 今天的安排」
-const todayDate = (() => {
-  const d = new Date()
-  return `${d.getMonth() + 1}月${d.getDate()}日`
-})()
-const todayWeek = `周${['日', '一', '二', '三', '四', '五', '六'][new Date().getDay()]}`
+const todayKey = ref(localDate())
+const todayDate = computed(() => formatDateLabel(todayKey.value + 'T00:00:00'))
+const todayWeek = computed(() => '周' + '日一二三四五六'[new Date(todayKey.value).getUTCDay()])
+const overview = ref(getHomeStyle() === 'overview')
+const weightUnit = ref(getWeightUnit())
+const body = ref<BodyOverview | null>(null)
+const weekWorkouts = ref<WorkoutListItem[]>([])
 
 // 饮食记录（真数据：今日概览 → 大卡/四环/快捷；数字区点开「饮食」页）
 const dietStore = useDietStore()
@@ -55,14 +62,14 @@ function onShortcutSwipe(e: { detail: { current: number } }) {
   shortcutPage.value = e.detail.current
 }
 const sheetMeal = ref<MealKey | null>(null)
-const todayKey = (() => {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-})()
+
+onMealPhotosSaved(date => {
+  if (date === todayKey.value) void refreshDiet()
+})
 
 async function refreshDiet() {
   try {
-    dietDay.value = await getDay(todayKey)
+    dietDay.value = await getDay(todayKey.value)
     void dietStore.load(false)
   } catch {
     // request 层已统一提示
@@ -118,7 +125,7 @@ function onDietShortcut(key: string) {
 async function bumpWater() {
   const step = dietStore.settings?.waterStepMl ?? 250
   try {
-    const ml = await addWater(todayKey, step)
+    const ml = await addWater(todayKey.value, step)
     if (dietDay.value) dietDay.value.water = {...dietDay.value.water, ml}
     uni.showToast({title: `饮水 +${step} ml`, icon: 'none', duration: 800})
   } catch {
@@ -126,7 +133,7 @@ async function bumpWater() {
   }
 }
 
-// ── 上次训练（真数据：最近一次训练 + 各动作最后一组；该动作本次刷新过 PR 则荧光）──
+// ── 上次训练：显示各动作最后一组，PR 标记属于整个动作。──
 type LastRow = { name: string; value: string; pr: boolean }
 const lastWorkout = ref<{
   title: string
@@ -149,9 +156,23 @@ function totalFloorsOf(sets: { floors?: number | null }[]): number | null {
   return seen ? sum : null
 }
 
+// 与上次训练共用首屏。按时间倒序翻到周一，不按月份截断跨月周。
+async function loadWeek(first: WorkoutListItem[], date: string, limit: number) {
+  const start = weekDates(date)[0].date
+  const rows = [...first]
+  let page = first
+  while (page.length === limit && page[limit - 1].createdAt.slice(0, 10) >= start) {
+    page = await listWorkouts(limit, rows.length)
+    rows.push(...page)
+  }
+  if (todayKey.value === date) weekWorkouts.value = rows.filter(r => r.createdAt.slice(0, 10) >= start)
+}
+
 async function refreshLastWorkout() {
   try {
-    const list = await listWorkouts(1)
+    const limit = overview.value ? 20 : 1
+    const list = await listWorkouts(limit)
+    if (overview.value) void loadWeek(list, todayKey.value, limit).catch(() => { /* 请求层已提示 */ })
     if (list.length === 0) {
       lastWorkout.value = null
       lastLoaded.value = true
@@ -193,8 +214,7 @@ async function refreshLastWorkout() {
 }
 
 // ── 上次训练卡片的折叠（2026-11-23）──
-// 动作一多卡片就很长，把本周 / 本月那一排挤出一屏。按这台手机的实际高度量：
-// 收起时只留放得下的几行（最少 2 行），让整页不用滚、本周 / 本月整排露在底栏上面；
+// 按屏幕实际高度测量，收起时至少保留两行动作，尽量让首页所有卡片都露在底栏上方。
 // 最后一行渐隐、正中压一个向下箭头。点卡片原地展开全部，再点收起；不记住——离开首页就恢复收起。
 // 本来就放得下的不截、不渐隐，点了也没反应。
 const MIN_ROWS = 2
@@ -205,6 +225,7 @@ const lastCutH = ref<number | null>(null)
 /** 展开后动作区的完整高度（px），给高度过渡一个终点 */
 const lastFullH = ref<number | null>(null)
 const lastExpanded = ref(false)
+const tight = ref(false)
 const lastCollapsible = computed(() => lastCutH.value != null)
 
 function elOf(r: unknown): HTMLElement | null {
@@ -214,18 +235,28 @@ function elOf(r: unknown): HTMLElement | null {
 
 /** 先把全部行摆出来，量「整页超出一屏多少」，再从动作区里扣掉这么多 */
 async function measureLastRows() {
-  if (lastExpanded.value || !lastWorkout.value) return
+  if (lastExpanded.value) return
+  tight.value = false
   lastCutH.value = null
+  if (!lastWorkout.value) return
   await nextTick()
   const rowsEl = elOf(lastRowsRef.value)
   const pageEl = elOf(bodyRef.value)?.parentElement ?? null
   if (!rowsEl || !pageEl || typeof window === 'undefined') return
-  const rowsRect = rowsEl.getBoundingClientRect()
+  let rowsRect = rowsEl.getBoundingClientRect()
   // 页面藏着（切到别的 tab）时量不到，等下次 onShow 再量
   if (rowsRect.height === 0) return
-  const overflow = pageEl.getBoundingClientRect().bottom - window.innerHeight
+  let overflow = pageEl.getBoundingClientRect().height - window.innerHeight
   if (overflow <= 0.5) return
   const rows = Array.from(rowsEl.children) as HTMLElement[]
+  // 只留两行仍放不下时，先收紧上下留白；再小的屏幕允许自然滚动。
+  const minimum = rows[Math.min(rows.length, MIN_ROWS) - 1]
+  if (overview.value && minimum && minimum.getBoundingClientRect().bottom > rowsRect.bottom - overflow + 0.5) {
+    tight.value = true
+    await nextTick()
+    rowsRect = rowsEl.getBoundingClientRect()
+    overflow = pageEl.getBoundingClientRect().height - window.innerHeight
+  }
   const room = rowsRect.height - overflow
   let fit = 0
   for (const row of rows) {
@@ -254,7 +285,7 @@ const lastRowsStyle = computed(() => {
 })
 
 // 数据回来、「今天吃了」变高变矮，都会改变放得下几行：DOM 更新之后重量
-watch([lastWorkout, dietDay], () => void measureLastRows(), { flush: 'post' })
+watch([lastWorkout, dietDay, overview, body], () => void measureLastRows(), { flush: 'post' })
 
 function onResize() {
   void measureLastRows()
@@ -283,9 +314,18 @@ async function refreshCounts() {
 // ── 今天的安排（页头一行小字；开练入口与选计划弹层在底栏中间圆钮里，ADR 0041）──
 const schedule = useScheduleStore()
 
+function refreshOverview() {
+  todayKey.value = localDate()
+  overview.value = getHomeStyle() === 'overview'
+  if (!overview.value) return
+  weightUnit.value = getWeightUnit()
+  void getBodyOverview().then(data => { body.value = data }).catch(() => { /* 请求层已提示 */ })
+}
+
 onShow(() => {
   if (!ensureLogin()) return
   tab.enter()
+  refreshOverview()
   void measureLastRows()
   schedule.load()
   refreshLastWorkout()
@@ -299,6 +339,7 @@ onShow(() => {
  */
 onPullDownRefresh(async () => {
   clearAll()
+  refreshOverview()
   schedule.load()
   refreshLastWorkout()
   refreshCounts()
@@ -324,7 +365,7 @@ function goDiary() {
 
 <template>
   <FtTabPage :page="tab" class="home">
-    <view ref="bodyRef" class="home__body">
+    <view ref="bodyRef" class="home__body" :class="{ 'home__body--overview': overview, 'is-tight': tight }">
       <!-- 页头：上标＝周几 · 今天的安排，大标题＝日期；右侧胶囊进日记 -->
       <view class="home__head">
         <view class="home__head-main">
@@ -394,6 +435,9 @@ function goDiary() {
         </view>
       </view>
 
+      <HomeOverview v-if="overview" :today="todayKey" :workouts="weekWorkouts"
+        :week-count="weekCount" :month-count="monthCount" :body="body" :unit="weightUnit" />
+
       <!-- 上次训练 -->
       <!-- 动作多时收起到一屏放得下（最后一行渐隐 ＋ 居中箭头），点卡片原地展开／收起 -->
       <view
@@ -417,7 +461,7 @@ function goDiary() {
           >
             <view v-for="(row, i) in lastWorkout.rows" :key="i" class="last__row">
               <text class="last__name">{{ row.name }}</text>
-              <text v-if="row.pr" class="last__pr">PR</text>
+              <text v-if="overview && row.pr" class="last__pr" aria-label="本次刷新个人纪录">PR</text>
               <text class="last__value ft-num">{{ row.value }}</text>
             </view>
           </view>
@@ -436,8 +480,7 @@ function goDiary() {
         <text class="last__none">还没有训练记录。点底栏中间的按钮，从今天开始。</text>
       </view>
 
-      <!-- 本周 / 本月次数 -->
-      <view class="strip">
+      <view v-if="!overview" class="strip">
         <view class="glass strip__item">
           <text class="strip__label">本周</text>
           <text class="strip__num ft-num">{{ weekCount }}</text>
@@ -720,14 +763,21 @@ function goDiary() {
   color: $app-ink;
 }
 
-/* PR 是「动作的结果」，归橙色：浅橙底 ＋ 深橙字 */
+.home__body--overview .last__name {
+  flex: 0 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home__body--overview .last__value { margin-left: auto; flex: none; }
 .last__pr {
-  padding: 2rpx 16rpx;
+  flex: none;
+  padding: $home-pr-padding;
   border-radius: $radius-pill;
-  background: $accent-soft;
+  background: $meal-lunch-bg;
   font-size: $text-xs;
   font-weight: $weight-bold;
-  color: $accent-strong;
+  color: $home-pr-ink;
 }
 
 .last__value {
@@ -792,6 +842,23 @@ function goDiary() {
 }
 
 /* ── 本周 / 本月 ── */
+.home__body--overview {
+  gap: $home-gap;
+  padding-top: calc(#{$safe-top} + #{$home-top});
+  .diet, .last { padding-block: $home-card-y; }
+  .diet__shortcuts { margin-top: $home-gap; padding-top: $home-row-y; }
+  .last__row { padding-block: $home-row-y; }
+  .last__head .card-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+.home__body--overview.is-tight {
+  padding-top: calc(#{$safe-top} + #{$home-row-y});
+  gap: $home-row-y;
+  .diet, .last { padding-block: $home-compact-y; }
+  .diet__bar, .diet__bars, .diet__shortcuts, .diet__kcal { margin-top: $home-detail-gap; }
+  .last__row { padding-block: $home-detail-gap; }
+  .home__head { padding-block: 0; }
+}
+
 .strip {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

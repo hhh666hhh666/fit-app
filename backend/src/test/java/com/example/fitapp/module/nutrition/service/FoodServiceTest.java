@@ -7,6 +7,7 @@ import com.example.fitapp.common.ResultCode;
 import com.example.fitapp.module.nutrition.dto.FoodSaveDTO;
 import com.example.fitapp.module.nutrition.entity.Food;
 import com.example.fitapp.module.nutrition.mapper.FoodMapper;
+import com.example.fitapp.module.nutrition.storage.PhotoUploadPolicy;
 import com.example.fitapp.module.nutrition.vo.ImportResultVO;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Validation;
@@ -414,7 +415,15 @@ class FoodServiceTest {
     @Test
     void create_copyImageFrom_writesImageColumns() {
         when(foodMapper.selectCount(any())).thenReturn(0L);
-        when(foodImageService.copyFrom(7L, 99L)).thenReturn(new FoodImageService.Copied("abc", 1234));
+        Object lock = PhotoUploadPolicy.writeLock(7L);
+        when(foodImageService.copyFrom(7L, 99L)).thenAnswer(call -> {
+            assertTrue(Thread.holdsLock(lock));
+            return new FoodImageService.Copied("abc", 1234);
+        });
+        when(foodMapper.insert(any(Food.class))).thenAnswer(call -> {
+            assertTrue(Thread.holdsLock(lock));
+            return 1;
+        });
         FoodSaveDTO d = dto("猪大肠");
         d.setCopyImageFrom(99L);
 

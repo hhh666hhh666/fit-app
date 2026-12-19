@@ -87,39 +87,41 @@ public class AvatarService {
         }
         long size = file.getSize();
         int extra = thumb.length + view.length + square.length;
-        dietService.checkPhotoQuota(userId, size + extra);
+        synchronized (PhotoUploadPolicy.writeLock(userId)) {
+            dietService.checkPhotoQuota(userId, size + extra);
 
-        String relKey = userId + "/avatar/" + UUID.randomUUID().toString().replace("-", "");
-        try {
-            photoStorage.write(relKey, mime, file, thumb);
-            photoStorage.writeSide(relKey, PhotoStorage.VIEW_SUFFIX, view);
-            photoStorage.writeSide(relKey, PhotoStorage.CROP_SUFFIX, square);
-        } catch (IOException e) {
-            photoStorage.delete(relKey);
-            throw new BusinessException(ResultCode.SYSTEM_ERROR, "头像保存失败，请稍后重试");
-        }
+            String relKey = userId + "/avatar/" + UUID.randomUUID().toString().replace("-", "");
+            try {
+                photoStorage.write(relKey, mime, file, thumb);
+                photoStorage.writeSide(relKey, PhotoStorage.VIEW_SUFFIX, view);
+                photoStorage.writeSide(relKey, PhotoStorage.CROP_SUFFIX, square);
+            } catch (IOException e) {
+                photoStorage.delete(relKey);
+                throw new BusinessException(ResultCode.SYSTEM_ERROR, "头像保存失败，请稍后重试");
+            }
 
-        Avatar a = new Avatar();
-        a.setUserId(userId);
-        a.setPath(relKey);
-        a.setMime(mime);
-        a.setWidth(info.width());
-        a.setHeight(info.height());
-        a.setSizeBytes((int) size);
-        a.setExtraBytes(extra);
-        a.setCropX(box.x);
-        a.setCropY(box.y);
-        a.setCropSize(box.width);
-        a.setUsedAt(LocalDateTime.now(ZONE));
-        try {
-            avatarMapper.insert(a);
-            setCurrent(userId, a.getId());
-        } catch (RuntimeException e) {
-            // 库没写成就别留文件：反过来是「文件在、记录没有」，只是孤儿，但能清就清
-            photoStorage.delete(relKey);
-            throw e;
+            Avatar a = new Avatar();
+            a.setUserId(userId);
+            a.setPath(relKey);
+            a.setMime(mime);
+            a.setWidth(info.width());
+            a.setHeight(info.height());
+            a.setSizeBytes((int) size);
+            a.setExtraBytes(extra);
+            a.setCropX(box.x);
+            a.setCropY(box.y);
+            a.setCropSize(box.width);
+            a.setUsedAt(LocalDateTime.now(ZONE));
+            try {
+                avatarMapper.insert(a);
+                setCurrent(userId, a.getId());
+            } catch (RuntimeException e) {
+                // 库没写成就别留文件：反过来是「文件在、记录没有」，只是孤儿，但能清就清
+                photoStorage.delete(relKey);
+                throw e;
+            }
+            return toVO(a, a.getId());
         }
-        return toVO(a, a.getId());
     }
 
     /** 重裁：切回历史里的某张，或重新裁剪当前头像。新结果覆盖原来的，这一项移到最前面并设为当前。 */

@@ -4,6 +4,7 @@ import com.example.fitapp.module.trash.mapper.TrashItemMapper;
 import com.example.fitapp.common.BusinessException;
 import com.example.fitapp.common.PhotoUploadInfo;
 import com.example.fitapp.module.diary.mapper.DiaryPhotoMapper;
+import com.example.fitapp.module.diary.service.DiaryPhotoService;
 import com.example.fitapp.module.nutrition.dto.MealCustomDTO;
 import com.example.fitapp.module.nutrition.dto.MealLogDTO;
 import com.example.fitapp.module.nutrition.dto.MealUpdateDTO;
@@ -29,6 +30,8 @@ import com.example.fitapp.module.profile.vo.EnergyVO;
 import com.example.fitapp.module.preset.service.PresetHiddenService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -42,6 +45,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -457,6 +464,45 @@ class DietServiceTest {
         MockMultipartFile file = new MockMultipartFile("file", "a.gif", "image/gif", new byte[]{1});
         assertThrows(BusinessException.class, () -> service().savePhoto(7L, "2026-10-12", "lunch", file));
         verify(mealPhotoMapper, never()).insert(any(MealPhoto.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void savePhoto_parallelUploadsShareLastQuota(boolean diary) throws Exception {
+        DietService s = service();
+        ReflectionTestUtils.setField(s, "photoQuotaBytes", 3L);
+        var used = new AtomicLong();
+        var firstInsert = new CountDownLatch(1);
+        var allowInsert = new CountDownLatch(1);
+        var file = new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2, 3});
+        when(mealPhotoMapper.sumBytes(7L)).thenAnswer(call -> used.get());
+        when(mealPhotoMapper.insert(any(MealPhoto.class))).thenAnswer(call -> {
+            firstInsert.countDown();
+            assertTrue(allowInsert.await(5, TimeUnit.SECONDS));
+            used.addAndGet(3);
+            call.getArgument(0, MealPhoto.class).setId(42L);
+            return 1;
+        });
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> s.savePhoto(7L, "2026-10-12", "lunch", file));
+            assertTrue(firstInsert.await(5, TimeUnit.SECONDS));
+            var journal = new DiaryPhotoService(diaryPhotoMapper, null, s, photoStorage, null, new PhotoUploadPolicy(50));
+            var second = pool.submit(() -> assertThrows(BusinessException.class, () -> {
+                if (diary) {
+                    journal.upload(7L, file);
+                } else {
+                    s.savePhoto(7L, "2026-10-12", "dinner", file);
+                }
+            }));
+            try {
+                assertThrows(java.util.concurrent.TimeoutException.class, () -> second.get(150, TimeUnit.MILLISECONDS));
+            } finally {
+                allowInsert.countDown();
+            }
+            assertEquals(42L, first.get(5, TimeUnit.SECONDS));
+            second.get(5, TimeUnit.SECONDS);
+        }
+        verify(mealPhotoMapper, times(1)).insert(any(MealPhoto.class));
     }
 
     @Test

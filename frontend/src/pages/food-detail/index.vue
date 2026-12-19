@@ -5,6 +5,7 @@ import { COOK_STATE_LABEL, setFoodFavorite, deleteFood, getFood, incrementFoodVi
 import { MAIN_FIELDS, OPTIONAL_GROUPS } from '@/utils/food-fields'
 import { ensureLogin } from '@/utils/guard'
 import { portionUnit } from '@/utils/diet'
+import { onImageSaved } from '@/utils/upload-queue'
 import { fetchFoodImage } from '@/utils/photo'
 import FtIcon from '@/components/FtIcon.vue'
 import FtButton from '@/components/FtButton.vue'
@@ -26,6 +27,10 @@ onLoad((query) => {
   const q = (query || {}) as Record<string, string | undefined>
   const v = Number(q.id)
   if (v) id.value = v
+})
+
+onImageSaved(target => {
+  if (target.kind === 'food' && target.foodId === id.value) void load()
 })
 
 onShow(() => {

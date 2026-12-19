@@ -23,8 +23,11 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -100,6 +103,25 @@ class FoodImageServiceTest {
         verify(dietService).checkPhotoQuota(7L, bytes);
         assertEquals(bytes, f.getImageBytes());
         assertEquals(key.getValue(), "7/food/" + f.getImageKey());
+    }
+
+    @Test
+    void 裁剪时不持锁_换图时按锁内重新读取的封面计算差额() throws Exception {
+        Object lock = PhotoUploadPolicy.writeLock(7L);
+        Food latest = food(10L, 7L);
+        latest.setImageKey("latest");
+        latest.setImageBytes(2000);
+        when(foodMapper.selectById(10L)).thenAnswer(call -> Thread.holdsLock(lock) ? latest : food(10L, 7L));
+        MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", jpeg(100, 100).getBytes()) {
+            @Override
+            public InputStream getInputStream() throws IOException {
+                assertFalse(Thread.holdsLock(lock));
+                return super.getInputStream();
+            }
+        };
+        Food result = service().setOwn(7L, 10L, file, null);
+        verify(dietService).checkPhotoQuota(7L, result.getImageBytes() - 2000L);
+        verify(photoStorage).delete("7/food/latest");
     }
 
     @Test

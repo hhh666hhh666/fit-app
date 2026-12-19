@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { getWorkoutTotals } from '@/api/workout'
 import { clearAll } from '@/api/cache'
+import { onImageSaved } from '@/utils/upload-queue'
 import { displayName, getAccount, type AccountInfo } from '@/api/account'
 import { fetchAvatar } from '@/utils/photo'
 import { getBodyOverview } from '@/api/body'
@@ -169,6 +170,11 @@ const avatarChar = computed(() => ([...name.value][0] ?? 'L').toUpperCase())
 /** 当前头像的图（ADR 0051）；没设头像就是 null，显示首字母。 */
 const avatarUrl = ref<string | null>(null)
 
+onImageSaved(target => {
+  if (target.kind === 'avatar') void loadAccount()
+  if (target.kind !== 'ai') void loadStorage()
+})
+
 async function loadAccount() {
   try {
     account.value = await getAccount()
@@ -292,7 +298,7 @@ function goAgent() {
         <FtListRow title="食物库" :value="foodSummary" arrow @click="goFoods" />
         <FtListRow title="照片" :value="photoCountText" arrow @click="goAlbum" />
         <FtListRow title="回收站" arrow @click="goTrash" />
-        <FtListRow title="设置" value="饮食目标 · 图片压缩" arrow @click="goSettings" />
+        <FtListRow title="设置" value="首页样式 · 饮食目标 · 图片压缩" arrow @click="goSettings" />
       </view>
 
       <!-- 存储占用（ADR 0013）：目前只统计餐照 -->
