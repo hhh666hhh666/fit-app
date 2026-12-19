@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { currentUserId } from './current-user'
 import { loadDraft, saveDraft, type DiaryDraft } from './diary-draft'
-import { DiaryInsertions } from './diary-insert'
+import { DiaryInsertions, type DiaryCursor } from './diary-insert'
 import { pickDiaryPhotos } from './photo'
 
 interface Editor {
@@ -27,7 +27,6 @@ export function connectDiary(id: number | null, editor: Editor) {
   }
   session.editor = editor
   const { positions, scope } = session
-  const owner = uni.getStorageSync('fitapp_token')
   positions.sync(editor.read().content)
   sessions.set(k, session)
 
@@ -35,9 +34,12 @@ export function connectDiary(id: number | null, editor: Editor) {
     if (!session.editor && !positions.pending && sessions.get(k) === session) sessions.delete(k)
   }
 
-  async function pick(pos: number) {
+  async function pick(cursor: DiaryCursor) {
+    const owner = uni.getStorageSync('fitapp_token')
+    if (!owner || key(id) !== k || scope.signal.aborted) return
     const tasks = await pickDiaryPhotos(scope.signal)
-    const marks = tasks.map(() => positions.reserve(pos))
+    if (session.editor) positions.sync(session.editor.read().content)
+    const marks = tasks.map(() => positions.reserve(cursor.pos))
     tasks.forEach(async (task, i) => {
       const photoId = await task
       if (scope.signal.aborted || owner !== uni.getStorageSync('fitapp_token') || key(id) !== k) {

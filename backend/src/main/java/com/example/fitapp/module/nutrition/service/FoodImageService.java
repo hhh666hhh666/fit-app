@@ -57,19 +57,23 @@ public class FoodImageService {
 
     /** 给自建食物设图（换图也走这里）。 */
     public Food setOwn(Long userId, Long foodId, MultipartFile file, CropDTO crop) {
+        requireOwn(userId, foodId);
+        Prepared image = prepare(file, crop);
         synchronized (PhotoUploadPolicy.writeLock(userId)) {
-            Food f = requireOwn(userId, foodId);
-            return replace(f, file, crop);
+            // 裁剪期间可能已换图，按锁内读到的最新图片计算差额和清理旧文件。
+            return replace(requireOwn(userId, foodId), image);
         }
     }
 
     /** 管理端给预置食物设图。 */
     public Food setPreset(Long foodId, MultipartFile file, CropDTO crop) {
-        return replace(requirePreset(foodId), file, crop);
+        return replace(requirePreset(foodId), prepare(file, crop));
     }
 
     public void removeOwn(Long userId, Long foodId) {
-        clear(requireOwn(userId, foodId));
+        synchronized (PhotoUploadPolicy.writeLock(userId)) {
+            clear(requireOwn(userId, foodId));
+        }
     }
 
     public void removePreset(Long foodId) {
@@ -97,6 +101,7 @@ public class FoodImageService {
     /**
      * 「复制为自定义」时把来源的图片复制一份到这个用户名下（两边各自独立）。
      * 来源看不到、没有图、文件丢了都返回 null——复制食物不能因为图片失败。
+     * 由 FoodService.create 持有用户写锁，直到新食物入库，额度才会体现在后续查询里。
      */
     public Copied copyFrom(Long userId, Long sourceId) {
         if (sourceId == null) {
@@ -131,7 +136,9 @@ public class FoodImageService {
         }
     }
 
-    private Food replace(Food f, MultipartFile file, CropDTO crop) {
+    private record Prepared(byte[] square, byte[] thumb) {}
+
+    private Prepared prepare(MultipartFile file, CropDTO crop) {
         String mime = uploadPolicy.validate(file);
         if (!MIME.contains(mime)) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "食物图片只支持 JPEG/PNG 图片");
@@ -148,7 +155,11 @@ public class FoodImageService {
         if (square == null || thumb == null) {
             throw unreadable();
         }
-        int bytes = square.length + thumb.length;
+        return new Prepared(square, thumb);
+    }
+
+    private Food replace(Food f, Prepared image) {
+        int bytes = image.square().length + image.thumb().length;
         int old = f.getImageBytes() == null ? 0 : f.getImageBytes();
         if (f.getUserId() != null) {
             dietService.checkPhotoQuota(f.getUserId(), bytes - (long) old);
@@ -157,7 +168,7 @@ public class FoodImageService {
         String key = newKey();
         String rel = dirOf(f.getUserId()) + "/" + key;
         try {
-            photoStorage.write(rel, JPEG, square, thumb);
+            photoStorage.write(rel, JPEG, image.square(), image.thumb());
         } catch (IOException e) {
             photoStorage.delete(rel);
             throw new BusinessException(ResultCode.SYSTEM_ERROR, "图片保存失败，请稍后重试");

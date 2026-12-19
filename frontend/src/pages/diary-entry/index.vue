@@ -7,6 +7,7 @@ import { ensureLogin } from '@/utils/guard'
 import { ask } from '@/utils/confirm'
 import { clearDraft, loadDraft, saveDraft, type DiaryDraft } from '@/utils/diary-draft'
 import { connectDiary } from '@/utils/diary-photos'
+import type { DiaryCursor } from '@/utils/diary-insert'
 import DiaryRefSheet from '@/components/DiaryRefSheet.vue'
 import PhotoPickSheet from '@/components/PhotoPickSheet.vue'
 import FtButton from '@/components/FtButton.vue'
@@ -122,6 +123,7 @@ watch(
 onHide(flushDraft)
 onBeforeUnmount(() => {
   flushDraft()
+  closePicker()
   photos?.disconnect()
 })
 
@@ -134,6 +136,7 @@ async function discardDraft() {
   })
   if (!ok) return
   clearTimeout(draftTimer)
+  closePicker()
   photos?.disconnect(true)
   clearDraft(entryId.value)
   form.value = { ...saved.value }
@@ -232,7 +235,9 @@ function selectionRange(): [number, number] {
 function replaceRange(start: number, end: number, text: string, selStart: number, selEnd: number) {
   const el = nativeTextarea()
   const c = currentText()
+  photos?.positions.sync(c)
   const next = c.slice(0, start) + text + c.slice(end)
+  photos?.positions.sync(next)
   if (!el) {
     form.value.content = next
     return
@@ -305,52 +310,58 @@ function syncPhotoPositions() {
   photos?.positions.sync(currentText())
 }
 
-// 插图：传一张新的，或从相册选已有的（ADR 0046）
+// 从点击工具栏开始跟踪位置，菜单或弹层打开期间，已有图片仍可能回填到正文。
 const photoSheet = ref(false)
-let photoPos = 0
+let cursor: DiaryCursor | undefined
+
+function startPicker() {
+  if (!photos || cursor || picking.value || saving.value) return false
+  syncPhotoPositions()
+  cursor = photos.positions.track(selectionRange()[0])
+  return true
+}
+
+function closePicker() {
+  cursor?.release()
+  cursor = undefined
+  photoSheet.value = false
+  refSheet.value = false
+}
 
 function insertPhoto() {
-  if (picking.value || saving.value) return
-  // 选图期间文本框会失焦，先记下位置
-  const [pos] = selectionRange()
+  if (!startPicker()) return
   uni.showActionSheet({
     itemList: ['上传新图', '从相册选'],
     success: ({ tapIndex }) => {
-      if (tapIndex === 0) {
-        void uploadPhoto(pos)
-      } else {
-        photoPos = pos
-        photoSheet.value = true
-      }
-    }
+      if (!cursor) return
+      if (tapIndex === 0) void uploadPhoto()
+      else photoSheet.value = true
+    },
+    fail: closePicker
   })
 }
 
-function onPickPhotos(markdown: string) {
-  photoSheet.value = false
-  insertBlockAt(photoPos, markdown)
+function onPickBlock(markdown: string) {
+  if (!cursor) return
+  syncPhotoPositions()
+  const pos = cursor.pos
+  closePicker()
+  insertBlockAt(pos, markdown)
 }
 
-async function uploadPhoto(pos: number) {
+async function uploadPhoto() {
+  if (!cursor) return
   picking.value = true
   try {
-    syncPhotoPositions()
-    await photos?.pick(pos)
+    await photos?.pick(cursor)
   } finally {
+    closePicker()
     picking.value = false
   }
 }
 
-let refPos = 0
-
 function openRefSheet() {
-  refPos = selectionRange()[0]
-  refSheet.value = true
-}
-
-function onPickRef(markdown: string) {
-  refSheet.value = false
-  insertBlockAt(refPos, markdown)
+  if (startPicker()) refSheet.value = true
 }
 
 const TOOLS: { key: string; label: string; run: () => void }[] = [
@@ -474,10 +485,10 @@ const TOOLS: { key: string; label: string; run: () => void }[] = [
     </view>
 
     <Transition name="ft-sheet">
-      <DiaryRefSheet v-if="refSheet" :date="form.date" @close="refSheet = false" @pick="onPickRef" />
+      <DiaryRefSheet v-if="refSheet" :date="form.date" @close="closePicker" @pick="onPickBlock" />
     </Transition>
     <Transition name="ft-sheet">
-      <PhotoPickSheet v-if="photoSheet" @close="photoSheet = false" @pick="onPickPhotos" />
+      <PhotoPickSheet v-if="photoSheet" @close="closePicker" @pick="onPickBlock" />
     </Transition>
   </view>
 </template>

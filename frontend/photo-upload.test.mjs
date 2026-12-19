@@ -160,6 +160,39 @@ test('日记多次追加保留各自的插入位置，不覆盖同一位置的�
   assert.equal(b(2).content, '![图片](diary-photo:1)\n甲乙\n![图片](diary-photo:2)\n丙')
 })
 
+test('追加选图时第一张回填，后选图片留在原文末尾，倒序完成也不拆开图片引用', () => {
+  const positions = new DiaryInsertions()
+  positions.sync('你好世界')
+  const first = positions.reserve(2)
+  const picker = positions.track(4)
+  const previous = first(101).content
+  assert.equal(picker.pos, previous.length)
+  assert.equal(positions.pending, false)
+  const second = positions.reserve(picker.pos)
+  const third = positions.reserve(picker.pos)
+  picker.release()
+  third(103)
+  assert.equal(second(102).content, '你好\n![图片](diary-photo:101)\n世界\n![图片](diary-photo:102)\n![图片](diary-photo:103)\n')
+  assert.equal(positions.pending, false)
+})
+
+test('相册或引用弹层位置跟随同位置的回填和两侧编辑，取消后不再移动或阻塞保存', () => {
+  const positions = new DiaryInsertions()
+  positions.sync('你好世界')
+  const first = positions.reserve(2)
+  const picker = positions.track(2)
+  const content = first(101).content
+  assert.equal(content.slice(picker.pos), '世界')
+  positions.sync('## ' + content)
+  positions.sync('## ' + content + '！')
+  assert.equal(('## ' + content + '！').slice(picker.pos), '世界！')
+  const end = picker.pos
+  picker.release()
+  positions.sync('清空重写')
+  assert.equal(picker.pos, end)
+  assert.equal(positions.pending, false)
+})
+
 test('大跨度进度分帧推进，停顿不虚增，单帧耗时过长也不突然跳满', () => {
   let value = 0
   for (let n = 0; n < 180; n++) {

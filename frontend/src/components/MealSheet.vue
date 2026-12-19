@@ -1281,7 +1281,8 @@ const unitText = (f: { unit?: string | null }) => (f.unit === 'ml' ? 'ml' : 'g')
                 <input :value="tmp.vals[n.key]" type="digit" @input="onTmpVal(n.key, inputText($event))" class="tmp__input ft-num" placeholder="–" placeholder-class="asearch__ph" />
               </view>
               <view class="tmp__foot">
-                <view class="pick__btn" :class="{ 'pick__btn--disabled': saving }" role="button" @click="confirmTmp">记进这一餐</view>
+                <view class="pick__btn" :class="{ 'pick__btn--disabled': saving || recognizing }" role="button"
+                  :aria-disabled="saving || recognizing" @click="confirmTmp">记进这一餐</view>
               </view>
             </view>
 
