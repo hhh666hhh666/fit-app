@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.withLock
 private const val WORKOUT_STATE = "training.v1"
 private val workoutLock = Mutex()
 private val uploadingTrash = Mutex()
+private val submission = Mutex()
 
 internal data class TrainingState(
     val active: Workout? = null,
@@ -124,19 +125,53 @@ suspend fun flushWorkouts(app: FitApp) = uploadingTrash.withLock {
     }
 }
 
-internal suspend fun FitApp.submitFrozen(frozen: TrainingState): Long {
+// 在同一进程重新进入训练页时，不能把仍在发送中的请求误认为可人工重提的未知结果。
+internal suspend fun FitApp.openTraining() = submission.withLock { readWorkout() }
+
+internal suspend fun FitApp.finishTraining(version: Long, now: Long? = null, matched: Long? = null): Long? =
+    submission.withLock {
+        val state = readWorkout()
+        require(state.version == version) { "训练已变化，请重新进入" }
+        submitWorkout(state, now, matched,
+            write = { previous, next ->
+                changeTraining(previous) { current -> next.copy(abandoned = current.abandoned) }
+            },
+            create = { payload -> post("/workouts", payload) as Obj })
+    }
+
+internal suspend fun submitWorkout(
+    state: TrainingState, now: Long?, matched: Long?,
+    write: suspend (Long, TrainingState) -> Unit, create: suspend (Obj) -> Obj
+): Long? {
+    val active = requireNotNull(state.active)
+    if (now == null) {
+        require(state.pending != null)
+        if (matched != null) {
+            require(matched > 0)
+            write(state.version, state.settle(matched))
+            return matched
+        }
+    } else {
+        require(state.pending == null)
+        if (active.doneCount == 0) {
+            write(state.version, state.settle(null))
+            return null
+        }
+    }
+    val frozen = if (now == null) state.copy(version = state.version + 1) else state.freeze(now)
+    write(state.version, frozen)
     val payload = requireNotNull(frozen.pending).getJSONObject("body")
     val response = try {
-        post("/workouts", payload) as Obj
+        create(payload)
     } catch (err: ApiError) {
         // 只有明确拒绝才放开编辑。超时、断流、服务异常均交给用户核实。
         if (err.code in listOf(400, 401, 403, 404, 422)) {
-            changeTraining(frozen.version) { it.copy(pending = null, version = it.version + 1) }
+            write(frozen.version, frozen.copy(pending = null, version = frozen.version + 1))
         }
         throw err
     }
-    val id = response.getLong("id")
+    val id = requireNotNull((response.opt("id") as? Number)?.toString()?.toLongOrNull())
     require(id > 0)
-    changeTraining(frozen.version) { it.settle(id) }
+    write(frozen.version, frozen.settle(id))
     return id
 }
