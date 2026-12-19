@@ -7,6 +7,7 @@
 
 import request, { onAuthFail, unwrap } from './request'
 import { clearPhotoCache } from '@/utils/photo-cache'
+import { resetUploads } from '@/utils/upload-queue'
 import { currentUserId } from '@/utils/current-user'
 
 /** 域内任一处改动 → 域内全部重取（粗，但漏不掉）。 */
@@ -106,6 +107,7 @@ export function clearAll(): void {
 
 /** 数据缓存 ＋ 照片缓存一起清：登出、401、换账号时用。 */
 export function resetCaches(): void {
+  resetUploads()
   store.clear()
   try {
     uni.removeStorageSync(storageKey())

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   addCustomMeal,
   addMeal,
@@ -28,7 +28,8 @@ import {
   type SnackSuggestion,
   type TempPick
 } from '@/api/nutrition'
-import { choosePhoto, compress, deletePhoto, fetchMealPhoto, pickAndUploadPhotos } from '@/utils/photo'
+import { pickRecognition, deletePhoto, fetchMealPhoto, pickAndUploadPhotos } from '@/utils/photo'
+import { enqueueUpload, MEAL_LABEL, mealUpload, onMealPhotosSaved } from '@/utils/upload-queue'
 import PhotoViewer from '@/components/PhotoViewer.vue'
 import MotionBadge from '@/components/MotionBadge.vue'
 import ComboEditSheet from '@/components/ComboEditSheet.vue'
@@ -55,14 +56,6 @@ const emit = defineEmits<{ (e: 'close'): void; (e: 'changed'): void }>()
 
 // 安卓返回键 / Esc 先关这一层（里面的组合编辑、看大图开着时先关它们）
 useBackClose(() => emit('close'))
-
-const MEAL_LABEL: Record<MealKey, string> = {
-  breakfast: '早餐',
-  lunch: '午餐',
-  dinner: '晚餐',
-  snack: '加餐'
-}
-
 
 // ── 本餐条目 ──
 const items = ref<MealItem[]>([])
@@ -310,8 +303,12 @@ async function searchFoods() {
 
 // ── 照片 ──
 
+let photoRequest = 0
 async function loadPhotos() {
-  photos.value = await listMealPhotos(props.date, props.meal)
+  const request = ++photoRequest
+  const list = await listMealPhotos(props.date, props.meal)
+  if (request !== photoRequest) return
+  photos.value = list
   for (const p of photos.value) {
     if (thumbs.value[p.id]) continue
     void fetchMealPhoto(p.id, true).then((r) => {
@@ -320,12 +317,12 @@ async function loadPhotos() {
   }
 }
 
-async function shoot() {
-  const uploaded = await pickAndUploadPhotos(props.date, props.meal)
-  if (uploaded > 0) {
-    await loadPhotos()
-    emit('changed')
-  }
+onMealPhotosSaved((date, meal) => {
+  if (date === props.date && meal === props.meal) void loadPhotos().catch(() => { /* 请求层已提示 */ })
+})
+
+function shoot() {
+  void pickAndUploadPhotos(props.date, props.meal)
 }
 
 /** 点缩略图看大图（可左右翻、可双指缩放）。 */
@@ -737,20 +734,22 @@ function onTmpVal(key: NutriKey, v: string) {
   t.core[key] = n == null ? null : convert(n, t.basis, t.anchor, g ?? 100)
 }
 
+let recognitionScope: AbortController | undefined
+function cancelRecognition() {
+  recognitionScope?.abort()
+  hintOpen.value = false
+}
+onBeforeUnmount(cancelRecognition)
+
 async function startRecognize(hint: string | null) {
   if (recognizing.value) return
-  const picked = await choosePhoto()
-  if (picked.cancelled || !picked.path) {
-    if (picked.error) uni.showToast({ title: '没能打开相机或相册，请检查权限设置', icon: 'none' })
-    return
-  }
   recognizing.value = true
-  uni.showLoading({ title: '识别中…', mask: true })
+  recognitionScope = new AbortController()
+  const { signal } = recognitionScope
   try {
-    const original = await (await fetch(picked.path)).blob()
-    // 长边 1600、0.85：与标签识别同口径（营养成分表字小，别压糊）
-    const image = await compress(original, 0.85)
-    const draft = await recognizeMeal(image, { hint })
+    const result = await pickRecognition(MEAL_LABEL[props.meal] + '识别', signal, image => recognizeMeal(image, { hint }))
+    if (!result || signal.aborted) return
+    const { image, draft } = result
     resetRecognition()
     recogImage = image
     recogHint = hint
@@ -763,7 +762,6 @@ async function startRecognize(hint: string | null) {
     uni.showToast({ title: (e as Error)?.message || '识别失败', icon: 'none' })
   } finally {
     recognizing.value = false
-    uni.hideLoading()
   }
 }
 
@@ -804,19 +802,21 @@ async function sendReply() {
     return
   }
   recognizing.value = true
-  uni.showLoading({ title: '重新估算…', mask: true })
+  recognitionScope = new AbortController()
+  const { signal } = recognitionScope
   try {
-    const draft = await recognizeMeal(recogImage, { hint: recogHint, history: recogTurns, reply: r })
+    const draft = await enqueueUpload({ kind: 'ai', label: '重新估算' },
+      recognizeMeal(recogImage, { hint: recogHint, history: recogTurns, reply: r }), { scope: signal })
+    if (!draft || signal.aborted) return
     recogTurns = [...recogTurns, { role: 'user', content: r }, { role: 'assistant', content: draft.output }]
     questions.value = draft.questions ?? []
     recogRound.value = draft.round ?? recogRound.value + 1
-    reply.value = ''
+    if (reply.value.trim() === r) reply.value = ''
     mergeDraft(draft)
   } catch (e) {
     uni.showToast({ title: (e as Error)?.message || '识别失败', icon: 'none' })
   } finally {
     recognizing.value = false
-    uni.hideLoading()
   }
 }
 
@@ -909,13 +909,14 @@ function tmpTag(key: MealDraftKey): string {
 }
 
 function cancelTmp() {
+  cancelRecognition()
   tmp.value = null
   resetRecognition()
 }
 
 async function confirmTmp() {
   const t = tmp.value
-  if (!t || saving.value) return
+  if (!t || saving.value || recognizing.value) return
   const name = t.name.trim()
   if (!name) {
     uni.showToast({ title: '给它起个名字', icon: 'none' })
@@ -1205,7 +1206,7 @@ const unitText = (f: { unit?: string | null }) => (f.unit === 'ml' ? 'ml' : 'g')
             </view>
             <view v-else class="photo__empty" role="button" @click="shoot">
               <FtIcon name="plus" :size="18" :stroke="2" />
-              <text>拍照记录这一餐</text>
+              <text>{{ mealUpload ? '继续添加' + MEAL_LABEL[meal] + '照片' : '拍照记录这一餐' }}</text>
             </view>
           </view>
 
@@ -1280,7 +1281,8 @@ const unitText = (f: { unit?: string | null }) => (f.unit === 'ml' ? 'ml' : 'g')
                 <input :value="tmp.vals[n.key]" type="digit" @input="onTmpVal(n.key, inputText($event))" class="tmp__input ft-num" placeholder="–" placeholder-class="asearch__ph" />
               </view>
               <view class="tmp__foot">
-                <view class="pick__btn" :class="{ 'pick__btn--disabled': saving }" role="button" @click="confirmTmp">记进这一餐</view>
+                <view class="pick__btn" :class="{ 'pick__btn--disabled': saving || recognizing }" role="button"
+                  :aria-disabled="saving || recognizing" @click="confirmTmp">记进这一餐</view>
               </view>
             </view>
 
@@ -1291,7 +1293,7 @@ const unitText = (f: { unit?: string | null }) => (f.unit === 'ml' ? 'ml' : 'g')
               :busy="recognizing"
               placeholder="如：这是半份；用的橄榄油；米饭只吃了一半"
               @start="startRecognize"
-              @cancel="hintOpen = false"
+              @cancel="cancelRecognition"
             />
             <view v-if="!selected && !hintOpen" class="arow">
             <view class="asearch">

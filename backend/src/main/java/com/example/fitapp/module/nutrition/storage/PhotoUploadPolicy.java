@@ -32,6 +32,15 @@ import java.util.Set;
 @Component
 public class PhotoUploadPolicy {
 
+    // 同一实例内同一用户的各类上传共用容量上限。固定锁数量，不长期持有用户 ID。
+    private static final Object[] WRITE_LOCKS = java.util.stream.IntStream.range(0, 64)
+            .mapToObj(i -> new Object()).toArray();
+
+    /** 从校验剩余额度到写入图片记录期间持有，避免并发请求重复使用同一份余额。 */
+    public static Object writeLock(long userId) {
+        return WRITE_LOCKS[Math.floorMod(userId, WRITE_LOCKS.length)];
+    }
+
     private static final Set<String> PHOTO_MIME = Set.of("image/jpeg", "image/png", "image/webp");
     private static final long BYTES_PER_MB = 1024L * 1024;
     /** 缩略图长边上限（px）：相册与列表加载它，点开才拉原图。 */

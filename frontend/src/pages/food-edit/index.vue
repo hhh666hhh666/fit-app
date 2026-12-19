@@ -11,6 +11,7 @@ import {
 import { useRecognitionStore } from '@/stores/recognition'
 import { MAIN_FIELDS, OPTIONAL_GROUPS } from '@/utils/food-fields'
 import { ensureLogin } from '@/utils/guard'
+import { onImageSaved, uploads } from '@/utils/upload-queue'
 import { fetchFoodImage, pickCropOriginal, removeFoodImage, uploadFoodImage, type CropBox } from '@/utils/photo'
 import AvatarCropper from '@/components/AvatarCropper.vue'
 import FtButton from '@/components/FtButton.vue'
@@ -256,7 +257,19 @@ function naturalSize(url: string): Promise<{ width: number; height: number }> {
   })
 }
 
+onImageSaved(target => {
+  if (target.kind !== 'food' || target.foodId !== editId.value) return
+  void getFood(target.foodId).then(food => showRemoteImage(food.id, food.imageKey)).catch(() => {})
+})
+
+function uploadingCover() {
+  const pending = uploads.some(item => item.kind === 'food' && item.foodId === editId.value && item.stage !== '已保存')
+  if (pending) uni.showToast({ title: '请先完成或移除食物图片上传', icon: 'none' })
+  return pending
+}
+
 async function pickImage() {
+  if (saving.value || imageBusy.value || uploadingCover()) return
   const blob = await pickCropOriginal('食物图片')
   if (!blob) return
   const src = URL.createObjectURL(blob)
@@ -274,19 +287,12 @@ function closeCropper() {
   cropper.value = null
 }
 
-async function onCropConfirm(crop: CropBox) {
+function onCropConfirm(crop: CropBox) {
   const c = cropper.value
   if (!c) return
   if (isEdit.value) {
-    // 已有的食物：直接传，服务端截好方图
-    imageBusy.value = true
-    try {
-      const key = await uploadFoodImage(editId.value as number, c.blob, crop)
-      if (key) showRemoteImage(editId.value as number, key)
-    } finally {
-      imageBusy.value = false
-      closeCropper()
-    }
+    closeCropper()
+    void uploadFoodImage(editId.value as number, c.blob, crop)
     return
   }
   // 新建 / 复制：先留在本机，保存后再传；预览用本机原图按裁剪框摆出来
@@ -303,6 +309,7 @@ async function measureLocal() {
 }
 
 function removeImage() {
+  if (saving.value || imageBusy.value || uploadingCover()) return
   const cur = image.value
   if (cur.kind === 'none') return
   if (!isEdit.value) {
@@ -457,8 +464,8 @@ async function save() {
       // 复制为自定义而且没换图：让服务端把来源的图复制一份
       if (copyFromId.value != null && cur.kind === 'remote') payload.copyImageFrom = cur.foodId
       const created = await createFood(payload)
-      // 本机选好的图：食物有了 id 才能传；传不成也不影响已经保存的食物（已 toast）
-      if (cur.kind === 'local') await uploadFoodImage(created.id, cur.blob, cur.crop)
+      // 新食物已保存，后续重试只传图片，不能重复建食物。
+      if (cur.kind === 'local') void uploadFoodImage(created.id, cur.blob, cur.crop)
     }
     uni.showToast({ title: '已保存', icon: 'none' })
     setTimeout(() => uni.navigateBack(), 400)

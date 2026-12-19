@@ -92,18 +92,55 @@ export function offerCopy(title: string, text: string) {
 
 // 只包装本站接口。正文仍由调用方读取一次，图片保持流式传输。
 const pending = new WeakMap<Response, ReturnType<typeof begin>>()
+function trackResponse(res: Response, op: ReturnType<typeof begin>) {
+  if (!res.ok && res.status !== 404) offerCopy('请求失败', op.report(res.status, res.headers))
+  if (res.ok) pending.set(res, op)
+  return res
+}
+
 export async function apiFetch(url: string, init: RequestInit, op = begin('图片')) {
   const headers = new Headers(init.headers)
   for (const [key, value] of Object.entries(op.headers)) headers.set(key, value)
   try {
     const res = await fetch(url, { ...init, headers })
-    if (!res.ok && res.status !== 404) offerCopy('请求失败', op.report(res.status, res.headers))
-    if (res.ok) pending.set(res, op)
-    return res
+    return trackResponse(res, op)
   } catch (error) {
     offerCopy('网络异常', op.report())
     throw error
   }
+}
+
+// fetch 没有上传进度事件。仅需进度的表单走 XHR，响应沿用 readResult 的诊断与业务码处理。
+export function uploadForm(url: string, body: FormData, headers: Record<string, string>,
+  op: ReturnType<typeof begin>, signal: AbortSignal, progress: (fraction: number) => void) {
+  return new Promise<Response>((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason)
+    const xhr = new XMLHttpRequest()
+    const abort = () => xhr.abort()
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && event.total) progress(event.loaded / event.total)
+    }
+    xhr.upload.onload = () => progress(1)
+    xhr.open('POST', url)
+    for (const [key, value] of Object.entries({ ...headers, ...op.headers })) xhr.setRequestHeader(key, value)
+    xhr.onload = () => {
+      const responseHeaders = new Headers()
+      for (const name of ['x-request-id', 'x-error-id']) {
+        const value = xhr.getResponseHeader(name)
+        if (value) responseHeaders.set(name, value)
+      }
+      const res = new Response(xhr.responseText || null, { status: xhr.status, headers: responseHeaders })
+      resolve(trackResponse(res, op))
+    }
+    xhr.onabort = () => reject(signal.reason)
+    xhr.onerror = xhr.ontimeout = () => {
+      offerCopy('网络异常', op.report())
+      reject(new Error('网络异常'))
+    }
+    xhr.onloadend = () => signal.removeEventListener('abort', abort)
+    signal.addEventListener('abort', abort)
+    xhr.send(body)
+  })
 }
 
 export async function readResult(res: Response) {

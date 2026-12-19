@@ -9,6 +9,7 @@ import com.example.fitapp.common.ResultCode;
 import com.example.fitapp.module.nutrition.dto.FoodSaveDTO;
 import com.example.fitapp.module.nutrition.entity.Food;
 import com.example.fitapp.module.nutrition.mapper.FoodMapper;
+import com.example.fitapp.module.nutrition.storage.PhotoUploadPolicy;
 import com.example.fitapp.module.nutrition.vo.ImportResultVO;
 import com.example.fitapp.module.preset.PresetSql;
 import com.example.fitapp.module.preset.entity.PresetHidden;
@@ -165,8 +166,21 @@ public class FoodService {
         food.setUnit(normalizeUnit(dto.getUnit()));
         food.setAliases(aliasesOf(dto, name));
         food.setInitials(FoodInitials.of(name, food.getAliases()));
-        // 「复制为自定义」带上来源的图片（ADR 0057）；复制不成就当没有图
-        FoodImageService.Copied image = foodImageService.copyFrom(userId, dto.getCopyImageFrom());
+        if (dto.getCopyImageFrom() == null) {
+            foodMapper.insert(food);
+        } else {
+            // 复制图片后，直到写入食物记录才会占用额度，两个步骤必须在同一把锁内。
+            synchronized (PhotoUploadPolicy.writeLock(userId)) {
+                insertWithImage(food, dto.getCopyImageFrom());
+            }
+        }
+        food.setPreset(false);
+        return food;
+    }
+
+    private void insertWithImage(Food food, Long sourceId) {
+        Long userId = food.getUserId();
+        FoodImageService.Copied image = foodImageService.copyFrom(userId, sourceId);
         if (image != null) {
             food.setImageKey(image.imageKey());
             food.setImageBytes(image.bytes());
@@ -177,8 +191,6 @@ public class FoodService {
             foodImageService.discard(userId, image);
             throw e;
         }
-        food.setPreset(false);
-        return food;
     }
 
     /** 规整别名；不合规直接报错（单条编辑用）。 */

@@ -8,6 +8,7 @@ import { ensureLogin } from '@/utils/guard'
 import { TRASH_HINT } from '@/utils/confirm'
 import { useBackWhile } from '@/utils/backStack'
 import { plainPreview } from '@/utils/markdown-lite'
+import { draftPhotoRevision } from '@/utils/diary-photos'
 import { loadDraft } from '@/utils/diary-draft'
 import FtButton from '@/components/FtButton.vue'
 import FtEmpty from '@/components/FtEmpty.vue'
@@ -29,6 +30,7 @@ const loading = ref(false)
 const loadingMore = ref(false)
 const hasMore = ref(false)
 const hasDraft = ref(false)
+watch(draftPhotoRevision, () => { hasDraft.value = !!loadDraft(null) })
 
 const monthLabel = computed(() => {
   const [y, m] = month.value.split('-')

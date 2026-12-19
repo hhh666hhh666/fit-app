@@ -35,7 +35,7 @@ $glass-shadow: inset 0 2rpx 0 rgba(255, 255, 255, 0.95), 0 0 0 1rpx rgba(30, 50,
 $glass-shadow-float: 0 24rpx 48rpx -16rpx rgba(30, 50, 80, 0.22); // 悬浮件（底栏、汇总条）
 $app-mask: rgba(29, 29, 31, 0.32); // 弹层遮罩
 
-// ── 看图浮层（全站唯一的深色面：照片要压在黑底上看）──
+// ── 看图浮层（照片要压在黑底上看）──
 $viewer-bg: rgba(10, 11, 13, 0.96);
 $viewer-ink: #ffffff; // 关闭钮、操作字
 $viewer-ink-muted: rgba(255, 255, 255, 0.72); // 说明文字
@@ -74,6 +74,41 @@ $accent-shadow: inset 0 2rpx 0 rgba(255, 255, 255, 0.3), 0 20rpx 40rpx -16rpx $a
 $accent-shadow-round: inset 0 2rpx 0 rgba(255, 255, 255, 0.3), 0 24rpx 44rpx -16rpx $accent-glow; // 底栏圆钮
 $accent-comet: #ff7a3a; // 圆钮外圈流星的头
 $accent-track: rgba(217, 82, 27, 0.14); // 圆钮外圈的底轨
+// 餐照悬浮进度，收起与展开共用顶部锚点。
+$upload-inset: 16px;
+$upload-row-gap: 5px;
+$upload-control-gap: 10px;
+$upload-bottom: 8px;
+$upload-radius: 26px;
+$upload-width: min(92vw, 370px);
+$upload-mini-width: min(84vw, 236px);
+$upload-bg: $app-surface;
+$upload-ink: $app-ink;
+$upload-muted: $app-ink-muted;
+$upload-accent: $accent-strong;
+$upload-icon-bg: #feeee5;
+$upload-success: #317334;
+$upload-diary-ink: #396baf;
+$upload-diary-bg: #e7f1ff;
+$upload-ai-ink: #216f67;
+$upload-ai-bg: #def4ef;
+$upload-scan: linear-gradient(90deg, transparent, $upload-ai-ink, transparent);
+$upload-mini-wide: min(88vw, 264px);
+$upload-divider: $app-line-soft;
+$upload-track: $app-surface-2;
+$upload-shadow: 0 0 0 1rpx $app-line-soft, 0 4rpx 12rpx rgba(30, 50, 80, 0.06), $glass-shadow-float;
+$upload-ease: cubic-bezier(0.22, 0.86, 0.25, 1.03);
+$home-pr-ink: #87570a;
+$home-pr-padding: 2rpx 12rpx;
+$home-top: 24rpx;
+$home-gap: 20rpx;
+$home-card-y: 24rpx;
+$home-compact-y: 16rpx;
+$home-row-y: 12rpx;
+$home-tile-padding: 20rpx 24rpx;
+$home-detail-gap: 8rpx;
+$home-today-gap: 3rpx;
+$home-day-track: #c9d0da;
 $accent-row: #fcede3; // 会话页「当前组」整行的浅橙底
 $accent-ring: #f2c7aa; // 当前组输入框的内描边
 
@@ -402,6 +437,7 @@ $text-display: 80rpx; // 40px —— 首页大卡这类主数字（晴窗）
 // 安卓壳 0.1.9 起页面画到状态栏底下，壳把状态栏高度写进 --ft-top；旧壳 / 浏览器没有这个变量，回落 env()。
 // 各页顶部留白一律用它，**别再直接写 env(safe-area-inset-top)**——安卓 WebView 上那个值是 0，内容会钻进时钟底下。
 $safe-top: var(--ft-top, env(safe-area-inset-top, 0px));
+$upload-top: max(calc(#{$safe-top} + 12px), min(12vh, 114px));
 // 顶部渐隐带在状态栏下沿再往下淡出的长度
 $statusbar-fade: 16px;
 // mask-image 只看不透明度、不看颜色：渐隐遮罩里「留下来」的那一端用它（上次训练卡片、顶部渐隐带）

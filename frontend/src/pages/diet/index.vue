@@ -19,6 +19,7 @@ import FtPageHeader from '@/components/FtPageHeader.vue'
 import FtSheet from '@/components/FtSheet.vue'
 import FtTrendChart from '@/components/FtTrendChart.vue'
 import MealSheet from '@/components/MealSheet.vue'
+import { onMealPhotosSaved } from '@/utils/upload-queue'
 import EatCountBar from '@/components/EatCountBar.vue'
 import { useDietStore } from '@/stores/diet'
 import { buildNutrientBars, TIME_RE } from '@/utils/diet'
@@ -111,7 +112,11 @@ async function loadDay() {
   }
 }
 
-/** 弹层里改了条目/照片：当日与趋势都刷新。 */
+onMealPhotosSaved(date => {
+  if (date === dateStr.value) void loadDay()
+})
+
+/** 弹层里改了条目：当日与趋势都刷新。 */
 function onChanged() {
   void loadDay()
   void refreshTrend()

@@ -55,6 +55,9 @@ const ICONS = {
   pause: { paths: p('M9 6v12M15 6v12') },
   motion: { paths: p('M12 5a7 7 0 1 0 0 14 7 7 0 1 0 0-14', 'M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6', 'M12 2h.01M12 22h.01M2 12h.01M22 12h.01M5 5h.01M19 5h.01M19 19h.01M5 19h.01') },
   download: { paths: p('M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5') },
+  picture: { paths: p('M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z', 'M4 16l5-5 5 5 3-3 3 3', 'M16 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0Z') },
+  sparkle: { paths: p('M10 3c.9 6 2.7 8 8 9-5.3 1-7.1 3-8 9-.9-6-2.7-8-8-9 5.3-1 7.1-3 8-9Z', 'M19 3v5m-2.5-2.5h5') },
+  upload: { paths: p('M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5') },
   sound: { paths: p('M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12') },
   silent: { paths: p('M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5') },
 
