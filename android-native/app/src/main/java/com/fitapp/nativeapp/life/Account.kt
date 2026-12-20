@@ -41,13 +41,14 @@ internal fun AccountPage(app: FitApp) {
             val nickname = user.str("nickname")
             Glass {
                 val name = nickname.ifEmpty { username }
-                Line {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (current > 0) Photo(app,"/account/avatars/$current/image?kind=crop",
-                        Modifier.size(64.dp).clip(CircleShape))
-                    else Box(Modifier.size(64.dp).background(Wash, CircleShape),contentAlignment=Alignment.Center) {
+                        Modifier.size(80.dp).clip(CircleShape))
+                    else Box(Modifier.size(80.dp).background(Wash, CircleShape),contentAlignment=Alignment.Center) {
                         Label(name.take(1),size=26,bold=true,color=Accent)
                     }
-                    Column(Modifier.weight(1f)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Label(name,bold=true,size=19)
                         Label("@$username",size=13,color=Muted)
                     }
@@ -92,12 +93,14 @@ internal fun AccountPage(app: FitApp) {
                 AccountEdit(app,sheet,username,nickname) { sheet="" }
             }
         }
+        Box(Modifier.fillMaxWidth(), contentAlignment=Alignment.Center) {
+            Chip("退出登录") { sheet="退出登录" }
+        }
         Glass {
             Label("注销账号",color=Danger,bold=true)
             Label(deletionNotice,color=Muted,size=13)
-            Chip("注销账号") { sheet="注销账号" }
+            Label("注销账号", Modifier.clickable { sheet="注销账号" }.padding(vertical=12.dp), color=Danger, bold=true)
         }
-        Action("退出登录",Modifier.fillMaxWidth()) { sheet="退出登录" }
     }
     if (remove > 0L) Confirm("删除头像？","可从回收站恢复。",{remove=0}) {
         val id=remove

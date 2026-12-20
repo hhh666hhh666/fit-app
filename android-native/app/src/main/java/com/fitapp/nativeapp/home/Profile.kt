@@ -36,7 +36,7 @@ fun Profile(app:FitApp) {
 
     Refreshable(app) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal=20.dp,vertical=18.dp),Arrangement.spacedBy(14.dp)) {
+            .padding(horizontal=PageGutter,vertical=24.dp),Arrangement.spacedBy(14.dp)) {
             ProfileHeader(app,account)
             state.Feedback()
             Glass {
