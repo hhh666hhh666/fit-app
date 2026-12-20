@@ -49,6 +49,21 @@ class ContractTest {
         }
     }
 
+    @Test fun foodViewsLeaveSnapshotsIntact() {
+        assertFalse(invalidatesSnapshots("POST","/foods/123/view"))
+        assertTrue(invalidatesSnapshots("POST","/foods/123/favorite"))
+        assertTrue(invalidatesSnapshots("PUT","/foods/123"))
+        assertTrue(invalidatesSnapshots("DELETE","/foods/123/view"))
+        assertTrue(invalidatesSnapshots("POST","/diary/photos"))
+    }
+
+    @Test fun avatarQuerySeparator() {
+        val path="/account/avatars/7/image"
+        assertEquals("$path?v=42",versionedAvatarPath(path,"42"))
+        assertEquals("$path?kind=crop&v=42",versionedAvatarPath("$path?kind=crop","42"))
+        assertEquals(path,versionedAvatarPath(path,""))
+    }
+
     @Test fun cropsAndQualityBoundaries() {
         val box=cropBox(1500,3000,2f,1.2f,-1f)
         assertEquals(750,box.getInt("size"))

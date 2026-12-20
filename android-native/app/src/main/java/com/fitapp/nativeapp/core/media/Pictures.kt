@@ -33,11 +33,17 @@ import java.io.File
 import kotlinx.coroutines.*
 import kotlin.math.roundToInt
 
+internal fun versionedAvatarPath(path:String,version:String):String {
+    if(version.isEmpty()) return path
+    val separator=if('?' in path) '&' else '?'
+    return "$path${separator}v=$version"
+}
+
 @Composable
 internal fun RemoteImage(app:FitApp,path:String,modifier:Modifier,fit:Boolean=false) {
     var retry by remember { mutableIntStateOf(0) }
     val version=if(path.startsWith("/account/avatars")) app.pref("avatarVersion") else ""
-    val target=if(version.isNotEmpty()) "$path&v=$version" else path
+    val target=versionedAvatarPath(path,version)
     var error by remember(target,app.epoch,retry) { mutableStateOf(false) }
     val file by produceState<File?>(null,target,app.epoch,retry) {
         value=null

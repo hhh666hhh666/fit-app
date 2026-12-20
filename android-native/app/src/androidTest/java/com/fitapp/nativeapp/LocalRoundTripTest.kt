@@ -70,6 +70,9 @@ class LocalRoundTripTest {
             val ex=(get("/exercises") as Arr).objects().first { it.str("muscle")=="chest" }
             exerciseId=ex.getLong("id")
             foodId=(get("/foods?lite=1&limit=1&offset=0") as Arr).getJSONObject(0).getLong("id")
+            val prior=revision
+            post("/foods/$foodId/view")
+            check(revision==prior)
             val move=Move(ex.getLong("id"),ex.getString("name"),"chest",sets=listOf(
                 Lift("20","5",done=true,at=now-30000,seconds=30),Lift("20","5",done=true,at=now,seconds=30)))
             val session=Workout("晨间训练",now-60000,listOf(move))

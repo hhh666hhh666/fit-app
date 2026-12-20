@@ -28,6 +28,12 @@ data class Destination(val route:String,val id:Long=0,val arg:String="",val inst
 internal fun fingerprint(text:String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
     .joinToString("") { "%02x".format(it) }
 
+private val foodView = Regex("/foods/[0-9]+/view")
+
+internal fun invalidatesSnapshots(method:String,path:String):Boolean =
+    method!="GET" && method!="TEXT" && !path.startsWith("/auth/") &&
+        !(method=="POST" && foodView.matches(path))
+
 @Stable
 class FitApp(val context:Context) {
     private val origin=fingerprint(BuildConfig.API)
@@ -270,7 +276,7 @@ class FitApp(val context:Context) {
     suspend fun delete(path:String):Any? = request("DELETE",path)
     internal suspend fun request(method:String,path:String,body:RequestBody?=null,op:String=if(path.startsWith("/auth/") || path=="/agent/docs") "" else operationId()):Any? {
         val result=checked(op) { transport.execute(it,method,path,body,op) }
-        if(method!="GET" && method!="TEXT" && !path.startsWith("/auth/")) {
+        if(invalidatesSnapshots(method,path)) {
             if(path.startsWith("/account/avatars") || path.startsWith("/trash")) {
                 setPref("avatarVersion",operationId())
             }
