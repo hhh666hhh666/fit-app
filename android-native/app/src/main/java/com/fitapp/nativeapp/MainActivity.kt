@@ -4,6 +4,9 @@ package com.fitapp.nativeapp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
@@ -75,36 +78,60 @@ class MainActivity:ComponentActivity() {
     LoginScreen(state,model::mode,model::name) { model.submit(app,it) }
 }
 
+internal const val AccessNotice = "本站统计页面访问与功能使用。管理员可查看完整 IP、登录和操作记录，访问明细和技术日志默认永久保存，可由管理员清理。"
+
+@Composable private fun LoginField(
+    label: String, value: String, hint: String, password: Boolean = false,
+    enabled: Boolean, change: (String) -> Unit
+) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).background(Surface, RoundedCornerShape(16.dp))
+        .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label(label, Modifier.widthIn(min = 52.dp), size = 14, color = Muted)
+        Spacer(Modifier.width(10.dp))
+        BasicTextField(value, change, Modifier.weight(1f).semantics { contentDescription = label },
+            enabled = enabled, singleLine = true,
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Text),
+            cursorBrush = SolidColor(Accent), textStyle = LocalTextStyle.current.copy(color = Ink, fontSize = 15.sp),
+            decorationBox = { input ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(hint, color = Muted, fontSize = 14.sp, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    input()
+                }
+            })
+    }
+}
+
 @Composable internal fun LoginScreen(state:LoginState,mode:(Boolean)->Unit,rename:(String)->Unit,submit:(String)->Unit) {
     val (register,name,waiting,error)=state
-    var pass by remember {mutableStateOf("")}
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement=Arrangement.spacedBy(20.dp)) {
-        Spacer(Modifier.height(64.dp))
-        Column {
-            Text("fit-app",fontFamily=Digits,fontSize=42.sp,fontWeight=FontWeight.ExtraBold,color=Ink)
-            Label("把每一次训练记下来",color=Muted)
+    var pass by remember(register) { mutableStateOf("") }
+    val width = LocalConfiguration.current.screenWidthDp.dp
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        .padding(horizontal = 21.dp).padding(top = (width * .32f).coerceAtMost(128.dp), bottom = 34.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(33.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("fit-app",fontFamily=Digits,fontSize=41.sp,lineHeight=46.sp,fontWeight=FontWeight.ExtraBold,color=Ink)
+            Label("把每一次训练记下来",size=15,color=Muted)
         }
-        Glass {
-            Line(Modifier.fillMaxWidth().background(Tint,CircleShape).padding(3.dp)){
+        Column(Modifier.widthIn(max = 470.dp).fillMaxWidth().glassFrame().padding(19.dp),
+            verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().background(Surface,CircleShape).padding(3.dp)){
                 listOf("登录","注册").forEachIndexed { i,title ->
-                    val selected=register==(i==1)
-                    Box(Modifier.weight(1f).clip(CircleShape).background(if(selected)Surface else Color.Transparent)
-                        .clickable(!waiting){mode(i==1)}.padding(10.dp),contentAlignment=Alignment.Center){
-                        Label(title,bold=selected)
+                    val active=register==(i==1)
+                    Box(Modifier.weight(1f).clip(CircleShape).background(if(active)Tint else Color.Transparent)
+                        .semantics { selected = active }
+                        .clickable(!waiting){mode(i==1)}.padding(vertical=7.dp),contentAlignment=Alignment.Center){
+                        Label(title,bold=active)
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Label("用户名",bold=true)
-            Field(name,rename,"字母、数字或下划线，3–32 位",Modifier.fillMaxWidth())
-            Label("密码",bold=true)
-            Field(pass,{pass=it.take(64)},"至少 6 位",Modifier.fillMaxWidth(),password=true)
+            LoginField("用户名",name,"字母、数字或下划线，3–32 位",enabled=!waiting,change=rename)
+            LoginField("密码",pass,"至少 6 位",password=true,enabled=!waiting) { pass=it.take(64) }
             if(error.isNotBlank()) Label(error,color=Danger,size=13)
-            Spacer(Modifier.height(6.dp))
-            Action(if(waiting)"请稍候…" else if(register)"注册" else "登录",Modifier.fillMaxWidth(),!waiting) {
-                submit(pass)
-            }
+            Action(if(waiting)"请稍候…" else if(register)"注册" else "登录",
+                Modifier.fillMaxWidth().padding(top=8.dp).heightIn(min=54.dp),!waiting) { submit(pass) }
+            Text(AccessNotice, color=Muted, fontSize=15.sp, lineHeight=23.sp)
         }
     }
 }

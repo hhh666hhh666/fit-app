@@ -14,6 +14,19 @@ import org.junit.*
 class ComponentTest {
     @get:Rule val ui=createComposeRule()
 
+    @Test fun loginAndRegistrationKeepTheNoticeReachable() {
+        var state by mutableStateOf(LoginState())
+        ui.setContent {
+            FitTheme { LoginScreen(state, { state = state.copy(register = it, error = "请检查输入") }, {}, {}) }
+        }
+        ui.onNodeWithText(AccessNotice).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithContentDescription("密码").performScrollTo().performTextInput("sample")
+        ui.onNodeWithText("注册").performScrollTo().performClick()
+        ui.onNodeWithText("请检查输入").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("至少 6 位").assertExists()
+        ui.onNodeWithText(AccessNotice).performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun viewerActionsAreReadableAndDisabledActionsStayInactive() {
         var selected = ""
         ui.setContent {
