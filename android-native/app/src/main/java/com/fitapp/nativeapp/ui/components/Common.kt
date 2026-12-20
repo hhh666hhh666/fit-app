@@ -154,17 +154,22 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
     }
 }
 
-@Composable fun Sheet(title:String,onDismiss:()->Unit,content:@Composable ColumnScope.()->Unit) {
+@Composable fun Sheet(title:String,onDismiss:()->Unit,footer:(@Composable () -> Unit)? = null,content:@Composable ColumnScope.()->Unit) {
     ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
         shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=Sky,scrimColor=Ink.copy(alpha=.32f)) {
         SheetUploads()
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())
-            .padding(start=20.dp,end=20.dp,bottom=24.dp),Arrangement.spacedBy(12.dp)) {
+        val limit = LocalConfiguration.current.screenHeightDp.dp * (if (footer == null) .93f else .78f)
+        Column(Modifier.fillMaxWidth().heightIn(max=limit).navigationBarsPadding().imePadding()
+            .padding(horizontal=PageGutter)) {
             Line(Modifier.fillMaxWidth()) {
                 Label(title,Modifier.weight(1f),20,bold=true)
                 IconButton(onClick=onDismiss){Icon(Icons.Rounded.Close,"关闭",tint=Muted)}
             }
-            CompositionLocalProvider(LocalPageFooter provides null) { content() }
+            Column(Modifier.fillMaxWidth().weight(1f, fill=false).verticalScroll(rememberScrollState())
+                .padding(bottom=if(footer==null) 24.dp else 12.dp), Arrangement.spacedBy(12.dp)) {
+                CompositionLocalProvider(LocalPageFooter provides null) { content() }
+            }
+            footer?.invoke()
         }
     }
 }

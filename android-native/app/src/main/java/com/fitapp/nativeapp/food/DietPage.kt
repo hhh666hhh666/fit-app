@@ -75,12 +75,26 @@ internal fun DietPage(app: FitApp, arg: String) {
 
 @Composable
 fun DietEntry(app: FitApp, date: String, meal: String, onDismiss: () -> Unit) {
-    Sheet(mealNames[meal] ?: "饮水", onDismiss) {
+    var summary by remember(app.epoch, date, meal) { mutableStateOf<String?>(null) }
+    Sheet(mealNames[meal] ?: "饮水", onDismiss, footer = if (meal == "water") null else {
+        {
+            Line(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Label("本餐合计", color = Muted, size = 13)
+                    Num(summary ?: "—", size = 19)
+                }
+                Action("完成", onClick = onDismiss)
+            }
+        }
+    }) {
         NutritionLoad(app, date, request = { app.get("/diet?date=$date") as Obj }) { day ->
             if (meal == "water") {
                 WaterControls(app, date, day.obj("water"), true)
             } else {
-                MealSheetContent(app, date, meal, day.dayMeal(meal).arr("items").objects(), onDismiss)
+                val items = day.dayMeal(meal).arr("items").objects()
+                val calories = items.sumOf { it.optDouble("kcal", 0.0) }.foodNumber(0)
+                SideEffect { summary = "$calories 大卡" }
+                MealSheetContent(app, date, meal, items, onDismiss)
             }
         }
     }

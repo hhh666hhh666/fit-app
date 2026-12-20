@@ -3,6 +3,7 @@ package com.fitapp.nativeapp
 import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -132,9 +133,11 @@ internal fun MealSheetContent(
     }
     MealPhotos(app,date,meal)
     FoodRule()
+    val modes = listOf("食物", "组合", "AI 识别", "临时录入")
     FoodStrip {
-        listOf("食物","组合","AI 识别","临时录入").forEach { key ->
-            Chip(key,mode==key) { mode=key; adding=null }
+        modes.forEach { target ->
+            Label(target, Modifier.clickable { mode = target; adding = null }.padding(vertical = 10.dp, horizontal = 6.dp),
+                bold = mode == target, color = if (mode == target) Deep else Muted)
         }
     }
     when(mode) {
@@ -184,7 +187,6 @@ internal fun MealSheetContent(
     FoodStrip {
         Chip("食物库") { app.go("foods") }
         if (date==app.day.toString()) Chip("边吃边数") { onDismiss(); app.go("eat-count",arg=meal) }
-        Chip("完成") { onDismiss() }
     }
     editing?.let { MealEditor(app,it) { editing=null } }
     combo?.let { ComboEditor(app,it) { combo=null } }
