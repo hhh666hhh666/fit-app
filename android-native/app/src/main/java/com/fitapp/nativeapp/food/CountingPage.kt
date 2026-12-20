@@ -156,6 +156,19 @@ internal fun CountingPage(app: FitApp, arg: String) {
         }
     }
     val current = state
+    if (loaded && !readError && current == null) {
+        Sheet("记进哪一餐？", app::back) {
+            mealNames.forEach { (key, name) ->
+                Line(Modifier.fillMaxWidth().clickable { start(key) }.padding(vertical = 10.dp)) {
+                    Label(name, Modifier.weight(1f), bold = true)
+                    if (key == guessed) Label("现在", color = Deep, size = 13)
+                    Label("›", color = Muted, size = 20)
+                }
+            }
+            Chip("取消", modifier = Modifier.fillMaxWidth()) { app.back() }
+        }
+        return
+    }
     Page(app, "边吃边数", actions = {
         Chip("触感" + if (haptic) "开" else "关", haptic) { app.setPref("count-haptic", if (haptic) "0" else "1") }
     }) {
@@ -164,14 +177,7 @@ internal fun CountingPage(app: FitApp, arg: String) {
             Chip("重试") { retry++ }
             Chip("放弃本次计数") { dialog = "discard" }
         } else if (!loaded) Label("正在读取…", color = Muted)
-        else if (current == null) {
-            Label("记进哪一餐？", bold = true)
-            (listOf(guessed) + mealNames.keys.filterNot { it == guessed }).forEach { key ->
-                Glass(onClick = { start(key) }) {
-                    Label(mealNames[key].orEmpty() + if (key == guessed) "（现在）" else "", bold = true)
-                }
-            }
-        } else if (saving) Label("正在保存…", color = Muted)
+        else if (current == null || saving) Label("正在保存…", color = Muted)
         else if (current.pending) {
             Glass {
                 Label("还不能确认这次是否已记下", bold = true)
@@ -235,7 +241,7 @@ internal fun CountingPage(app: FitApp, arg: String) {
                 undo?.let { previous -> Chip("撤销") { change(previous) } }
             }
             if (current.counted.isNotEmpty()) Glass { CountTotals(current) }
-            Action("吃完了", Modifier.fillMaxWidth(), current.counted.isNotEmpty()) {
+            PageAction("吃完了", current.counted.isNotEmpty()) {
                 index = current.foods.indexOfFirst { it.count > 0 && it.grams == null }
                 dialog = if (index >= 0) "piece" else "finish"
             }
