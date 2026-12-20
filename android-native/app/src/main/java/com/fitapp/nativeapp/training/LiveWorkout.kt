@@ -274,7 +274,8 @@ private fun SessionClock(model: LiveDraft) {
         model.togglePause()
     }.background(Surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Box(Modifier.size(8.dp).background(if (w.paused) Muted else Accent, CircleShape))
-        Num(workoutClock(w.seconds(now)), size = 21)
+        Label(if (w.paused) "已暂停" else "训练中", size = 13, bold = true)
+        Num(workoutClock(w.seconds(now)), size = 19)
         Label(if (w.paused) "继续" else "暂停", size = 13, color = if (w.paused) Accent else Ink)
     }
 }
@@ -312,7 +313,7 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
             Spacer(Modifier.weight(1f))
             if (w.paused) Label(w.kcal.ifBlank { "未填" } + " 大卡", color = Muted)
             else Field(w.kcal, { if (!model.locked) model.edit(model.work.copy(kcal = it.filter(Char::isDigit).take(5))) },
-                "消耗 · 大卡", Modifier.width(122.dp), true)
+                "消耗 · 大卡", Modifier.weight(1.8f, fill = false).widthIn(max = 114.dp), true)
         }
         if (model.issue.isNotBlank()) Line {
             Label(model.issue, Modifier.weight(1f), size = 13, color = Danger)
@@ -322,8 +323,15 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
         if (w.paused) Label("已暂停 · 恢复计时后可继续录入", color = Muted, bold = true)
         LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(w.blocks) { i, move ->
-                Chip("${move.name}  ${move.completed}/${move.sets.size}", index == i) {
-                    if (!model.processing) model.edit(model.work.copy(current = i))
+                val selected = index == i
+                Column(Modifier.widthIn(min = 100.dp, max = 172.dp)
+                    .glassFrame(FormRound, if (selected) Surface else Frost)
+                    .then(if (selected) Modifier.border(1.dp, Accent, FormRound) else Modifier)
+                    .clickable(enabled = !model.processing) { model.edit(model.work.copy(current = i)) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Label(move.name, size = 14, bold = true)
+                    Num("${move.completed}/${move.sets.size}", size = 13, color = if (selected) Deep else Muted)
                 }
             }
         }
@@ -335,7 +343,7 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
             key(index) {
                 val editable = !w.paused && !model.locked && !model.processing
                 val pr = records?.let { current.records(it[current.id]) } ?: emptySet()
-                SessionMoveCard(app, current, if (editable && next?.first == index) next.second else -1,
+                SessionMoveCard(app, current, if (next?.first == index) next.second else -1,
                     pr, model.flash?.second, editable, !model.dirty,
                     onChange = { move -> model.edit(model.work.replace(move)) },
                     onComplete = { n ->
@@ -365,7 +373,12 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
                         else -> "—"
                     }, size = 20)
                 }
-                Action("结束训练", enabled = !model.dirty && !model.locked && !model.processing) { ending = true }
+                val enabled = !model.dirty && !model.locked && !model.processing
+                Box(Modifier.clip(CircleShape).background(Tint)
+                    .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button) { ending = true }
+                    .padding(horizontal = 24.dp, vertical = 16.dp)) {
+                    Label("结束训练", bold = true, color = if (enabled) Ink else Muted)
+                }
             }
         }
     }
@@ -419,13 +432,18 @@ internal fun SessionMoveCard(
                     onLongClick = { action = i }, onLongClickLabel = "本组操作")
                 .padding(horizontal = 6.dp, vertical = 8.dp)) {
                 Num("${i + 1}", size = 14, color = Muted)
-                if (selected) {
+                if (selected && !editable) {
+                    Label(lift.display(move.stairs), Modifier.weight(1f), bold = true)
+                    Label("待完成", size = 12, color = Muted)
+                } else if (selected) {
                     if (move.stairs) Field(lift.floors, { change(lift.copy(floors = it)) }, "层", Modifier.weight(1f), true)
                     else {
                         Field(lift.weight, { change(lift.copy(weight = it)) }, "kg", Modifier.weight(1f), true)
+                        Label("kg ×", size = 12, color = Deep)
                         Field(lift.reps, { change(lift.copy(reps = it)) }, "次", Modifier.weight(1f), true)
+                        Label("次", size = 12, color = Deep)
                     }
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(Accent)
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(Ember)
                         .semantics { contentDescription = "完成第 ${i + 1} 组" }
                         .clickable(enabled = saved) { onComplete(i) }, contentAlignment = Alignment.Center) {
                         Text("✓", color = Surface, fontSize = 22.sp, textAlign = TextAlign.Center)
