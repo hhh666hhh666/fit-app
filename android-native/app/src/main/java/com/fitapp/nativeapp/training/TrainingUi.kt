@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -172,10 +174,16 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
     Field(search, { search = it; limit = 40 }, "搜索动作（中英文都行）", Modifier.fillMaxWidth())
     TrainingLoad(app, "exercises", { (app.get("/exercises") as Arr).objects() }) { all ->
         val counts = remember(all) { all.groupingBy { it.str("muscle") }.eachCount() }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().glassFrame(CircleShape).padding(4.dp)
+            .horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             (mapOf("" to "全部") + muscleNames).forEach { (k, v) ->
-                val count = if (k.isBlank()) all.size else counts[k] ?: 0
-                Chip("$v $count", muscle == k) { muscle = k; limit = 40 }
+                val count = counts[k] ?: 0
+                val active = muscle == k
+                Label(if (count > 0) "$v $count" else v,
+                    Modifier.clip(CircleShape).background(if (active) Surface else androidx.compose.ui.graphics.Color.Transparent)
+                        .selectable(active, role = Role.Tab) { muscle = k; limit = 40 }
+                        .padding(horizontal = 13.dp, vertical = 10.dp),
+                    size = 13, color = if (active) Ink else Muted, bold = active)
             }
         }
         if (selected.isNotEmpty()) Line {
@@ -192,7 +200,12 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
             }
         }
         Glass {
-            Label("共 ${matches.size} 个动作", size = 13, color = Muted)
+            Line(Modifier.fillMaxWidth()) {
+                Label("${muscleNames[muscle] ?: "全部"} · ${matches.size} 个", size = 13, color = Muted)
+                Spacer(Modifier.weight(1f))
+                if (pick != null) Label("点选动作后返回", size = 12, color = Muted)
+                else if (selected.isEmpty()) Label("长按自定义或已下架的动作可批量删除", size = 11, color = Muted)
+            }
             if (matches.isEmpty()) Label("没有匹配的动作", color = Muted)
             matches.take(limit).forEachIndexed { index, e ->
                 if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)

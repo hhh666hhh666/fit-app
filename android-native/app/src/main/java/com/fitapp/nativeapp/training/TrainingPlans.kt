@@ -170,7 +170,7 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
                     Label((0 until names.length()).joinToString(" · ") { names.optString(it) } + remaining,
                         color = Muted, size = 13)
                     val previous = p.str("lastTrainedAt").takeIf(String::isNotBlank)?.let {
-                        val date = workoutDate(it)
+                        val date = it.take(10)
                         "上次 " + (runCatching { java.time.LocalDate.parse(date).calendarLabel() }.getOrNull() ?: date)
                     } ?: "还没练过"
                     val volume = when {
