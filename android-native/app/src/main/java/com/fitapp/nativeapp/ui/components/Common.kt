@@ -53,6 +53,16 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
         .padding(horizontal=CardInset,vertical=16.dp),Arrangement.spacedBy(8.dp),content=content)
 }
 
+@Composable internal fun EmptyCard(title: String, hint: String) {
+    Glass {
+        Column(Modifier.fillMaxWidth().padding(vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Label(title, bold = true)
+            Label(hint, size = 13, color = Muted)
+        }
+    }
+}
+
 @Composable fun Action(text:String,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit) {
     Box(modifier.defaultMinSize(minHeight=ButtonHeight).alpha(if(enabled)1f else .48f)
         .shadow(6.dp,CircleShape,ambientColor=Accent,spotColor=Accent.copy(.4f))

@@ -140,7 +140,7 @@ internal fun TrashPage(app:FitApp) {
         if(canClear && selected.isEmpty() && !busy && !checking && memory==null)
             Chip("清空") { action="清空" }
     }) {
-        Label("记录保留 30 天，过期后自动删除。长按可多选。",color=Muted,size=13)
+        Label("删除的内容在这里保留 30 天，到期自动清除。长按可以多选。",color=Muted,size=13)
         if(notice.isNotBlank()) Glass {
             Label(notice)
             Chip("知道了") { notice="" }
@@ -202,10 +202,9 @@ internal fun TrashPage(app:FitApp) {
                     Chip("永久删除") { action="永久删除" }
                 }
             }
-            if(rows.isEmpty()) Glass {
-                Label(if (category == "全部") "回收站是空的" else "没有待处理的记录",bold=true)
-                Label("移入回收站的记录保留 30 天，可在到期前恢复。",color=Muted,size=13)
-            }
+            if (rows.isEmpty()) EmptyCard(
+                if (category == "全部") "回收站是空的" else "没有待处理的记录", "删除的内容会先到这里。"
+            )
             rows.take(30).forEach { row ->
                 val id=row.getLong("id")
                 val type=row.getString("type")

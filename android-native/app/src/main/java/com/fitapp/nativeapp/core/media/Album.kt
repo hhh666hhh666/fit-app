@@ -140,11 +140,15 @@ fun Album(app: FitApp, d: Destination) {
                         }
                     }
                     item {
-                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                             when {
                                 loading -> Label("加载中…", color = Muted)
                                 failure -> Chip("加载失败，点击重试") { reload++ }
-                                rows.isEmpty() -> Label(if (kind == "diet") "还没有餐照" else "还没有日记图片", color = Muted)
+                                rows.isEmpty() -> if (kind == "diet") {
+                                    EmptyCard("还没有照片", "记录一餐时拍一张，就会出现在这里。")
+                                } else {
+                                    EmptyCard("还没有日记图片", "写日记时插一张图，就会出现在这里。")
+                                }
                                 !finished -> LaunchedEffect(rows.size) { more() }
                                 else -> Chip("共 ${rows.size} 张 · 刷新") {
                                     pageScope.launch { grid.scrollToItem(0); offset = 0; reload++ }
