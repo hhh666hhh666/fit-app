@@ -6,8 +6,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -69,7 +71,7 @@ fun Album(app: FitApp, d: Destination) {
         var failure by remember { mutableStateOf(false) }
         var reload by remember { mutableIntStateOf(0) }
         var offset by remember { mutableIntStateOf(0) }
-        val grid = rememberLazyGridState()
+        val grid = rememberLazyListState()
         val pageScope = rememberCoroutineScope()
 
         LaunchedEffect(offset, reload) {
@@ -98,33 +100,47 @@ fun Album(app: FitApp, d: Destination) {
         if (row == null) {
             Column(Modifier.fillMaxSize()) {
                 PageHeader("照片", true, app::back) {
-                    Segments(listOf("餐照", "日记"), if (kind == "diet") 0 else 1) {
+                    HeaderSegments(listOf("餐照", "日记"), if (kind == "diet") 0 else 1) {
                         kind = if (it == 0) "diet" else "diary"
                     }
                 }
-                LazyVerticalGrid(GridCells.Fixed(3), state = grid, modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = PageGutter, end = PageGutter, bottom = 30.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyColumn(state = grid, modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = PageGutter, end = PageGutter, bottom = 30.dp)) {
                     rows.groupBy { it.date }.forEach { (date, entries) ->
-                        item(key = "date-$date", span = { GridItemSpan(maxLineSpan) }) {
+                        item(key = "date-$date") {
                             val caption = runCatching {
                                 val day = java.time.LocalDate.parse(date)
-                                "${day.monthValue}月${day.dayOfMonth}日 周${"一二三四五六日"[day.dayOfWeek.value-1]}"
+                                "${day.monthValue}月${day.dayOfMonth}日 周${WEEKDAYS[day.dayOfWeek.value-1]}"
                             }.getOrDefault(date.ifBlank { "日期未知" })
-                            Label(caption, Modifier.padding(top = 12.dp, bottom = 5.dp), bold = true)
+                            Label(caption, Modifier.fillMaxWidth().padding(top = 10.dp)
+                                .background(Frost, FitRound.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)))
+                                .padding(start = 16.dp, top = 13.dp, bottom = 8.dp), bold = true)
                         }
-                        items(entries, key = { it.path }) { item ->
-                            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
-                                .background(Surface).clickable { selected = item }) {
-                                Photo(app, item.path + "/thumb", Modifier.fillMaxSize())
-                                if (item.motion) Badge("◎ 实况", Modifier.align(Alignment.TopStart))
-                                mealNames[item.meal]?.let { Badge(it, Modifier.align(Alignment.BottomStart)) }
+                        // Keep rows lazy even when a single day spans several pages.
+                        val lines = entries.chunked(3)
+                        itemsIndexed(lines, key = { _, line -> line.first().path }) { index, line ->
+                            val last = index == lines.lastIndex
+                            val shape = if (last) FitRound.copy(topStart = CornerSize(0.dp), topEnd = CornerSize(0.dp))
+                                else RectangleShape
+                            Row(Modifier.fillMaxWidth().background(Frost, shape)
+                                .padding(start = 13.dp, end = 13.dp, bottom = if (last) 13.dp else 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                line.forEach { item ->
+                                    key(item.path) {
+                                        Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(12.dp))
+                                            .background(Surface).clickable { selected = item }) {
+                                            Photo(app, item.path + "/thumb", Modifier.fillMaxSize())
+                                            if (item.motion) Badge("◎ 实况", Modifier.align(Alignment.TopStart))
+                                            mealNames[item.meal]?.let { Badge(it, Modifier.align(Alignment.BottomStart)) }
+                                        }
+                                    }
+                                }
+                                repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Box(Modifier.padding(16.dp), contentAlignment = Alignment.Center) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                             when {
                                 loading -> Label("加载中…", color = Muted)
                                 failure -> Chip("加载失败，点击重试") { reload++ }
