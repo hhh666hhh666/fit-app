@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.Role
@@ -96,20 +98,24 @@ fun Album(app: FitApp, d: Destination) {
         val row = selected
         if (row == null) {
             Column(Modifier.fillMaxSize()) {
-                Line(Modifier.padding(start = 6.dp, end = 18.dp, top = 8.dp, bottom = 10.dp)) {
+                Line(Modifier.padding(start = 9.dp, end = PageGutter, top = 17.dp, bottom = 10.dp)) {
                     IconButton(onClick = app::back) { Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink) }
-                    Label("相册", Modifier.weight(1f), size = 21, bold = true)
-                    Chip("餐照", kind == "diet") { kind = "diet" }
-                    Chip("日记", kind == "diary") { kind = "diary" }
+                    Label("照片", Modifier.weight(1f), size = 31, bold = true)
+                    Segments(listOf("餐照", "日记"), if (kind == "diet") 0 else 1) {
+                        kind = if (it == 0) "diet" else "diary"
+                    }
                 }
                 LazyVerticalGrid(GridCells.Fixed(3), state = grid, modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 30.dp),
+                    contentPadding = PaddingValues(start = PageGutter, end = PageGutter, bottom = 30.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     rows.groupBy { it.date }.forEach { (date, entries) ->
                         item(key = "date-$date", span = { GridItemSpan(maxLineSpan) }) {
-                            Label(date.ifBlank { "日期未知" } + "  ·  ${entries.size} 张",
-                                Modifier.padding(top = 12.dp, bottom = 5.dp), bold = true)
+                            val caption = runCatching {
+                                val day = java.time.LocalDate.parse(date)
+                                "${day.monthValue}月${day.dayOfMonth}日 周${"一二三四五六日"[day.dayOfWeek.value-1]}"
+                            }.getOrDefault(date.ifBlank { "日期未知" })
+                            Label(caption, Modifier.padding(top = 12.dp, bottom = 5.dp), bold = true)
                         }
                         items(entries, key = { it.path }) { item ->
                             Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
@@ -127,7 +133,7 @@ fun Album(app: FitApp, d: Destination) {
                                 failure -> Chip("加载失败，点击重试") { reload++ }
                                 rows.isEmpty() -> Label(if (kind == "diet") "还没有餐照" else "还没有日记图片", color = Muted)
                                 !finished -> LaunchedEffect(rows.size) { more() }
-                                else -> Chip("已全部加载 · 刷新") {
+                                else -> Chip("共 ${rows.size} 张 · 刷新") {
                                     pageScope.launch { grid.scrollToItem(0); offset = 0; reload++ }
                                 }
                             }
@@ -193,6 +199,7 @@ private fun AlbumViewer(
     val epoch = remember { app.epoch }
     var original by remember { mutableStateOf<AlbumLocal?>(null) }
     var playback by remember { mutableStateOf(false) }
+    var muted by rememberSaveable { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
@@ -214,7 +221,7 @@ private fun AlbumViewer(
     Box(Modifier.fillMaxSize().background(Viewer)) {
         when {
             playback && local != null && video != null ->
-                AlbumPlayer(app, epoch, local.file, video.clip, ::stop)
+                AlbumPlayer(app, epoch, local.file, video.clip, muted, ::stop)
             local != null -> Zoomable(app, local.file, move, close)
             failure -> {
                 RemoteImage(app, row.path + "/thumb", Modifier.fillMaxSize(), fit = true)
@@ -225,12 +232,14 @@ private fun AlbumViewer(
             else -> Label("正在读取原件…", Modifier.align(Alignment.Center), color = ViewerInk)
         }
         Line(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+            if (playback) ViewerAction(if (muted) "取消静音" else "静音",
+                if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp) { muted = !muted }
             if (video != null) ViewerAction(if (playback) "停止" else "实况") { playback = !playback }
             if (local != null && local.type.isNotEmpty()) AlbumSave(app,
                 AlbumExport(epoch, row.path, local.file, local.type, local.file.length()), ::stop)
             ViewerAction("关闭", Icons.Rounded.Close) { stop(); close() }
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(12.dp),
+        Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = if (playback) 64.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             if (local?.motionError == true)
                 Label("实况无法播放，仍可查看和保存封面所在的原件",
@@ -241,7 +250,9 @@ private fun AlbumViewer(
                         .padding(horizontal = 4.dp)) {
                         if (index > 0) ViewerAction("上一张", Icons.Rounded.ChevronLeft) { stop(); move(-1) }
                         val position = if (size > 1) "${index + 1} / $size" else ""
-                        Label(listOf(row.title, position).filter { it.isNotBlank() }.joinToString("  "),
+                        val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380 ||
+                            androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+                        Label(if (compact && size > 1) position else listOf(row.title, position).filter { it.isNotBlank() }.joinToString("  "),
                             Modifier.weight(1f, fill = false).padding(6.dp), color = ViewerInk, size = 13)
                         if (index < size - 1) ViewerAction("下一张", Icons.Rounded.ChevronRight) { stop(); move(1) }
                     }

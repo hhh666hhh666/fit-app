@@ -108,7 +108,7 @@ internal fun albumTracks(file: File, clip: Clip): AlbumTracks {
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun AlbumPlayer(app: FitApp, epoch: Int, file: File, clip: Clip, stop: () -> Unit) {
+internal fun AlbumPlayer(app: FitApp, epoch: Int, file: File, clip: Clip, muted: Boolean, stop: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     val finish by rememberUpdatedState(stop)
@@ -151,6 +151,7 @@ internal fun AlbumPlayer(app: FitApp, epoch: Int, file: File, clip: Clip, stop: 
                 }
             })
             p.setMediaSource(media)
+            p.volume = if (muted) 0f else 1f
             p.prepare()
             p.playWhenReady = true
         } catch (_: Exception) {
@@ -165,7 +166,10 @@ internal fun AlbumPlayer(app: FitApp, epoch: Int, file: File, clip: Clip, stop: 
     }
     player?.let { active ->
         AndroidView(factory = { PlayerView(it).apply { useController = true } },
-            modifier = Modifier.fillMaxSize(), update = { it.player = active },
+            modifier = Modifier.fillMaxSize(), update = {
+                active.volume = if (muted) 0f else 1f
+                if (it.player !== active) it.player = active
+            },
             onRelease = { it.player = null })
     }
 }
