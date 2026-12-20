@@ -1,0 +1,306 @@
+package com.fitapp.nativeapp
+
+import android.app.Application
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.runtime.*
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.room.Room
+import androidx.room.withTransaction
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.RequestBody
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.time.LocalDate
+import javax.crypto.AEADBadTagException
+import android.security.keystore.KeyPermanentlyInvalidatedException
+
+class FitApplication:Application() {
+    val app by lazy { FitApp(this) }
+}
+
+data class Destination(val route:String,val id:Long=0,val arg:String="",val instance:Long=0)
+internal fun fingerprint(text:String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+    .joinToString("") { "%02x".format(it) }
+
+private val foodView = Regex("/foods/[0-9]+/view")
+
+internal fun invalidatesSnapshots(method:String,path:String):Boolean =
+    method!="GET" && method!="TEXT" && !path.startsWith("/auth/") &&
+        !(method=="POST" && foodView.matches(path))
+
+@Stable
+class FitApp(val context:Context) {
+    private val origin=fingerprint(BuildConfig.API)
+    private val vault=SessionVault(context,origin)
+    private val database=Room.databaseBuilder(context,LocalData::class.java,"native.db").build()
+    private val records=database.records()
+    private val transport=Transport(BuildConfig.API)
+    private val process=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+    internal var scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+        private set
+    var userId by mutableLongStateOf(0L)
+        private set
+    var username by mutableStateOf("")
+        private set
+    var epoch by mutableIntStateOf(0)
+        private set
+    var ready by mutableStateOf(false)
+        private set
+    var locked by mutableStateOf(false)
+        private set
+    var revision by mutableIntStateOf(0)
+        private set
+    var day by mutableStateOf(LocalDate.now())
+        private set
+    var report by mutableStateOf<String?>(null)
+    private var token=""
+    private val owner get()="$origin/$userId"
+    private var serial=0L
+    val stack=mutableStateListOf(Destination("home"))
+    internal val images by lazy { loader() }
+    internal val sheetHosts=mutableStateListOf<Any>()
+    val uploads=mutableStateListOf<Upload>()
+    internal val crops=mutableMapOf<String,Obj>()
+    private val prefs=mutableStateMapOf<String,String>()
+    private val writes=Mutex()
+    private val cache=mutableMapOf<String,Any?>()
+    private val inflight=mutableMapOf<String,Deferred<Any?>>()
+    private val cachedRoutes=setOf("/settings","/account","/workouts/month-summary","/workouts/totals","/schedule","/diet/storage","/foods/count","/exercises/count")
+
+    init {
+        process.launch(Dispatchers.IO) {
+            val start=System.currentTimeMillis()
+            val cache=context.cacheDir
+            File(cache,"media").walkTopDown().filter {
+                it.isFile && it.extension=="part" && it.lastModified()<start
+            }.forEach { it.delete() }
+            for(name in listOf("camera","sending")) {
+                File(cache,name).listFiles()?.filter { it.lastModified()<start }?.forEach { it.deleteRecursively() }
+            }
+        }
+        restore()
+    }
+    fun restore() {
+        ready=false
+        process.launch {
+            try {
+                val options=context.options.data.first()
+                options.asMap().forEach { (k,v) -> prefs[k.name]=v.toString() }
+                val data=withContext(Dispatchers.IO) { vault.read() }
+                if (data!=null) begin(data)
+                locked=false
+            } catch (e:Exception) {
+                if(e is AEADBadTagException || e is KeyPermanentlyInvalidatedException || e is org.json.JSONException || e is IllegalArgumentException) {
+                    runCatching { vault.resetKey() }
+                    toast("本机登录已失效，请重新登录")
+                    locked=false
+                } else locked=true
+            } finally { ready=true }
+        }
+    }
+
+    private fun begin(data:Obj) {
+        val name=data.getString("username")
+        val uid=data.getLong("userId")
+        val key=data.getString("token")
+        require(uid>0 && key.isNotBlank())
+        reset()
+        username=name; userId=uid; token=key
+        run { recoverTraining(this) }
+    }
+    fun login(data:Obj) {
+        require(data.optLong("userId")>0 && data.str("token").isNotBlank() && data.str("username").isNotEmpty())
+        vault.write(data)
+        begin(data)
+    }
+    fun rename(username:String) {
+        vault.write(json("token" to token,"userId" to userId,"username" to username))
+        this.username=username
+    }
+    private fun reset() {
+        epoch++
+        scope.cancel()
+        scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+        clearDiaryMemory()
+        sheetHosts.clear()
+        uploads.clear()
+        crops.clear()
+        cache.clear()
+        inflight.clear()
+        report=null
+        token=""; username=""; userId=0
+        stack.clear(); stack.add(Destination("home"))
+    }
+    fun logout(erase:Boolean=false) {
+        val previous=owner
+        val folder=mediaDir
+        vault.clear()
+        reset()
+        val keys=prefs.keys.filter { it.startsWith("$previous/") && erase }
+        keys.forEach(prefs::remove)
+        process.launch {
+            writes.withLock {
+                if(erase) {
+                    records.erase(previous)
+                    context.options.edit { p -> keys.forEach { p.remove(stringPreferencesKey(it)) } }
+                } else records.expire(previous)
+            }
+            withContext(Dispatchers.IO) { folder.deleteRecursively() }
+        }
+    }
+    fun tick() {
+        val next=LocalDate.now()
+        if(day!=next){day=next;refresh()}
+    }
+    fun refresh() {
+        cache.clear(); inflight.clear(); revision++
+        val account=owner
+        scope.launch { writes.withLock { records.expire(account) } }
+    }
+    fun pref(key:String,default:String="")=prefs["$owner/$key"] ?: default
+    fun setPref(key:String,value:String) {
+        val name="$owner/$key"
+        prefs[name]=value
+        process.launch { writes.withLock { context.options.edit { it[stringPreferencesKey(name)]=value } } }
+    }
+    suspend fun store(key:String,data:String?) {
+        currentCoroutineContext().ensureActive()
+        val account=owner
+        writes.withLock {
+            if(data==null) records.remove(account,key)
+            else records.put(LocalRecord(account,key,data))
+        }
+    }
+    suspend fun storeAll(items: Map<String,String?>) {
+        currentCoroutineContext().ensureActive()
+        val account=owner
+        writes.withLock {
+            database.withTransaction {
+                for((name,value) in items) {
+                    if(value==null) records.remove(account,name)
+                    else records.put(LocalRecord(account,name,value))
+                }
+            }
+        }
+    }
+    suspend fun load(key:String):String? {
+        currentCoroutineContext().ensureActive()
+        return records.load(owner,key)
+    }
+    fun toast(message:String) {
+        if(message.isNotBlank()) Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
+    }
+    fun run(block:suspend ()->Unit) {
+        val issued=epoch
+        scope.launch {
+            try { block() }
+            catch(e:CancellationException) { throw e }
+            catch(e:Exception) {
+                if(issued==epoch) toast(when(e) {
+                    is ApiError, is IllegalArgumentException, is IllegalStateException -> e.message ?: "操作失败"
+                    else -> "未能完成，请重试"
+                })
+            }
+        }
+    }
+
+    fun tab(route:String) { stack.clear(); stack.add(Destination(route)) }
+    fun home() = tab("home")
+    fun go(route:String,id:Long=0,arg:String="") {
+        if(route in listOf("home","log","stats","profile")) return tab(route)
+        if(route=="session" || route=="summary") {
+            val index=stack.indexOfFirst { it.route=="session" || it.route=="start" }
+            if(index>0) while(stack.size>index) stack.removeAt(stack.lastIndex)
+        }
+        stack.add(Destination(route,id,arg,++serial))
+    }
+    fun back() { if(stack.size>1) stack.removeAt(stack.lastIndex) else home() }
+
+    private suspend fun <T> checked(op:String, block:suspend (String)->T):T {
+        currentCoroutineContext().ensureActive()
+        val issued=epoch
+        return try {
+            val result=block(token)
+            if(epoch!=issued) throw CancellationException()
+            result
+        } catch (e:IOException) {
+            if(epoch!=issued) throw CancellationException()
+            val err=e as? ApiError ?: ApiError(-1,"网络异常，写入结果未确认，请先刷新核对")
+            if(err.code==401 && userId!=0L) { logout(); toast("登录已失效，请重新登录") }
+            else if(err.code==-1 && op.isNotEmpty()) report=diagnosticSummary(op)
+            throw err
+        }
+    }
+    // Cache-backed reads belong to UI loaders that restart on revision changes.
+    // One-shot actions must survive unrelated writes but still respect session cancellation.
+    internal suspend fun actionSettings() = request("GET","/settings") as Obj
+
+    suspend fun get(path:String):Any? {
+        if(path !in cachedRoutes) return request("GET",path)
+        val key="cache:${BuildConfig.VERSION_CODE}:$day:$path"
+        if (cache.containsKey(key)) return cache[key]
+        inflight[key]?.let { return it.await() }
+        val version=revision
+        val issued=epoch
+        val account=owner
+        val job=scope.async {
+            val item=writes.withLock { records.load(account,key) }
+            if(revision!=version || issued!=epoch) throw CancellationException()
+            if(item!=null && revision==version) Protocol.decode(200,item)
+            else request("GET",path).also { data ->
+                if(version==revision && issued==epoch && data!=null) {
+                    val snapshot=json("code" to 0,"data" to data).toString()
+                    if(snapshot.length<32000) writes.withLock {
+                        if(version==revision && issued==epoch) records.put(LocalRecord(account,key,snapshot))
+                    }
+                }
+            }
+        }
+        inflight[key]=job
+        return try {
+            val result=job.await()
+            if(issued!=epoch || version!=revision) throw CancellationException()
+            cache[key]=result
+            result
+        } finally { if(inflight[key]===job) inflight.remove(key) }
+    }
+    suspend fun text(path:String)=request("TEXT",path) as String
+    suspend fun post(path:String,body:Obj=json()):Any? = request("POST",path,body.asBody())
+    suspend fun put(path:String,body:Obj=json()):Any? = request("PUT",path,body.asBody())
+    suspend fun delete(path:String):Any? = request("DELETE",path)
+    internal suspend fun request(method:String,path:String,body:RequestBody?=null,op:String=if(path.startsWith("/auth/") || path=="/agent/docs") "" else operationId()):Any? {
+        val result=checked(op) { transport.execute(it,method,path,body,op) }
+        if(invalidatesSnapshots(method,path)) {
+            if(path.startsWith("/account/avatars") || path.startsWith("/trash")) {
+                setPref("avatarVersion",operationId())
+            }
+            refresh()
+        }
+        return result
+    }
+
+    internal val mediaDir get()=File(context.cacheDir,"media/$origin/$userId")
+    private val imageLocks=Array(16){Mutex()}
+    internal suspend fun picture(path:String):File {
+        val name=fingerprint(path)
+        val target=File(mediaDir,name)
+        val issued=epoch
+        return imageLocks[name.first().code%imageLocks.size].withLock {
+            if(issued!=epoch) throw CancellationException()
+            if(target.isFile && target.length()>0) return@withLock target
+            target.parentFile!!.mkdirs()
+            val temp=File.createTempFile("load",".part",target.parentFile)
+            try {
+                checked(operationId()) { transport.download(it,path,temp) }
+                check(temp.renameTo(target)) { "无法保存图片缓存" }
+                target
+            } finally { temp.delete() }
+        }
+    }
+}

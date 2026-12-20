@@ -1,0 +1,68 @@
+package com.fitapp.nativeapp
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import org.junit.Rule
+import org.junit.Test
+
+class HomeUiTest {
+    @get:Rule val ui=createComposeRule()
+
+    @Test fun smallWindowExpandsLastSetAndClassicHidesRecords() {
+        val blocks=listOf("卧推","深蹲","引体向上","爬楼").mapIndexed { i,name ->
+            json("name" to name,"metric" to if(i==3)"floors" else "weight",
+                "sets" to listOf(
+                    json("weight" to 55,"reps" to 8,"pr" to (i==0),"floors" to 8),
+                    json("weight" to 40,"reps" to 10,"floors" to 7)
+                ))
+        }
+        val last=json("id" to 1,"title" to "测试","createdAt" to "2026-01-02T11:00:00","calories" to 0)
+        val detail=json("blocks" to blocks)
+        var overview by mutableStateOf(true)
+        var available by mutableIntStateOf(0)
+        ui.setContent {
+            FitTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    LastSession(last,detail,available,overview,true,8.dp)
+                }
+            }
+        }
+        ui.onNodeWithContentDescription("本次刷新个人纪录").assertIsDisplayed()
+        ui.onNodeWithText("深蹲",useUnmergedTree=true).assertIsDisplayed()
+        ui.onNodeWithText("消耗 0 大卡 · 1 分钟").assertIsDisplayed()
+        ui.onNodeWithContentDescription("展开").performClick()
+        ui.onNodeWithText("15 层",useUnmergedTree=true).assertIsDisplayed()
+        ui.onNodeWithContentDescription("收起").performClick()
+        ui.runOnIdle { overview=false; available=10000 }
+        ui.onNodeWithContentDescription("本次刷新个人纪录").assertDoesNotExist()
+        ui.onNodeWithText("15 层",useUnmergedTree=true).assertIsDisplayed()
+    }
+
+    @Test fun calendarGroupsMultipleSessionsAndRetainsServerTotal() {
+        val day=LocalDate.of(2026,1,2)
+        val stats=json("weekCount" to 3,"count" to 2)
+        val weeks=mapOf(
+            "2025-12-29" to listOf(json("id" to 3,"createdAt" to "2025-12-29T16:00","title" to "爬楼")),
+            "2026-01-02" to listOf(json("id" to 2,"createdAt" to "2026-01-02T14:00","title" to "上肢"),
+                json("id" to 1,"createdAt" to "2026-01-02T09:00","title" to "跑步"))
+        )
+        ui.setContent {
+            val app=(LocalContext.current.applicationContext as FitApplication).app
+            FitTheme { Overview(app,day,stats,weeks,json()) }
+        }
+        ui.onNodeWithText("＋ 记录体重").assertIsDisplayed()
+        ui.onNodeWithText("本周训练").performClick()
+        ui.onNodeWithText("本周 3 次 · 本月 2 次").performScrollTo().assertIsDisplayed()
+        for(name in listOf("16:00 · 爬楼","14:00 · 上肢","09:00 · 跑步")) {
+            ui.onNodeWithText(name).performScrollTo().assertIsDisplayed()
+        }
+    }
+}

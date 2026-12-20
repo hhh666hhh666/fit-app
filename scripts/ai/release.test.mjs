@@ -103,7 +103,7 @@ test('监控绑定标签、提交、事件和全部步骤，主线 CI 按 push �
   const ci = { ...run, workflowName: 'CI', headBranch: 'master',
     jobs: jobs.map(name => ({ name, status: 'completed', conclusion: 'success' })) };
   const query = (...args) => args[1] === 'list' ? '[{"databaseId":1}]' : JSON.stringify(ci);
-  assert.equal((await watchPush({ head }, query)).jobs.length, 4);
+  assert.equal((await watchPush({ head }, query)).jobs.length, jobs.length);
   ci.jobs.pop();
   await assert.rejects(watchPush({ head }, query), /未完整通过/);
 });

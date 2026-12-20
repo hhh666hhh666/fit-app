@@ -1,0 +1,65 @@
+package com.fitapp.nativeapp
+
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import kotlinx.coroutines.launch
+
+import androidx.compose.animation.core.CubicBezierEasing
+
+val Ink=Color(0xff1d1d1f)
+val Muted=Color(0xff666671)
+val Accent=Color(0xffd9521b)
+val Deep=Color(0xffb8410f)
+val Wash=Color(0xfffde8dc)
+val Danger=Color(0xffc0392b)
+val Surface=Color.White
+val LineColor=Color(0x243c506e)
+val Protein=Color(0xffe99a5e)
+val Carb=Color(0xff86a9d9)
+val Fat=Color(0xffe08f8f)
+val Water=Color(0xff74bdb5)
+val Sun=Color(0xffac7418)
+val Teal=Color(0xff187b71)
+val Frost=Color(0xafffffff)
+val Tint=Color(0x18788caa)
+val Sky=Color(0xffeff4f9)
+val Viewer=Color(0xff0a0b0d)
+val MealTints=listOf(0xfffdefe4,0xfffdf3dc,0xffeceaf6,0xfffbe7e7,0xffe2f2f0,0xffe6f4e1,0xfff6ecdf,0xfffdefe4).map(::Color)
+val UrineSwatches=listOf(0xfff4f6f3,0xfff7efb4,0xfff2dc62,0xffe0b52c,0xffc98a1e,0xff8a5a2b,0xffd98a8f).map(::Color)
+val MealInks=listOf(0xffc2581f,0xffb07a12,0xff6257a8,0xffb24b4b,0xff2f8178,0xff3d7a33,0xff9a6233,0xffc2581f).map(::Color)
+val Mist=Brush.verticalGradient(listOf(Color(0xffe4ecf5),Color(0xffeff4f9),Color(0xfff6f9fc)))
+val Ember=Brush.verticalGradient(listOf(Color(0xffe8642c),Color(0xffd24b15)))
+val FitRound=RoundedCornerShape(24.dp)
+val FitEase=CubicBezierEasing(.16f,1f,.3f,1f)
+val Digits=FontFamily(Font(R.font.nunito_700,FontWeight.Bold),Font(R.font.nunito_800,FontWeight.ExtraBold))
+val FitScheme=lightColorScheme(primary=Accent,onPrimary=Surface,surface=Surface,onSurface=Ink,
+    background=Sky, onBackground=Ink, secondary=Deep, error=Danger, primaryContainer=Wash,onPrimaryContainer=Deep)
+
+@Composable fun FitTheme(content:@Composable ()->Unit) {
+    MaterialTheme(colorScheme=FitScheme) {
+        Box(Modifier.fillMaxSize().background(Mist).drawBehind {
+            val w=size.width
+            fun glow(x:Float,y:Float,r:Float,color:Color) {
+                val center=Offset(w*x,size.height*y)
+                drawCircle(Brush.radialGradient(listOf(color,color.copy(alpha=0f)),center,r*w),r*w,center)
+            }
+            glow(.96f,.02f,.58f,Color(0xd9bad6f4))
+            glow(-.06f,.42f,.52f,Color(0xe6cde0f6))
+            glow(1f,.74f,.53f,Color(0x73ffd6c0))
+        }) { content() }
+    }
+}

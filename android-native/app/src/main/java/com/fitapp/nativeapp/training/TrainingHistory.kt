@@ -1,0 +1,319 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package com.fitapp.nativeapp
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+
+import java.time.YearMonth
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+internal fun monthComparison(stats: Obj): String {
+    val last = stats.optDouble("prevTotalVolume", 0.0)
+    if (stats.optInt("prevCount") == 0 || last <= 0) return ""
+    val difference = (stats.optDouble("totalVolume", 0.0) - last).roundToInt()
+    val percent = (difference * 100.0 / last).roundToInt()
+    return "比上月 ${if (percent >= 0) "+" else ""}$percent%（${if (difference >= 0) "+" else "−"}" +
+        "${volumeText(abs(difference.toDouble()))} kg）"
+}
+
+internal fun parseSetDuration(value: String): Int? {
+    if (value.isBlank()) return null
+    val parts = value.trim().replace('：', ':').split(':')
+    require(parts.size in 2..3 && parts.all { it.isNotEmpty() && it.all(Char::isDigit) } &&
+        parts.drop(1).all { it.length == 2 && it.toInt() in 0..59 }) { "组用时请按 01:42 填写" }
+    return parts.fold(0L) { acc, s ->
+        val n = s.toIntOrNull()
+        require(n != null && acc * 60 + n <= Int.MAX_VALUE) { "组用时过长" }
+        acc * 60 + n
+    }.toInt()
+}
+
+private fun historyMetric(entry: Obj) = when {
+    entry.optBoolean("hasStrength") -> "${volumeText(entry.optDouble("totalVolume", 0.0))} kg"
+    entry.optInt("totalFloors") > 0 -> "${entry.optInt("totalFloors")} 层"
+    else -> "—"
+}
+
+@Composable
+internal fun TrainingLog(app: FitApp) {
+    val now = YearMonth.from(app.day)
+    var savedMonth by rememberSaveable { mutableStateOf("") }
+    val month = if (savedMonth.isBlank()) now else YearMonth.parse(savedMonth)
+    var ids by remember { mutableStateOf(emptySet<Long>()) }
+    var amount by rememberSaveable(month) { mutableIntStateOf(50) }
+    var confirm by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    fun change(next: YearMonth) {
+        if (busy || next > now) return
+        ids = emptySet()
+        savedMonth = if (next == now) "" else next.toString()
+        amount = 50
+    }
+    BackHandler(ids.isNotEmpty()) { ids = emptySet() }
+    Page(app, "训练日志", back = false, actions = {
+        if (ids.isNotEmpty()) {
+            Chip("取消") { ids = emptySet() }
+            Chip("删除 ${ids.size}") { confirm = true }
+        } else Line(Modifier.glassFrame(CircleShape).padding(horizontal=6.dp)) {
+            Label("‹",Modifier.clickable { change(month.minusMonths(1L)) }.padding(8.dp),size=20)
+            Num("${month.year}年${month.monthValue}月",Modifier.clickable { change(now) },size=14)
+            Label("›",Modifier.clickable(month<now) { change(month.plusMonths(1L)) }.padding(8.dp),
+                size=20,color=if(month<now) Ink else LineColor)
+        }
+    }) {
+        TrainingLoad(app, month, { app.get("/workouts/month-summary?month=$month") as Obj }) { stats ->
+            Glass {
+                Line {
+                    TrainingPair("本月训练", stats.str("count"), "次", Modifier.weight(1f))
+                    val volume = stats.optDouble("totalVolume", 0.0)
+                    TrainingPair("总容量", if (volume > 0) volumeText(volume) else "—",
+                        if (volume > 0) "kg" else "", Modifier.weight(1.5f))
+                }
+                if (stats.optInt("prevCount") > 0) {
+                    val delta = stats.getInt("count") - stats.getInt("prevCount")
+                    Label("比上月 ${if (delta >= 0) "+" else ""}$delta 次", color = Muted, size = 13)
+                }
+                monthComparison(stats).takeIf { it.isNotEmpty() }?.let { Label(it, size = 13, color = Muted) }
+            }
+        }
+        repeat(amount / 50) { page ->
+            val offset = page * 50
+            TrainingLoad(app, "$month-$page", {
+                (app.get("/workouts?limit=50&offset=$offset&month=$month") as Arr).objects()
+            }) { rows ->
+                if (page == 0 && rows.isEmpty()) Glass { Label("这个月还没有训练记录", color = Muted) }
+                rows.forEach { item ->
+                    val id = item.getLong("id")
+                    val toggle = { ids = if (id in ids) ids - id else ids + id }
+                    Glass(Modifier.clip(RoundedCornerShape(24.dp)).combinedClickable(
+                        onClick = { if (ids.isEmpty()) app.go("detail", id) else toggle() },
+                        onLongClick = toggle, onLongClickLabel = "多选训练记录"
+                    )) {
+                        Line {
+                            if (ids.isNotEmpty()) Label(if (id in ids) "●" else "○", color = Accent)
+                            val at=localTimestamp(item.getString("createdAt"))
+                            Column {
+                                Num("${at.monthValue}月${at.dayOfMonth}日",size=15)
+                                Label("${at.toLocalTime().toString().take(5)} · 周${"一二三四五六日"[at.dayOfWeek.value-1]}",size=12,color=Muted)
+                            }
+                            Column(Modifier.weight(1f).padding(start=6.dp)) {
+                                Label(item.str("title"),bold=true,size=16)
+                                Label(listOf(item.str("firstExercise"),historyMetric(item)).filter { it.isNotBlank() }.joinToString(" · "),size=12,color=Muted)
+                            }
+                            Column {
+                                Label("${item.optInt("durationSec")/60} 分钟",size=13,bold=true)
+                                if (!item.isNull("calories")) Num("${item.str("calories")} 大卡",size=12)
+                            }
+                        }
+                    }
+                }
+                if (rows.size == 50 && offset+50 == amount) Chip("加载更多") { amount += 50 }
+            }
+        }
+    }
+    if (confirm) Confirm("删除 ${ids.size} 次训练？", "移入回收站，30 天内可以恢复。", { confirm = false }) {
+        confirm = false
+        if (!busy) {
+            busy = true
+            val selected = ids.toList()
+            app.run {
+                try {
+                    app.post("/workouts/batch-delete", json("ids" to selected))
+                    ids = emptySet()
+                    amount = 50
+                } finally { busy = false }
+            }
+        }
+    }
+}
+
+private fun score(moves: List<Move>): String = when {
+    moves.any { !it.cardio } -> {
+        val volume = moves.filterNot { it.cardio }.sumOf { move -> move.sets.sumOf {
+            (it.weight.toDoubleOrNull() ?: 0.0) * (it.reps.toIntOrNull() ?: 0)
+        } }
+        "${volumeText(volume)} kg"
+    }
+    moves.any { it.stairs } -> "${moves.filter { it.stairs }.sumOf { m -> m.sets.sumOf { it.floors.toIntOrNull() ?: 0 } }} 层"
+    else -> "—"
+}
+
+@Composable
+internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
+    var edit by rememberSaveable(id) { mutableStateOf(false) }
+    var cancel by remember { mutableStateOf(false) }
+    var remove by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    BackHandler(edit) { if (!busy) cancel = true }
+    Page(app, if (summary) "训练完成" else "训练详情", back = !summary && !edit, actions = {
+        if (!summary) Chip(if (edit) "取消" else "编辑") {
+            if (edit) cancel = true else edit = true
+        }
+    }) {
+        TrainingLoad(app, id to retry, { app.get("/workouts/$id") as Obj }) { data ->
+            val moves = data.arr("blocks").objects().map(Move::history)
+            if (edit) {
+                DetailForm(app, data, moves) { body ->
+                    if (!busy) {
+                        busy = true
+                        app.run {
+                            try {
+                                app.put("/workouts/$id", body)
+                                edit = false
+                                retry++
+                            } finally { busy = false }
+                        }
+                    }
+                }
+            } else {
+                Label(data.str("title"), size = 21, bold = true)
+                Label(workoutDate(data.str("createdAt")), color = Muted)
+                Glass {
+                    Line {
+                        TrainingPair("时长", workoutClock(data.optInt("durationSec")), modifier = Modifier.weight(1.3f))
+                        TrainingPair("组数", moves.sumOf { it.sets.size }.toString(), modifier = Modifier.weight(.75f))
+                    }
+                    val strength = moves.any { !it.cardio }
+                    val total = data.optDouble("totalVolume", 0.0)
+                    TrainingPair(if (strength) "总容量" else if (moves.any { it.stairs }) "总层数" else "成绩",
+                        if (strength) "${volumeText(total)} kg" else score(moves))
+                    if (summary && strength) {
+                        var base by remember(id) { mutableStateOf<Double?>(null) }
+                        LaunchedEffect(id) {
+                            app.run { base = app.readWorkout().takeIf { it.result == id }?.comparison }
+                        }
+                        base?.takeIf { it > 0 }?.let { prior ->
+                            Label("比上次同计划 ${if (total >= prior) "+" else ""}${volumeText(total-prior)} kg", color = Muted)
+                        }
+                    }
+                    if (!data.isNull("calories")) Label("本次消耗  ${data.str("calories")} 大卡", bold = true)
+                }
+                moves.forEach { m ->
+                    Glass {
+                        Line {
+                            Label(m.name, Modifier.weight(1f), bold = true)
+                            Label("${m.sets.size} 组 · ${score(listOf(m))}", size = 13, color = Muted)
+                        }
+                        m.sets.forEachIndexed { i, s ->
+                            Line {
+                                Num("${i+1}", size = 14, color = Muted)
+                                Num(s.display(m.stairs), Modifier.weight(1f), size = 16)
+                                if (s.pr) Label("PR", bold = true, color = Accent)
+                                s.seconds?.let { Num(workoutClock(it), size = 13, color = Muted) }
+                            }
+                        }
+                    }
+                }
+                if (summary) {
+                    var note by rememberSaveable(id) { mutableStateOf(data.str("note")) }
+                    Field(note, { note = it.take(500) }, "添加备注…", singleLine = false)
+                    fun finish() {
+                        if (busy) return
+                        if (note == data.str("note")) { app.home(); return }
+                        busy = true
+                        app.run {
+                            try {
+                                app.put("/workouts/$id/note", json("note" to note))
+                                app.home()
+                            } finally { busy = false }
+                        }
+                    }
+                    BackHandler { finish() }
+                    Action("完成", Modifier.fillMaxWidth(), !busy) { finish() }
+                } else {
+                    if (data.str("note").isNotEmpty()) Glass { Label(data.str("note")) }
+                    Chip("删除记录") { remove = true }
+                }
+            }
+        }
+    }
+    if (cancel) Confirm("放弃修改？", "未保存的修改将丢失。", { cancel = false }) { cancel = false; edit = false }
+    if (remove) Confirm("删除这次训练？", "移入回收站，30 天内可恢复。", { remove = false }) {
+        remove = false
+        if (!busy) {
+            busy = true
+            app.run {
+                try { app.delete("/workouts/$id"); app.back() } finally { busy = false }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj) -> Unit) {
+    var title by rememberSaveable { mutableStateOf(data.str("title")) }
+    var note by rememberSaveable { mutableStateOf(data.str("note")) }
+    var calories by rememberSaveable { mutableStateOf(data.str("calories")) }
+    var moves by rememberSaveable(stateSaver = moveSaver) { mutableStateOf(original) }
+    var pending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    Field(title, { title = it.take(64) }, "训练名称")
+    Glass {
+        Label("共 ${moves.sumOf { it.sets.size }} 组  ·  ${score(moves)}", bold = true)
+        Field(calories, { calories = it.filter(Char::isDigit).take(5) }, "消耗（大卡，可清空）", numeric = true)
+    }
+    moves.forEachIndexed { i, move ->
+        fun apply(m: Move) { moves = moves.changing(i, m) }
+        Glass {
+            Line {
+                Field(move.name, { apply(move.copy(name = it.take(64))) }, "动作名", Modifier.weight(1f))
+                if (moves.size > 1) Chip("移除") { moves = moves.filterIndexed { n, _ -> n != i } }
+            }
+            move.sets.forEachIndexed { j, row ->
+                fun change(s: Lift) { apply(move.copy(sets = move.sets.changing(j, s))) }
+                Line {
+                    Num((j+1).toString(), size = 14)
+                    if (move.stairs) Field(row.floors, { change(row.copy(floors = it)) }, "层", Modifier.weight(1f), true)
+                    else {
+                        Field(row.weight, { change(row.copy(weight = it)) }, "kg", Modifier.weight(1f), true)
+                        Field(row.reps, { change(row.copy(reps = it)) }, "次", Modifier.weight(1f), true)
+                    }
+                    if (move.sets.size > 1) Chip("－") {
+                        apply(move.copy(sets = move.sets.filterIndexed { n, _ -> n != j }))
+                    }
+                }
+                Line {
+                    Label("用时", size = 13, color = Muted)
+                    Field(row.durationEdit ?: row.seconds?.let(::workoutClock).orEmpty(), {
+                        change(row.copy(durationEdit = it))
+                    }, "分:秒，留空可清除", Modifier.weight(1f))
+                }
+            }
+            Chip("＋ 一组") { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) }
+        }
+    }
+    Chip("＋ 添加动作") { pending = true }
+    if (pending) ExercisePicker(app, { pending = false }) { m ->
+        pending = false
+        if (moves.any { it.id == m.id }) app.toast("动作已存在") else moves = moves + m
+    }
+    Field(note, { note = it.take(500) }, "添加备注…", singleLine = false)
+    if (error.isNotBlank()) Label(error, color = Danger)
+    Action("保存修改", Modifier.fillMaxWidth(), title.isNotBlank() && moves.isNotEmpty()) {
+        try {
+            val blocks = moves.map { move ->
+                require(move.name.isNotBlank()) { "请填写动作名" }
+                json("exerciseId" to move.id, "name" to move.name.trim(),
+                    "sets" to move.sets.map {
+                        val row = if (it.durationEdit == null) it else it.copy(seconds = parseSetDuration(it.durationEdit))
+                        row.payload(move.stairs)
+                    })
+            }
+            save(json("title" to title.trim(), "note" to note, "calories" to calories.toIntOrNull(), "blocks" to blocks))
+        } catch (e: IllegalArgumentException) {
+            error = e.message ?: "请核对每组数据"
+        }
+    }
+}

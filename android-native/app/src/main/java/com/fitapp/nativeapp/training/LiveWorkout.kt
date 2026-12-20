@@ -1,0 +1,460 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package com.fitapp.nativeapp
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+internal fun beatsRecord(lift: Lift, previous: Lift?): Boolean {
+    val kg = lift.weight.toDoubleOrNull() ?: return false
+    val reps = lift.reps.toIntOrNull() ?: return false
+    val last = previous?.weight?.toDoubleOrNull() ?: return true
+    return kg > last || kg == last && reps > (previous.reps.toIntOrNull() ?: 0)
+}
+
+internal fun Move.records(best: Lift?): Set<Int> {
+    if (cardio || id == null) return emptySet()
+    var max = best
+    return sets.indices.filter { i ->
+        if (sets[i].done && beatsRecord(sets[i], max)) {
+            max = sets[i]
+            true
+        } else false
+    }.toSet()
+}
+
+// 连续输入期间只写最新一帧。所有保存均校验版本，避免旧页面覆盖已结算或新建的会话。
+private class LiveDraft(private val app: FitApp, initial: TrainingState) {
+    var state by mutableStateOf(initial)
+    var work by mutableStateOf(requireNotNull(initial.active))
+    var writing by mutableStateOf(false)
+    var submitting by mutableStateOf(false)
+    var issue by mutableStateOf("")
+    var flash by mutableStateOf<Pair<Int, Int>?>(null)
+    var processing by mutableStateOf(false)
+    val dirty get() = writing || issue.isNotEmpty()
+    private var confirming by mutableStateOf(false)
+    private var failedTransition: (() -> Unit)? = null
+    val locked get() = submitting || state.pending != null || confirming
+    private var expected = initial.version
+
+    fun edit(next: Workout) {
+        if (locked) return
+        work = next
+        issue = ""
+        if (writing) return
+        writing = true
+        app.run {
+            try {
+                do {
+                    val snapshot = work
+                    val updated = app.changeTraining(expected) { it.update(snapshot) }
+                    expected = updated.version
+                    state = updated
+                } while (snapshot != work)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                issue = "未保存到本机 · ${e.message ?: "请重试"}"
+            } finally {
+                writing = false
+            }
+        }
+    }
+
+    // 组完成、撤销和暂停在 Room 写入成功后才切换界面。失败保留原动作和原始时刻供重试。
+    private fun transition(next: Workout, acknowledged: () -> Unit = {}) {
+        if (dirty || submitting || state.pending != null || processing) return
+        confirming = true
+        writing = true
+        app.run {
+            try {
+                val updated = app.changeTraining(expected) { it.update(next) }
+                expected = updated.version
+                state = updated
+                work = next
+                failedTransition = null
+                confirming = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                issue = "未保存到本机 · ${e.message ?: "请重试"}"
+                failedTransition = { transition(next, acknowledged) }
+            } finally { writing = false }
+            if (issue.isBlank()) acknowledged()
+        }
+    }
+
+    fun retry() {
+        val failed = failedTransition
+        if (failed == null) edit(work) else {
+            issue = ""
+            failed()
+        }
+    }
+
+    fun togglePause() = transition(work.pauseAt(System.currentTimeMillis()))
+    fun undo(index: Int) = transition(work.undo(index))
+
+    fun complete(index: Int, pr: Boolean, feedback: () -> Unit) {
+        if (dirty || locked || processing) return
+        val prior = work.current
+        val row = work
+        val next = runCatching { row.complete(index, System.currentTimeMillis()) }
+            .getOrElse { app.toast(it.message ?: "请检查本组数据"); return }
+        // 先持久化下一动作，再短暂展示刚完成的组。退到后台不会丢失进度。
+        transition(next) {
+            flash = prior to index
+            processing = true
+            feedback()
+            app.run {
+                delay(if (pr) 900 else 450)
+                flash = null
+                processing = false
+            }
+        }
+    }
+
+    fun close() {
+        if (dirty || locked || processing) return
+        submitting = true
+        app.run {
+            try {
+                val id = app.finishTraining(expected, now = System.currentTimeMillis())
+                if (id == null) app.home() else app.go("summary", id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reload()
+                app.toast(if (state.pending != null) "结果未确认，请先核对训练日志" else e.message ?: "提交失败")
+            } finally { submitting = false }
+        }
+    }
+
+    private suspend fun reload() {
+        state = app.readWorkout()
+        expected = state.version
+        state.active?.let { work = it }
+    }
+
+    fun verify(id: Long?) {
+        if (state.pending == null || submitting) return
+        submitting = true
+        app.run {
+            try {
+                val result = requireNotNull(app.finishTraining(state.version, matched = id))
+                app.go("summary", result)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reload()
+                app.toast(e.message ?: "请再核对一次")
+            } finally { submitting = false }
+        }
+    }
+}
+
+@Composable
+internal fun SessionScreen(app: FitApp) {
+    var retry by remember { mutableIntStateOf(0) }
+    var loadError by remember { mutableStateOf("") }
+    var loaded by remember { mutableStateOf<TrainingState?>(null) }
+    LaunchedEffect(retry) {
+        loadError = ""
+        try { loaded = app.openTraining() }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { loadError = "训练数据暂时无法读取，原进度仍保留" }
+    }
+    val initial = loaded
+    if (initial?.active == null) {
+        Page(app, "训练") {
+            when {
+                loadError.isNotEmpty() -> { Label(loadError); Chip("重试") { retry++ } }
+                initial == null -> Label("正在恢复…")
+                else -> {
+                    Label("没有进行中的训练", color = Muted)
+                    initial.result?.let { Chip("查看最近汇总") { app.go("summary", it) } }
+                    Action("开始训练") { app.go("start") }
+                }
+            }
+        }
+        return
+    }
+    val model = remember(initial) { LiveDraft(app, initial) }
+    if (model.submitting) {
+        BackHandler { app.toast("正在提交，请稍候") }
+        Page(app, "正在提交", back = false) { Label("正在保存「${model.work.title}」…") }
+    } else if (model.state.pending != null) CheckWorkout(app, model)
+    else ActiveSession(app, model)
+}
+
+@Composable
+private fun CheckWorkout(app: FitApp, model: LiveDraft) {
+    var associate by remember { mutableLongStateOf(0L) }
+    var repeat by remember { mutableStateOf(false) }
+    val work = model.work
+    val payload = model.state.pending?.obj("body") ?: return
+    Page(app, "结果待核实") {
+        Glass {
+            Label(work.title, bold = true)
+            Label("${work.doneCount} 组 · ${workoutClock(payload.optInt("durationSec"))} · ${work.kcal.ifEmpty { "未填" }} 大卡")
+            work.blocks.filter { it.completed > 0 }.forEach { m ->
+                Label(m.name + "  " + m.sets.filter { it.done }.joinToString("、") { it.display(m.stairs) }, size = 13)
+            }
+        }
+        if (!model.submitting) {
+            Label("上次提交可能已经保存。请核对时间、动作和组数，再选择对应记录。", color = Muted)
+            Line {
+                Chip("刷新记录") { app.refresh() }
+                Chip("查看完整日志") { app.tab("log") }
+            }
+            TrainingLoad(app, "verify", { (app.get("/workouts?offset=0&limit=20") as Arr).objects() }) { recent ->
+                if (recent.isEmpty()) Label("还没有记录", color = Muted)
+                recent.forEach { item ->
+                    val id = item.getLong("id")
+                    Glass {
+                        Label(item.str("title"), bold = true)
+                        Label(workoutDate(item.str("createdAt")) + " · " + workoutClock(item.optInt("durationSec")), color = Muted)
+                        Line {
+                            Chip("查看详情") { app.go("detail", id) }
+                            Chip("是这条记录") { associate = id }
+                        }
+                    }
+                }
+            }
+            Chip("已核实没有记录，重新提交") { repeat = true }
+        }
+    }
+    if (associate > 0) Confirm("确认已保存？", "将关联选中的历史记录并关闭本机草稿，不再提交。",
+        { associate = 0 }) { model.verify(associate); associate = 0 }
+    if (repeat) Confirm("确定再次提交？", "若原请求已成功，这会造成重复记录。请先核对日志。",
+        { repeat = false }) { repeat = false; model.verify(null) }
+}
+
+@Composable
+private fun SessionClock(model: LiveDraft) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(model) {
+        var previous = now
+        while (true) {
+            now = System.currentTimeMillis()
+            val w = model.work
+            if (!w.clockWarning && (now < previous || now < w.lastTime) && !model.dirty && !model.locked) {
+                model.edit(w.copy(clockWarning = true))
+            }
+            previous = now
+            delay(500)
+        }
+    }
+    val w = model.work
+    Line(Modifier.clip(CircleShape).clickable(enabled = !model.dirty && !model.processing) {
+        model.togglePause()
+    }.background(Surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Box(Modifier.size(8.dp).background(if (w.paused) Muted else Accent, CircleShape))
+        Num(workoutClock(w.seconds(now)), size = 21)
+        Label(if (w.paused) "继续" else "暂停", size = 13, color = if (w.paused) Accent else Ink)
+    }
+}
+
+@Composable
+private fun ActiveSession(app: FitApp, model: LiveDraft) {
+    var add by remember { mutableStateOf(false) }
+    var ending by remember { mutableStateOf(false) }
+    var discard by remember { mutableStateOf(false) }
+    val w = model.work
+    val feedback = LocalHapticFeedback.current
+    var records by remember { mutableStateOf<Map<Long, Lift>?>(null) }
+    LaunchedEffect(w.startedAt) {
+        try {
+            records = (app.get("/stats?period=week") as Obj).getJSONArray("prs")
+                .objects().associate { it.getLong("exerciseId") to Lift.fromApi(it) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* 无历史时不猜纪录 */ }
+    }
+    BackHandler {
+        when {
+            model.issue.isNotBlank() -> discard = true
+            model.writing -> app.toast("正在保存进度")
+            else -> app.back()
+        }
+    }
+    val index = model.flash?.first ?: w.current
+    val current = w.blocks[index]
+    val next = w.next(index)
+    val chips = rememberLazyListState()
+    LaunchedEffect(index) { chips.animateScrollToItem(index) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Line {
+            SessionClock(model)
+            Spacer(Modifier.weight(1f))
+            if (w.paused) Label(w.kcal.ifBlank { "未填" } + " 大卡", color = Muted)
+            else Field(w.kcal, { if (!model.locked) model.edit(model.work.copy(kcal = it.filter(Char::isDigit).take(5))) },
+                "消耗 · 大卡", Modifier.width(122.dp), true)
+        }
+        if (model.issue.isNotBlank()) Line {
+            Label(model.issue, Modifier.weight(1f), size = 13, color = Danger)
+            Chip("重试") { model.retry() }
+        }
+        if (w.clockWarning) Label("设备时间发生变化，请核对时长", color = Danger, size = 13)
+        if (w.paused) Label("已暂停 · 恢复计时后可继续录入", color = Muted, bold = true)
+        LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(w.blocks) { i, move ->
+                Chip("${move.name}  ${move.completed}/${move.sets.size}", index == i) {
+                    if (!model.processing) model.edit(model.work.copy(current = i))
+                }
+            }
+        }
+        current.circuit?.let { number ->
+            val goal = next?.let { (i, j) -> "当前 ${w.blocks[i].name} 第 ${j+1} 组" } ?: "循环已完成"
+            Label("循环 ${cycleLabel(number)}  ·  $goal", color = Muted, size = 13)
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            key(index) {
+                val editable = !w.paused && !model.locked && !model.processing
+                val pr = records?.let { current.records(it[current.id]) } ?: emptySet()
+                SessionMoveCard(app, current, if (editable && next?.first == index) next.second else -1,
+                    pr, model.flash?.second, editable, !model.dirty,
+                    onChange = { move -> model.edit(model.work.replace(move)) },
+                    onComplete = { n ->
+                        val best = current.records(records?.get(current.id)).lastOrNull()?.let { current.sets[it] }
+                            ?: records?.get(current.id)
+                        val record = records != null && !current.cardio && current.id != null &&
+                            beatsRecord(current.sets[n], best)
+                        model.complete(n, record) {
+                            feedback.performHapticFeedback(if (record) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
+                        }
+                    }, onUndo = model::undo)
+                if (editable) Line {
+                    Chip("＋ 动作") { add = true }
+                    Chip("编辑本次") { if (!model.dirty) app.go("plan-edit", arg = "live") }
+                    Chip("最小化") { if (!model.dirty) app.back() }
+                }
+                Label("长按组次可删除这一组，或取消完成", size = 12, color = Muted)
+            }
+        }
+        Glass {
+            Line {
+                Column(Modifier.weight(1f)) {
+                    Label("本次 ${w.doneCount} 组", size = 12, color = Muted)
+                    Num(when {
+                        w.blocks.any { !it.cardio } -> "${volumeText(w.volume)} kg"
+                        w.blocks.any { it.stairs } -> "${w.floors} 层"
+                        else -> "—"
+                    }, size = 20)
+                }
+                Action("结束训练", enabled = !model.dirty && !model.locked && !model.processing) { ending = true }
+            }
+        }
+    }
+    if (add) ExercisePicker(app, { add = false }) { move ->
+        add = false
+        if (w.blocks.any { it.id == move.id }) app.toast("该动作已在本次训练中")
+        else model.edit(w.copy(current = w.blocks.size, blocks = w.blocks + move))
+    }
+    if (ending) {
+        val remaining = w.blocks.sumOf { it.sets.size } - w.doneCount
+        Confirm("结束本次训练？", when {
+            w.doneCount == 0 -> "尚未完成任何一组，本次不会生成训练记录。"
+            remaining > 0 -> "还有 $remaining 组未完成，只保存已完成的 ${w.doneCount} 组。"
+            else -> "共完成 ${w.doneCount} 组，保存到训练日志。"
+        }, { ending = false }) { ending = false; model.close() }
+    }
+    if (discard) Confirm("放弃未保存的输入？", "离开后只能恢复到上一次已保存的状态。",
+        { discard = false }) { app.back() }
+}
+
+@Composable
+internal fun SessionMoveCard(
+    app: FitApp, move: Move, active: Int, records: Set<Int>, flash: Int?, editable: Boolean, saved: Boolean,
+    onChange: (Move) -> Unit, onComplete: (Int) -> Unit, onUndo: (Int) -> Unit
+) {
+    var action by remember { mutableIntStateOf(-1) }
+    var undo by remember { mutableIntStateOf(-1) }
+    var remove by remember { mutableIntStateOf(-1) }
+    var last by remember { mutableStateOf(move.last) }
+    LaunchedEffect(move.id) {
+        if (move.id != null) try {
+            val prior = app.get("/workouts/last-record?exerciseId=${move.id}") as? Obj
+            last = prior?.let { Lift.fromApi(it).display(move.stairs) } ?: "暂无记录"
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { last = "暂时不可用" }
+    }
+    Glass {
+        Line {
+            Label(move.name, Modifier.weight(1f), size = 21, bold = true)
+            Label(move.muscleLabel, size = 13, color = Muted)
+            if (move.id != null && saved) Chip("要领") { app.go("exercise-detail", move.id) }
+        }
+        if (move.goal.isNotBlank()) Label(move.goal, size = 13, color = Muted)
+        Label("上次  ${last.ifBlank { "—" }}", size = 13, color = Muted)
+        move.sets.forEachIndexed { i, lift ->
+            val selected = active == i
+            val tint by animateColorAsState(if (selected || flash == i) Wash else Wash.copy(alpha = 0f),
+                tween(300), label = "完成一组")
+            fun change(s: Lift) { onChange(move.copy(sets = move.sets.changing(i, s))) }
+            Line(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tint)
+                .combinedClickable(enabled = editable, onClick = { if (!selected) action = i },
+                    onLongClick = { action = i }, onLongClickLabel = "本组操作")
+                .padding(horizontal = 6.dp, vertical = 8.dp)) {
+                Num("${i + 1}", size = 14, color = Muted)
+                if (selected) {
+                    if (move.stairs) Field(lift.floors, { change(lift.copy(floors = it)) }, "层", Modifier.weight(1f), true)
+                    else {
+                        Field(lift.weight, { change(lift.copy(weight = it)) }, "kg", Modifier.weight(1f), true)
+                        Field(lift.reps, { change(lift.copy(reps = it)) }, "次", Modifier.weight(1f), true)
+                    }
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(Accent)
+                        .semantics { contentDescription = "完成第 ${i + 1} 组" }
+                        .clickable(enabled = saved) { onComplete(i) }, contentAlignment = Alignment.Center) {
+                        Text("✓", color = Surface, fontSize = 22.sp, textAlign = TextAlign.Center)
+                    }
+                } else {
+                    Label(lift.display(move.stairs), Modifier.weight(1f), bold = lift.done)
+                    if (i in records) Label("PR", size = 13, bold = true, color = Accent)
+                    lift.seconds?.let { Num(workoutClock(it), size = 14, color = Muted) }
+                    Label(if (lift.done) "✓" else "○", color = if (lift.done) Accent else Muted, size = 20)
+                }
+            }
+        }
+        if (editable) Chip("＋ 添加一组") {
+            onChange(move.copy(sets = move.sets + move.sets.last().reset()))
+        }
+    }
+    if (action in move.sets.indices) {
+        val i = action
+        Sheet("第 ${i+1} 组", { action = -1 }) {
+            if (move.sets[i].done) Chip("取消完成") { action = -1; undo = i }
+            if (move.sets.size > 1) Chip("删除这组") { action = -1; remove = i }
+            else Label("每个动作至少保留一组", color = Muted)
+        }
+    }
+    if (undo >= 0) Confirm("取消完成？", "本动作第 ${undo+1} 组和后续已完成组都将回到未完成。",
+        { undo = -1 }) { onUndo(undo); undo = -1 }
+    if (remove >= 0) Confirm("删除第 ${remove+1} 组？", "本次训练中将不再保留这组。",
+        { remove = -1 }) {
+        onChange(move.copy(sets = move.sets.filterIndexed { i, _ -> i != remove }))
+        remove = -1
+    }
+}

@@ -1,0 +1,120 @@
+package com.fitapp.nativeapp
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import java.time.*
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.ui.platform.LocalContext
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
+
+internal val minuteFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:00")
+internal fun String.toMinute(): LocalDateTime =
+    runCatching { LocalDateTime.parse(replace(' ', 'T')).withSecond(0).withNano(0) }
+        .getOrElse { LocalDateTime.now().withSecond(0).withNano(0) }
+
+@Composable
+internal fun DayChip(day: LocalDate, onChange: (LocalDate) -> Unit) {
+    val ctx = LocalContext.current
+    Chip(day.toString()) {
+        DatePickerDialog(ctx, { _, y, m, d -> onChange(LocalDate.of(y, m + 1, d)) },
+            day.year, day.monthValue - 1, day.dayOfMonth).apply {
+            datePicker.maxDate = System.currentTimeMillis()
+        }.show()
+    }
+}
+
+@Composable
+internal fun DateLine(at: LocalDateTime, change: (LocalDateTime) -> Unit) {
+    val ctx = LocalContext.current
+    Line {
+        DayChip(at.toLocalDate()) { change(it.atTime(at.toLocalTime())) }
+        Chip(at.toLocalTime().toString().take(5)) {
+            TimePickerDialog(ctx, { _, h, m -> change(at.toLocalDate().atTime(h, m)) },
+                at.hour, at.minute, true).show()
+        }
+    }
+}
+
+@Composable
+internal fun LifeOptions(content: @Composable RowScope.() -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.horizontalScroll(rememberScrollState()), content = content)
+}
+
+/** Keep the last page visible during refresh but never after switching users or filters. */
+@Composable
+internal fun <T : Any> LoadLife(
+    app: FitApp, key: Any, request: suspend () -> T, show: @Composable (T) -> Unit
+) {
+    var value by remember(app.userId, key) { mutableStateOf<T?>(null) }
+    var error by remember(app.userId, key) { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    val revision = app.revision
+    val owner = app.userId
+    LaunchedEffect(owner, key, revision, retry) {
+        error = null
+        try {
+            val response = request()
+            if (app.userId == owner && revision == app.revision) value = response
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = (e as? ApiError)?.message ?: "暂时无法读取，请重试"
+        }
+    }
+    error?.let {
+        Line {
+            Label(it, Modifier.weight(1f), color = Danger)
+            Chip("重试") { retry++ }
+        }
+    }
+    value?.let { show(it) } ?: if (error == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Wash)
+    } else Unit
+}
+
+@Composable
+internal fun Pages(index: Int, more: Boolean, jump: (Int) -> Unit) {
+    if (index == 0 && !more) return
+    Line {
+        if (index > 0) Chip("上一页") { jump(index - 1) }
+        Label("第 ${index + 1} 页", Modifier.weight(1f), color = Muted)
+        if (more) Chip("下一页") { jump(index + 1) }
+    }
+}
+
+@Composable
+internal fun SaveAction(app: FitApp, title: String = "保存", enabled: Boolean = true, save: suspend () -> Unit) {
+    var busy by remember { mutableStateOf(false) }
+    Action(if (busy) "处理中…" else title, Modifier.fillMaxWidth(), enabled && !busy) {
+        if (!busy) {
+            busy = true
+            app.run {
+                try { save() } finally { busy = false }
+            }
+        }
+    }
+}
+
+@Composable
+fun LifeScreen(app: FitApp, route: String, id: Long, arg: String) {
+    when (route) {
+        "body" -> BodyPage(app, arg)
+        "bowel" -> BowelPage(app, arg)
+        "diary" -> DiaryList(app)
+        "diary-entry" -> DiaryEntry(app, id)
+        "account" -> AccountPage(app)
+        "settings" -> SettingsPage(app)
+        "trash" -> TrashPage(app)
+        "agent" -> AgentPage(app)
+        "changelog" -> ChangesPage(app)
+    }
+}

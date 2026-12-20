@@ -123,3 +123,4 @@ Status: accepted
 | [ADR 0078](./0078-log-space.md) | 在线日志与访问记录默认永久保存，管理员在数据空间手动清理 | 修订 [ADR 0072](./0072-technical-log-retention.md)、[ADR 0073](./0073-log-error-index.md)、[ADR 0076](./0076-client-audit-retention.md)、[ADR 0077](./0077-traffic-and-security.md) 的留存、淘汰和告知 <br>[ADR 0079](./0079-log-health.md) 修订索引启用与容量保护 |
 | [ADR 0079](./0079-log-health.md) | 索引依据运行巡检启用，按备份时的结构演练恢复 | 修订 [ADR 0026](./0026-photo-storage-and-backup.md)、[ADR 0073](./0073-log-error-index.md)、[ADR 0074](./0074-local-recovery-binlog.md)、[ADR 0076](./0076-client-audit-retention.md)、[ADR 0078](./0078-log-space.md)<br>补充 [ADR 0077](./0077-traffic-and-security.md) 的低空间采集限制 |
 | [ADR 0080](./0080-motion-photo.md) | 实况只压缩封面，整张保存到设备 | 补充 [ADR 0014](./0014-photo-viewer-and-album.md) 的播放和保存，局部修订 [ADR 0071](./0071-photo-upload-details.md) 的实况压缩与回退 |
+| [ADR 0081](./0081-native-android-client.md) | Android 原生客户端独立安装和维护 | 补充 [ADR 0002](./0002-android-app-uni-app-shell.md)，保留网页壳与既有服务 |

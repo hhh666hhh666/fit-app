@@ -1,0 +1,177 @@
+package com.fitapp.nativeapp
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import java.time.*
+
+import android.net.Uri
+import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlin.math.roundToInt
+
+internal data class MdBlock(val kind:String,val body:String,val key:String="")
+
+private val imageLine=Regex("""!\[[^]]*]\((diary|meal)-photo:(\d+)\)\s*""")
+private val refLine=Regex("""\[([^]]*)]\(fit-ref:([^\s)]+)\)\s*""")
+private val inline=Regex("""`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|\[([^]\n]+)]\(((?:https?://|mailto:)[^\s)]+)\)""")
+private val heading=Regex("""(#{1,6}) (.*)""")
+
+/** Only recognized local identifiers become media. No HTML execution or external fetching. */
+internal fun parseDiary(source:String, rich:Boolean=true):List<MdBlock> = buildList {
+    val lines=source.lines()
+    var index=0
+    var ordered:Int?=null
+    val bullet=Regex("""^[-*] """)
+    val order=Regex("""^(\d+)\. """)
+    while(index<lines.size) {
+        val line=lines[index++]
+        val number=order.find(line)
+        if(number==null) ordered=null
+        if(line.isBlank()) continue
+        val image=if(rich) imageLine.matchEntire(line) else null
+        val ref=if(rich) refLine.matchEntire(line) else null
+        val header=heading.matchEntire(line)
+        when {
+            line.startsWith("```") -> {
+                val start=index
+                while(index<lines.size && !lines[index].startsWith("```")) index++
+                add(MdBlock("code",lines.subList(start,index).joinToString("\n")))
+                index++
+            }
+            image!=null && image.groupValues[2].toLongOrNull()!=null ->
+                add(MdBlock("photo",if(image.groupValues[1]=="meal") "diet" else "diary",image.groupValues[2]))
+            ref!=null -> add(MdBlock("ref",ref.groupValues[1],ref.groupValues[2]))
+            header!=null -> add(MdBlock("header",header.groupValues[2],header.groupValues[1].length.toString()))
+            line.trimEnd().matches(Regex("""-{3,}|\*{3,}""")) -> add(MdBlock("line",""))
+            line.startsWith(">") -> add(MdBlock("quote",line.drop(1).trimStart()))
+            number!=null -> {
+                val n=ordered ?: number.groupValues[1].toIntOrNull() ?: 1
+                add(MdBlock("text","$n. "+line.drop(number.value.length)))
+                ordered=n+1
+            }
+            bullet.containsMatchIn(line) -> add(MdBlock("text","• "+line.drop(2)))
+            else -> add(MdBlock("text",line))
+        }
+    }
+}
+
+private fun markup(raw:String) = buildAnnotatedString {
+    var start=0
+    inline.findAll(raw).forEach { match ->
+        append(raw.substring(start,match.range.first))
+        val (code,bold,italics,label,url)=match.groupValues.drop(1)
+        when {
+            code.isNotEmpty() -> withStyle(SpanStyle(fontFamily=FontFamily.Monospace,background=Wash)) { append(code) }
+            bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight=FontWeight.Bold)) { append(bold.replace("`","")) }
+            italics.isNotEmpty() -> withStyle(SpanStyle(fontStyle=FontStyle.Italic)) { append(italics) }
+            else -> {
+                pushStringAnnotation("copy",url)
+                withStyle(SpanStyle(color=Accent,textDecoration=TextDecoration.Underline)) { append(label) }
+                pop()
+            }
+        }
+        start=match.range.last+1
+    }
+    append(raw.substring(start))
+}
+
+internal fun plainTitle(raw:String):String = parseDiary(raw).joinToString(" ") {
+    when(it.kind) {
+        "photo" -> "[图片]"
+        else -> it.body.replace(inline) { m -> m.groupValues.drop(1).firstOrNull(String::isNotEmpty).orEmpty() }
+    }
+}.trim().take(120)
+
+internal fun refTitle(row:Obj):String {
+    val text=when(row.str("kind")) {
+        "workout" -> row.str("title").ifBlank { "训练" }
+        "meal" -> mapOf("breakfast" to "早餐","lunch" to "午餐","dinner" to "晚餐","snack" to "加餐")[row.str("meal")] ?: "饮食"
+        else -> "全天饮食"
+    }
+    val day=runCatching { LocalDate.parse(row.str("date")) }.getOrNull()
+    return if(day!=null) "$text · ${day.monthValue}月${day.dayOfMonth}日" else text
+}
+
+internal fun refDescription(row:Obj):String {
+    if(row.str("kind")!="workout") return "${row.optDouble("kcal",0.0).roundToInt()} 大卡 · ${row.optInt("itemCount")} 条"
+    val metric=when {
+        row.optBoolean("hasStrength",true) -> "${row.str("totalVolume","0")} kg"
+        row.optInt("totalFloors")>0 -> "${row.str("totalFloors")} 层"
+        else -> "—"
+    }
+    val time=row.optInt("durationSec")
+    return "${time/60} 分 ${time%60} 秒 · $metric"
+}
+
+@Composable
+internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false) {
+    val doc=remember(source,diary) { parseDiary(source,diary) }
+    val clipboard=LocalClipboardManager.current
+    var refs by remember(doc) { mutableStateOf(emptyMap<String,Obj>()) }
+    var error by remember(doc) { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(doc,app.revision,attempt) {
+        val keys=doc.filter { it.kind=="ref" }.map { it.key }.distinct()
+        error=false
+        try {
+            refs=keys.chunked(15).flatMap { batch ->
+                (app.get("/diary/refs?keys="+Uri.encode(batch.joinToString(","))) as Arr).objects()
+            }.associateBy { it.str("key") }
+        } catch(e:CancellationException) { throw e }
+        catch(_:Exception) { error=true }
+    }
+    if(error) Chip("引用加载失败，点此重试") { attempt++ }
+    for(block in doc) {
+        when(block.kind) {
+            "line" -> HorizontalDivider(color=LineColor)
+            "code" -> SelectionContainer {
+                Text(block.body,Modifier.fillMaxWidth().background(Wash).padding(10.dp),color=Ink,
+                    fontFamily=FontFamily.Monospace,fontSize=13.sp)
+            }
+            "photo" -> Photo(app,"/${block.body}/photos/${block.key}",Modifier.fillMaxWidth().height(218.dp)
+                .clickable { app.go("photo",block.key.toLong(),block.body) })
+            "ref" -> {
+                val item=refs[block.key]
+                when {
+                    item==null -> Label(block.body,color=Muted)
+                    !item.optBoolean("exists") -> Label("${block.body} · 记录已删除",color=Muted)
+                    else -> Column(Modifier.fillMaxWidth().background(Wash).clickable {
+                        if(item.str("kind")=="workout") app.go("detail",item.optLong("workoutId"))
+                        else app.go("diet",arg=item.str("date"))
+                    }.padding(12.dp)) {
+                        Label(refTitle(item),bold=true)
+                        Label(refDescription(item),size=13,color=Muted)
+                    }
+                }
+            }
+            else -> {
+                val marked=remember(block.body) { markup(block.body) }
+                val head=block.kind=="header"
+                val quote=block.kind=="quote"
+                val size=if(head) (26-block.key.toInt()*2).coerceAtLeast(16) else 16
+                val style=TextStyle(color=if(quote) Muted else Ink,fontSize=size.sp,lineHeight=(size+8).sp,
+                    fontWeight=if(head) FontWeight.Bold else FontWeight.Normal)
+                val mod=if(quote) Modifier.fillMaxWidth().background(Wash).padding(10.dp) else Modifier.fillMaxWidth()
+                if(marked.getStringAnnotations("copy",0,marked.length).isEmpty()) Text(marked,mod,style=style)
+                else ClickableText(marked,mod,style=style) { pos ->
+                    marked.getStringAnnotations("copy",pos,pos).firstOrNull()?.let {
+                        clipboard.setText(AnnotatedString(it.item))
+                        app.toast("链接已复制")
+                    }
+                }
+            }
+        }
+    }
+}

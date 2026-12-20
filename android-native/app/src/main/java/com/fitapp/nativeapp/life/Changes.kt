@@ -1,0 +1,181 @@
+package com.fitapp.nativeapp
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import java.time.*
+import kotlinx.coroutines.CancellationException
+
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+
+@Composable
+internal fun AgentPage(app:FitApp) {
+    val clipboard=LocalClipboardManager.current
+    var action by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val origin=BuildConfig.API.removeSuffix("/api")
+    Page(app,"外部 agent") {
+        Label("向自己的工具开放训练、饮食和身体数据的只读访问。不能修改数据或读取日记。",color=Muted)
+        LoadLife(app,refresh,{ app.get("/agent/token") as Obj }) { status ->
+            val exists=status.optBoolean("exists")
+            Glass {
+                Label("令牌",bold=true)
+                Label(when {
+                    !exists -> "还没有令牌"
+                    status.str("lastUsedAt").isBlank() -> "已生成，尚未使用"
+                    else -> "最后使用  "+status.str("lastUsedAt").replace('T',' ').take(16)
+                },color=Muted)
+                if(exists) Label("生成于 "+status.str("createdAt").replace('T',' ').take(16),size=13,color=Muted)
+                Line {
+                    Action(if(exists) "重新生成" else "生成令牌",enabled=!busy) { action="生成" }
+                    if(exists && !busy) Chip("吊销") { action="吊销" }
+                    if(!busy) Chip("刷新") { refresh++ }
+                }
+            }
+        }
+        if(secret.isNotEmpty()) Glass {
+            Label("只显示这一次，离开本页后无法再查看。仅向可信工具提供。",color=Danger)
+            SelectionContainer { Label(secret) }
+            Line {
+                Chip("复制令牌") { clipboard.setText(AnnotatedString(secret)); app.toast("已复制") }
+                Chip("隐藏") { secret="" }
+            }
+        }
+        Glass {
+            Line {
+                Label("接口说明",Modifier.weight(1f),bold=true)
+                Chip("复制基址") { clipboard.setText(AnnotatedString(origin)); app.toast("已复制") }
+            }
+            Label(origin,size=13,color=Muted)
+            LoadLife(app,"agent-help",{app.text("/agent/docs")}) { doc ->
+                Chip("复制完整说明") {
+                    clipboard.setText(AnnotatedString("接口基址 $origin\n\n$doc"))
+                    app.toast("已复制，不含令牌")
+                }
+                LifeMarkdown(app,doc)
+            }
+        }
+    }
+    if(action.isNotEmpty()) Confirm("${action}令牌？",
+        if(action=="生成") "已有令牌将立即失效，使用它的工具需要换成新令牌。" else "吊销后工具将无法再读取数据。",
+        {action=""}) {
+        val generate=action=="生成"
+        action=""
+        if(!busy) {
+            busy=true
+            secret=""
+            app.run {
+                try {
+                    if(generate) secret=(app.post("/agent/token") as Obj).getString("token")
+                    else { app.delete("/agent/token"); app.toast("已吊销") }
+                } catch(e:ApiError) {
+                    if(e.code == -1) app.toast("结果未确认，请刷新令牌状态") else throw e
+                } finally { busy=false; refresh++ }
+            }
+        }
+    }
+}
+
+internal data class Release(val number:String,val lines:List<String>) {
+    fun body(dev:Boolean):String {
+        var hidden=false
+        return lines.filter { line ->
+            if(line.startsWith("### ")) hidden=line.removePrefix("### ").trim()=="开发细节"
+            dev || !hidden
+        }.joinToString("\n").trim()
+    }
+}
+
+internal fun parseNotes(source:String):List<Release> {
+    val headers=Regex("""(?m)^## (\d+\.\d+\.\d+)[ \t]*\r?$""").findAll(source).toList()
+    return headers.mapIndexed { i, m ->
+        val end=headers.getOrNull(i+1)?.range?.first ?: source.length
+        Release(m.groupValues[1],source.substring(m.range.last+1,end).trim().lines())
+    }
+}
+
+private const val SEEN="native.notes.seen"
+private const val DEV="native.notes.details"
+
+@Composable
+private fun notes(app:FitApp) = remember {
+    app.context.assets.open("CHANGELOG.md").bufferedReader().use { parseNotes(it.readText()) }
+}
+
+internal suspend fun FitApp.readChangesAdmin():Boolean =
+    (request("GET","/account") as Obj).optBoolean("admin")
+
+private enum class Access { LOADING, REGULAR, ADMIN, FAILED }
+
+@Composable
+private fun changesAccess(app:FitApp,attempt:Int):Access {
+    var access by remember(app.epoch,attempt) { mutableStateOf(Access.LOADING) }
+    LaunchedEffect(app.epoch,attempt) {
+        access=try {
+            if(app.readChangesAdmin()) Access.ADMIN else Access.REGULAR
+        } catch(e:CancellationException) {
+            throw e
+        } catch(_:Exception) {
+            Access.FAILED
+        }
+    }
+    return access
+}
+
+@Composable
+fun AutoChanges(app:FitApp) {
+    val all=notes(app)
+    val current=BuildConfig.VERSION_NAME.substringBefore('-')
+    val last=app.pref(SEEN)
+    if(last==current) return
+    val start=all.indexOfFirst { it.number==current }
+    if(start<0) return
+    val end=all.indexOfFirst { it.number==last }
+    if(end in 0..start) return
+    val unseen=all.subList(start,if(end<0) start+1 else end)
+    val close={ app.setPref(SEEN,current) }
+    var attempt by remember { mutableIntStateOf(0) }
+    val access=changesAccess(app,attempt)
+    Sheet("这次更新了什么",{close()}) {
+        if(access==Access.FAILED) Chip("账号信息读取失败，重试") { attempt++ }
+        unseen.forEach {
+            Num("v${it.number}",size=17)
+            LifeMarkdown(app,it.body(access==Access.ADMIN && app.pref(DEV)!="off"))
+        }
+        Action("知道了",Modifier.fillMaxWidth()) { close() }
+    }
+}
+
+@Composable
+internal fun ChangesPage(app:FitApp) {
+    val all=notes(app)
+    var attempt by remember { mutableIntStateOf(0) }
+    val access=changesAccess(app,attempt)
+    val admin=access==Access.ADMIN
+    val dev=admin && app.pref(DEV)!="off"
+    LaunchedEffect(app.userId) { app.setPref(SEEN,BuildConfig.VERSION_NAME.substringBefore('-')) }
+    Page(app,"更新日志",actions={
+        if(admin) Chip("开发细节",dev) { app.setPref(DEV,if(dev)"off" else "on") }
+    }) {
+        if(access==Access.FAILED) Chip("账号信息读取失败，重试") { attempt++ }
+        all.forEachIndexed { i,release ->
+            var show by rememberSaveable(release.number) { mutableStateOf(i==0) }
+            Glass(onClick={show=!show}) {
+                Line {
+                    Num("v${release.number}",Modifier.weight(1f),size=19)
+                    Label(if(show)"收起" else "展开",size=13,color=Muted)
+                }
+                if(show) LifeMarkdown(app,release.body(dev))
+            }
+        }
+    }
+}

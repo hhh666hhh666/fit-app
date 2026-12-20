@@ -1,0 +1,70 @@
+package com.fitapp.nativeapp
+
+import kotlinx.serialization.json.*
+import okhttp3.ResponseBody
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.time.LocalDateTime
+import java.io.IOException
+
+typealias Obj = JSONObject
+typealias Arr = JSONArray
+
+fun Arr.objects(): List<Obj> = List(length()) { getJSONObject(it) }
+fun Obj.str(key: String, fallback: String = "") = if (isNull(key)) fallback else optString(key,fallback)
+fun Obj.arr(key: String) = optJSONArray(key) ?: Arr()
+fun Obj.obj(key: String) = optJSONObject(key) ?: Obj()
+
+private fun wrapped(v: Any?): Any = when (v) {
+    null -> Obj.NULL
+    is Iterable<*> -> Arr().apply { v.forEach { put(wrapped(it)) } }
+    is Array<*> -> wrapped(v.asList())
+    is Map<*, *> -> Obj().apply { v.forEach { (k, item) -> put(k.toString(), wrapped(item)) } }
+    else -> v
+}
+fun json(vararg pairs: Pair<String, Any?>) = Obj().apply {
+    pairs.forEach { (name,value) -> put(name, wrapped(value)) }
+}
+
+class ApiError(val code: Int, override val message: String) : IOException(message)
+internal fun localTimestamp(value: String): LocalDateTime = LocalDateTime.parse(value.replace(' ', 'T'))
+internal fun clientVersion(debug: Boolean, version: String) =
+    if (!debug && version.length <= 32 && version.matches(Regex("""\d+\.\d+\.\d+"""))) version else "dev"
+
+internal val diagnosticVersion = clientVersion(BuildConfig.DEBUG, BuildConfig.VERSION_NAME)
+internal fun diagnosticSummary(operation:String) = "Android · $diagnosticVersion\n操作编号 $operation"
+
+internal object Protocol {
+    private val decoder = Json { ignoreUnknownKeys = true; explicitNulls = false }
+    fun decode(status: Int, raw: String): Any? {
+        if (status == 401) throw ApiError(401,"登录已失效，请重新登录")
+        if (status == 403) throw ApiError(403,"当前访问受限")
+        val envelope = runCatching { decoder.parseToJsonElement(raw).jsonObject }.getOrNull()
+        val code = (envelope?.get("code") as? JsonPrimitive)?.intOrNull
+        if (status !in 200..299 || code == null || code != 0) {
+            val error = code?.takeIf { it != 0 } ?: status
+            val message = (envelope?.get("message") as? JsonPrimitive)?.contentOrNull?.take(180)
+            throw when {
+                error == 401 -> ApiError(401,"登录已失效，请重新登录")
+                error == 429 -> ApiError(429,"请求过于频繁，稍后再试")
+                error >= 500 || code == null && status in 200..299 -> ApiError(-1,"请求结果未确认，请先刷新核对")
+                else -> ApiError(error,message?.takeIf { it.isNotBlank() } ?: "请求失败（$error）")
+            }
+        }
+        return when(val value = envelope.get("data")) {
+            null, JsonNull -> null
+            is JsonObject -> Obj(value.toString())
+            is JsonArray -> Arr(value.toString())
+            is JsonPrimitive -> if (value.isString) value.content else JSONTokener(value.content).nextValue()
+        }
+    }
+
+    fun checkImage(status: Int, body: ResponseBody) {
+        if (body.contentType()?.subtype == "json" || status !in 200..299) {
+            decode(status,body.string())
+            throw ApiError(-1,"没有可用的图片")
+        }
+        if (body.contentType()?.type != "image") throw ApiError(-1,"无法读取图片")
+    }
+}
