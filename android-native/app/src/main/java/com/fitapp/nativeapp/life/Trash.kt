@@ -172,9 +172,12 @@ internal fun TrashPage(app:FitApp) {
             Chip("已核对") { mutate { app.store(restoringKey,null) } }
         }
         LifeOptions {
-            filters.forEach { (name,_) -> Chip(name,category==name) {
-                if(!busy) { category=name; page=0; selected=emptyMap(); canClear=false }
-            } }
+            filters.keys.forEach { name ->
+                val active = category == name
+                Label(name, Modifier.background(if (active) Ink else Frost, androidx.compose.foundation.shape.CircleShape)
+                    .clickable(enabled = !busy) { category=name; page=0; selected=emptyMap(); canClear=false }
+                    .padding(horizontal=14.dp,vertical=10.dp),size=14,color=if (active) Surface else Ink,bold=active)
+            }
         }
         if(!loaded || busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
         else LoadLife(app,Triple(page,category,retry),{
@@ -199,7 +202,10 @@ internal fun TrashPage(app:FitApp) {
                     Chip("永久删除") { action="永久删除" }
                 }
             }
-            if(rows.isEmpty()) Label("没有待处理的记录",color=Muted)
+            if(rows.isEmpty()) Glass {
+                Label(if (category == "全部") "回收站是空的" else "没有待处理的记录",bold=true)
+                Label("移入回收站的记录保留 30 天，可在到期前恢复。",color=Muted,size=13)
+            }
             rows.take(30).forEach { row ->
                 val id=row.getLong("id")
                 val type=row.getString("type")

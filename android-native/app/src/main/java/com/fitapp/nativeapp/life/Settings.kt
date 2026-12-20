@@ -1,6 +1,8 @@
 package com.fitapp.nativeapp
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -91,24 +93,34 @@ internal fun SettingsPage(app: FitApp) {
                     }
                 }
                 Glass {
-                    Label("训练进行中动效", bold = true)
-                    Label("底栏中间圆钮外圈的动效，仅本机生效", size = 13, color = Muted)
-                    LifeOptions {
-                        for ((k,n) in mapOf("meteor" to "流星","glow" to "流光","off" to "关闭")) {
-                            Chip(n,app.pref("resumeFx","meteor")==k) { app.setPref("resumeFx",k) }
+                    Label("首页样式", bold = true)
+                    Label("仅本机生效，点选即存", size = 13, color = Muted)
+                    Column {
+                        for ((k,n) in mapOf("overview" to "数据概览", "classic" to "经典简洁")) {
+                            PreferenceOption(n, app.pref("homeStyle", "overview") == k) { app.setPref("homeStyle",k) }
                         }
                     }
                 }
                 Glass {
-                    Label("首页样式", bold = true)
-                    Label("仅本机生效，点选即存", size = 13, color = Muted)
-                    Line {
-                        for ((k,n) in mapOf("overview" to "数据概览", "classic" to "经典简洁")) {
-                            Chip(n, app.pref("homeStyle", "overview") == k) { app.setPref("homeStyle",k) }
+                    Label("训练进行中动效", bold = true)
+                    Label("底栏中间圆钮外圈的动效，仅本机生效", size = 13, color = Muted)
+                    Column {
+                        for ((k,n) in mapOf("meteor" to "流星","glow" to "流光","off" to "关闭")) {
+                            PreferenceOption(n,app.pref("resumeFx","meteor")==k) { app.setPref("resumeFx",k) }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PreferenceOption(name: String, selected: Boolean, change: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+        .selectable(selected, role = Role.RadioButton, onClick = change),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        RadioButton(selected, onClick = null)
+        Label(name, bold = selected)
     }
 }
