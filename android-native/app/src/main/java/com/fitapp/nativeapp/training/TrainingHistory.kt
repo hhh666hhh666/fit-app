@@ -93,13 +93,15 @@ internal fun TrainingLog(app: FitApp) {
                 (app.get("/workouts?limit=50&offset=$offset&month=$month") as Arr).objects()
             }, "训练记录") { rows ->
                 if (page == 0 && rows.isEmpty()) Glass { Label("这个月还没有训练记录", color = Muted) }
-                rows.forEach { item ->
+                if (rows.isNotEmpty()) Glass {
+                rows.forEachIndexed { index, item ->
+                    if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
                     val id = item.getLong("id")
                     val toggle = { ids = if (id in ids) ids - id else ids + id }
-                    Glass(Modifier.clip(RoundedCornerShape(24.dp)).combinedClickable(
+                    Column(Modifier.fillMaxWidth().combinedClickable(
                         onClick = { if (ids.isEmpty()) app.go("detail", id) else toggle() },
                         onLongClick = toggle, onLongClickLabel = "多选训练记录"
-                    )) {
+                    ).padding(vertical = 7.dp)) {
                         Line {
                             if (ids.isNotEmpty()) Label(if (id in ids) "●" else "○", color = Accent)
                             val at=localTimestamp(item.getString("createdAt"))
@@ -117,6 +119,7 @@ internal fun TrainingLog(app: FitApp) {
                             }
                         }
                     }
+                }
                 }
                 if (rows.size == 50 && offset+50 == amount) Chip("加载更多") { amount += 50 }
             }
@@ -179,17 +182,17 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                     }
                 }
             } else {
+                Label(workoutDate(data.str("createdAt")), color = Muted, size = 13)
                 Label(data.str("title"), size = 21, bold = true)
-                Label(workoutDate(data.str("createdAt")), color = Muted)
                 Glass {
-                    Line {
-                        TrainingPair("时长", workoutClock(data.optInt("durationSec")), modifier = Modifier.weight(1.3f))
-                        TrainingPair("组数", moves.sumOf { it.sets.size }.toString(), modifier = Modifier.weight(.75f))
-                    }
                     val strength = moves.any { !it.cardio }
                     val total = data.optDouble("totalVolume", 0.0)
-                    TrainingPair(if (strength) "总容量" else if (moves.any { it.stairs }) "总层数" else "成绩",
-                        if (strength) "${volumeText(total)} kg" else score(moves))
+                    Line(Modifier.fillMaxWidth()) {
+                        TrainingPair("时长", workoutClock(data.optInt("durationSec")), modifier = Modifier.weight(1.2f))
+                        TrainingPair("组数", moves.sumOf { it.sets.size }.toString(), modifier = Modifier.weight(.65f))
+                        TrainingPair(if (strength) "总容量" else if (moves.any { it.stairs }) "总层数" else "成绩",
+                            if (strength) volumeText(total) else score(moves), if (strength) "kg" else "", Modifier.weight(1.2f))
+                    }
                     if (summary && strength) {
                         var base by remember(id) { mutableStateOf<Double?>(null) }
                         LaunchedEffect(id) {
@@ -232,7 +235,7 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                         }
                     }
                     BackHandler { finish() }
-                    Action("完成", Modifier.fillMaxWidth(), !busy) { finish() }
+                    PageAction("完成", !busy) { finish() }
                 } else {
                     if (data.str("note").isNotEmpty()) Glass { Label(data.str("note")) }
                     Chip("删除记录") { remove = true }
@@ -284,12 +287,9 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
                     if (move.sets.size > 1) Chip("－") {
                         apply(move.copy(sets = move.sets.filterIndexed { n, _ -> n != j }))
                     }
-                }
-                Line {
-                    Label("用时", size = 13, color = Muted)
                     Field(row.durationEdit ?: row.seconds?.let(::workoutClock).orEmpty(), {
                         change(row.copy(durationEdit = it))
-                    }, "分:秒，留空可清除", Modifier.weight(1f))
+                    }, "分:秒", Modifier.weight(1.4f))
                 }
             }
             Chip("＋ 一组") { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) }
@@ -302,7 +302,7 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
     }
     Field(note, { note = it.take(500) }, "添加备注…", singleLine = false)
     if (error.isNotBlank()) Label(error, color = Danger)
-    Action("保存修改", Modifier.fillMaxWidth(), title.isNotBlank() && moves.isNotEmpty()) {
+    PageAction("保存修改", title.isNotBlank() && moves.isNotEmpty()) {
         try {
             val blocks = moves.map { move ->
                 require(move.name.isNotBlank()) { "请填写动作名" }
