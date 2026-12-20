@@ -14,6 +14,23 @@ import org.junit.*
 class ComponentTest {
     @get:Rule val ui=createComposeRule()
 
+    @Test fun viewerActionsAreReadableAndDisabledActionsStayInactive() {
+        var selected = ""
+        ui.setContent {
+            FitTheme {
+                androidx.compose.foundation.layout.Row {
+                    ViewerAction("详情") { selected = "详情" }
+                    ViewerAction("删除中…", enabled = false) { selected = "删除" }
+                }
+            }
+        }
+        ui.onNodeWithText("详情").assertIsDisplayed().performClick()
+        ui.onNodeWithText("删除中…").assertIsNotEnabled()
+        Assert.assertEquals("详情", selected)
+        Assert.assertEquals(0xffffffff.toInt(), ViewerInk.toArgb())
+        Assert.assertEquals(0xff111214.toInt(), ViewerControl.toArgb())
+    }
+
     @Test fun trendLabelsFollowVisibleDataAndIgnoreMissingValues() {
         var values by mutableStateOf(listOf(999f,72.5f,68f)+List(28){Float.NaN})
         ui.setContent { FitTheme { Trend(values,Modifier.height(180.dp),unit=" kg") } }

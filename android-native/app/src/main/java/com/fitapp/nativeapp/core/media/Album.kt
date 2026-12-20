@@ -9,7 +9,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.*
@@ -168,6 +171,21 @@ private fun readAlbumFile(file: File, hint: Boolean): AlbumLocal {
 }
 
 @Composable
+internal fun ViewerAction(
+    text: String, icon: ImageVector? = null, enabled: Boolean = true, action: () -> Unit
+) {
+    Box(Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+        .clip(CircleShape).background(ViewerControl)
+        .clickable(enabled = enabled, role = Role.Button, onClick = action)
+        .padding(horizontal = if (icon == null) 13.dp else 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center) {
+        val ink = if (enabled) ViewerInk else ViewerInk.copy(alpha = .72f)
+        if (icon == null) Label(text, color = ink, size = 13, bold = true)
+        else Icon(icon, text, tint = ink)
+    }
+}
+
+@Composable
 private fun AlbumViewer(
     app: FitApp, row: AlbumRow, index: Int, size: Int, move: (Int) -> Unit,
     close: () -> Unit, deleted: () -> Unit
@@ -193,39 +211,47 @@ private fun AlbumViewer(
     val video = local?.tracks
     fun stop() { playback = false }
     BackHandler(playback) { stop() }
-    Column(Modifier.fillMaxSize().background(Ink)) {
-        Line(Modifier.padding(12.dp)) {
-            Chip("关闭") { stop(); close() }
-            Label(row.title, Modifier.weight(1f), color = Surface, size = 13)
-            if (size > 1) Label("${index + 1} / $size", color = Surface)
-        }
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            when {
-                playback && local != null && video != null ->
-                    AlbumPlayer(app, epoch, local.file, video.clip, ::stop)
-                local != null -> Zoomable(app, local.file, move, close)
-                failure -> {
-                    RemoteImage(app, row.path + "/thumb", Modifier.fillMaxSize(), fit = true)
-                    Chip("原件不可用，联网后重试") { retry++ }
+    Box(Modifier.fillMaxSize().background(Viewer)) {
+        when {
+            playback && local != null && video != null ->
+                AlbumPlayer(app, epoch, local.file, video.clip, ::stop)
+            local != null -> Zoomable(app, local.file, move, close)
+            failure -> {
+                RemoteImage(app, row.path + "/thumb", Modifier.fillMaxSize(), fit = true)
+                Box(Modifier.align(Alignment.Center)) {
+                    ViewerAction("原件不可用，联网后重试") { retry++ }
                 }
-                else -> Label("正在读取原件…", color = Surface)
             }
+            else -> Label("正在读取原件…", Modifier.align(Alignment.Center), color = ViewerInk)
         }
-        if (local?.motionError == true)
-            Label("实况无法播放，仍可查看和保存封面所在的原件", Modifier.padding(horizontal = 16.dp), size = 13, color = Surface)
-        if (video != null || size > 1) Line(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            if (index > 0) Chip("‹ 上一张") { stop(); move(-1) }
-            Spacer(Modifier.weight(1f))
-            if (video != null) Chip(if (playback) "结束播放" else "◎ 播放实况", true) { playback = !playback }
-            Spacer(Modifier.weight(1f))
-            if (index < size - 1) Chip("下一张 ›") { stop(); move(1) }
-        }
-        Line(Modifier.fillMaxWidth().padding(12.dp)) {
-            Chip("详情") { stop(); dialog = "details" }
+        Line(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+            if (video != null) ViewerAction(if (playback) "停止" else "实况") { playback = !playback }
             if (local != null && local.type.isNotEmpty()) AlbumSave(app,
-                AlbumExport(epoch, row.path, local.file, local.type, local.file.length()))
-            Spacer(Modifier.weight(1f))
-            Chip(if (removing) "删除中…" else "删除") { if (!removing) { stop(); dialog = "delete" } }
+                AlbumExport(epoch, row.path, local.file, local.type, local.file.length()), ::stop)
+            ViewerAction("关闭", Icons.Rounded.Close) { stop(); close() }
+        }
+        Column(Modifier.align(Alignment.BottomCenter).padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            if (local?.motionError == true)
+                Label("实况无法播放，仍可查看和保存封面所在的原件",
+                    Modifier.background(ViewerControl).padding(8.dp), size = 13, color = ViewerInk)
+            Line {
+                if (size > 1 || row.title.isNotBlank()) {
+                    Line(Modifier.weight(1f, fill = false).background(ViewerControl, CircleShape)
+                        .padding(horizontal = 4.dp)) {
+                        if (index > 0) ViewerAction("上一张", Icons.Rounded.ChevronLeft) { stop(); move(-1) }
+                        val position = if (size > 1) "${index + 1} / $size" else ""
+                        Label(listOf(row.title, position).filter { it.isNotBlank() }.joinToString("  "),
+                            Modifier.weight(1f, fill = false).padding(6.dp), color = ViewerInk, size = 13)
+                        if (index < size - 1) ViewerAction("下一张", Icons.Rounded.ChevronRight) { stop(); move(1) }
+                    }
+                }
+                ViewerAction("详情") { stop(); dialog = "details" }
+                ViewerAction(if (removing) "删除中…" else "删除", enabled = !removing) {
+                    stop()
+                    dialog = "delete"
+                }
+            }
         }
     }
     if (dialog == "details") AlbumDetails(app, row, local) { dialog = "" }
