@@ -227,7 +227,7 @@ class FitApp(val context:Context) {
             if(epoch!=issued) throw CancellationException()
             val err=e as? ApiError ?: ApiError(-1,"网络异常，写入结果未确认，请先刷新核对")
             if(err.code==401 && userId!=0L) { logout(); toast("登录已失效，请重新登录") }
-            else if(err.code==-1 && op.isNotEmpty()) report="Android · ${clientVersion(BuildConfig.BUILD_TYPE!="release",BuildConfig.VERSION_NAME)}\n操作编号 $op"
+            else if(err.code==-1 && op.isNotEmpty()) report=diagnosticSummary(op)
             throw err
         }
     }

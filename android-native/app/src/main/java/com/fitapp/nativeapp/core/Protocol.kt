@@ -32,6 +32,9 @@ internal fun localTimestamp(value: String): LocalDateTime = LocalDateTime.parse(
 internal fun clientVersion(debug: Boolean, version: String) =
     if (!debug && version.length <= 32 && version.matches(Regex("""\d+\.\d+\.\d+"""))) version else "dev"
 
+internal val diagnosticVersion = clientVersion(BuildConfig.DEBUG, BuildConfig.VERSION_NAME)
+internal fun diagnosticSummary(operation:String) = "Android · $diagnosticVersion\n操作编号 $operation"
+
 internal object Protocol {
     private val decoder = Json { ignoreUnknownKeys = true; explicitNulls = false }
     fun decode(status: Int, raw: String): Any? {

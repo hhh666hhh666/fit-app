@@ -19,6 +19,17 @@ class ContractTest {
         assertEquals(403,assertThrows(ApiError::class.java){ Protocol.decode(403,"") }.code)
     }
 
+    private val expectedVersion = when (BuildConfig.BUILD_TYPE) {
+        "debug" -> "dev"
+        "qa", "release" -> BuildConfig.VERSION_NAME
+        else -> error("未覆盖的构建类型")
+    }
+
+    @Test fun diagnosticSummaryUsesVariantVersion() {
+        assertEquals("Android · $expectedVersion\n操作编号 test",diagnosticSummary("test"))
+        assertEquals("dev",clientVersion(false,"0.1.0-debug"))
+    }
+
     @Test fun imageAuthAndOperationHeaders() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setHeader("Content-Type","application/json").setBody("""{"code":401}"""))
@@ -32,6 +43,7 @@ class ContractTest {
                 assertEquals("/api/diet/photos/1",request.path)
                 assertEquals("Bearer test",request.getHeader("Authorization"))
                 assertEquals("ANDROID",request.getHeader("X-Client-Type"))
+                assertEquals(expectedVersion,request.getHeader("X-Client-Version"))
                 assertNotNull(request.getHeader("X-Operation-Id"))
             } finally { target.delete() }
         }

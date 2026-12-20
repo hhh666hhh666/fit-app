@@ -35,7 +35,7 @@ internal class Transport(private val base:String) {
         if (token.isNotBlank()) put("Authorization","Bearer $token")
         if (op.isNotEmpty()) {
             put("X-Client-Type","ANDROID")
-            put("X-Client-Version",clientVersion(BuildConfig.BUILD_TYPE!="release",BuildConfig.VERSION_NAME))
+            put("X-Client-Version",diagnosticVersion)
             put("X-Operation-Id",op)
         }
     }
