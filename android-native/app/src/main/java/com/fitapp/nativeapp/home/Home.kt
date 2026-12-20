@@ -48,8 +48,8 @@ fun Home(app:FitApp) {
     Refreshable(app) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val tight=overview && (maxHeight<675.dp || maxWidth<360.dp)
-            val gap=when { tight -> 6.dp; overview -> 10.dp; else -> 14.dp }
-            val top=when { tight -> 6.dp; overview -> 12.dp; else -> 20.dp }
+            val gap=if (overview) 6.dp else 14.dp
+            val top=if (overview) 1.dp else 20.dp
             val padding=when { tight -> 8.dp; overview -> 12.dp; else -> 16.dp }
             val height=constraints.maxHeight
             var before by remember { mutableIntStateOf(0) }
@@ -132,9 +132,12 @@ internal fun LastSession(
                 Column(Modifier.fillMaxWidth()) {
                     if(index>0) HorizontalDivider(color=LineColor)
                     Line(Modifier.padding(vertical=if(tight)4.dp else if(overview)6.dp else 9.dp)) {
-                        Label(row.name,Modifier.weight(1f),14)
-                        if(overview && row.pr) Label("PR",Modifier.semantics { contentDescription="本次刷新个人纪录" }
+                        Row(Modifier.weight(1f), verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Label(row.name,Modifier.weight(1f, fill=false),15)
+                            if(overview && row.pr) Label("PR",Modifier.semantics { contentDescription="本次刷新个人纪录" }
                             .background(Sun.copy(.14f),CircleShape).padding(horizontal=6.dp,vertical=1.dp),11,Sun,true)
+                        }
                         Num(row.value,size=15)
                     }
                 }

@@ -27,9 +27,9 @@ import kotlinx.coroutines.launch
 internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boolean) {
     var meal by rememberSaveable { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal=18.dp,vertical=padding)) {
+    Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal=CardInset,vertical=padding)) {
         Column(Modifier.fillMaxWidth().clickable { app.go("diet") },
-            Arrangement.spacedBy(if(tight) 5.dp else 12.dp)) {
+            Arrangement.spacedBy(if(tight) 3.dp else 5.dp)) {
             val kcal=data?.obj("totals")?.optDouble("kcal",0.0)?.roundToLong()
             val target=data?.obj("targets")?.optDouble("kcal")?.takeIf { it.isFinite() }?.roundToLong()?.takeIf { it>0 }
             Line {
@@ -40,7 +40,7 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
                 }
             }
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                Num(kcal?.countLabel() ?: "—",Modifier.alignByBaseline(),if(tight) 36 else 44)
+                Num(kcal?.countLabel() ?: "—",Modifier.alignByBaseline(),if(tight) 36 else 41)
                 Label("/ ${target?.countLabel() ?: "--"} 大卡",Modifier.alignByBaseline(),15,Muted)
             }
             Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Tint)) {
@@ -50,8 +50,8 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
             }
             if(data!=null) NutrientRows(data)
         }
-        val margin=if(tight) 5.dp else 10.dp
-        HorizontalDivider(Modifier.padding(vertical=margin),color=LineColor)
+        val margin=if(tight) 3.dp else 6.dp
+        HorizontalDivider(Modifier.padding(vertical=margin),color=LineColor.copy(alpha=.04f))
         Shortcuts(app) { key ->
             when(key) {
                 "water" -> if(!adding) {
