@@ -139,7 +139,7 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
                     Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink)
                 }
             }
-            Text(title, color = Ink, fontSize = if (back && title.length > 6) 21.sp else 31.sp,
+            Text(title, color = Ink, fontSize = if (back && title.length >= 10) 21.sp else 31.sp,
                 fontWeight = FontWeight.Bold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Line(content = actions)
         }

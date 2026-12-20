@@ -60,11 +60,13 @@ internal fun AgentPage(app:FitApp) {
             SelectionContainer { Label(origin,size=13,color=Muted) }
         }
         Glass {
-            Label("接口文档",bold=true)
             LoadLife(app,"agent-help",{app.text("/agent/docs")}) { doc ->
-                Chip("复制完整说明") {
-                    clipboard.setText(AnnotatedString("接口基址 $origin\n\n$doc"))
-                    app.toast("已复制，不含令牌")
+                Line {
+                    Label("接口文档",Modifier.weight(1f),bold=true)
+                    Chip("复制全文") {
+                        clipboard.setText(AnnotatedString("接口基址 $origin\n\n$doc"))
+                        app.toast("已复制，不含令牌")
+                    }
                 }
                 LifeMarkdown(app,doc)
             }
