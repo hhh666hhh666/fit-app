@@ -61,7 +61,8 @@ internal fun PlanEditor(app: FitApp, id: Long, live: Boolean) {
             }
         } else {
             TrainingLoad(app, id, { app.get("/plans/$id") as Obj }) { plan ->
-                PlanForm(app, plan.str("name"), plan.arr("exercises").objects().map(Move::plan), false) { name, moves ->
+                PlanForm(app, plan.str("name"), plan.arr("exercises").objects().map(Move::plan), false,
+                    delete = { app.delete("/plans/$id"); app.back() }) { name, moves ->
                     app.put("/plans/$id", planRequest(name, moves))
                     app.back()
                 }
@@ -73,6 +74,7 @@ internal fun PlanEditor(app: FitApp, id: Long, live: Boolean) {
 @Composable
 internal fun PlanForm(
     app: FitApp, title: String, original: List<Move>, live: Boolean,
+    delete: (suspend () -> Unit)? = null,
     commit: suspend (String, List<Move>) -> Unit
 ) {
     var name by rememberSaveable { mutableStateOf(title) }
@@ -87,9 +89,27 @@ internal fun PlanForm(
     val dirty = title != name || original != rows
     BackHandler(saving || dirty) { if (!saving) cancel = true }
     if (cancel) Confirm("放弃修改？", "尚未应用的调整将丢失。", { cancel = false }) { app.back() }
+    var removing by remember { mutableStateOf(false) }
     Glass {
+        Line {
+            Label(if (live) "本次训练名称" else "计划名称", Modifier.weight(1f), size = 13, color = Muted)
+            if (delete != null) Label("删除计划", Modifier.clickable(enabled = !saving) { removing = true }
+                .padding(10.dp), size = 13, color = Danger)
+        }
         Field(name, { name = it.take(if (live) 64 else 32) }, if (live) "本次训练名称" else "计划名称", Modifier.fillMaxWidth())
         if (live) Label("仅调整这次训练，已完成组和原计划不变。", size = 13, color = Muted)
+    }
+    if (removing && delete != null) {
+        Confirm("删除计划「$title」？", "将移入回收站，并移除周安排中的关联。历史记录保留。未保存的修改将丢失。",
+            { removing = false }) {
+            removing = false
+            if (!saving) {
+                saving = true
+                app.run {
+                    try { delete() } finally { saving = false }
+                }
+            }
+        }
     }
     Line {
         Label("${rows.size} 个动作 · 共 ${rows.sumOf { it.sets.size }} 组", Modifier.weight(1f), bold = true)

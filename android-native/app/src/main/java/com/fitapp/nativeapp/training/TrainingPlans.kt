@@ -103,7 +103,6 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
     var next by remember { mutableStateOf<Workout?>(null) }
     var busy by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf<TrainingState?>(null) }
-    var deletePlan by remember { mutableStateOf<Pair<Long, String>?>(null) }
 
     fun start(workout: Workout, current: TrainingState) {
         if (busy) return
@@ -172,6 +171,9 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
             }
         }
     }
+    if (!starting) {
+        Page(app, "训练计划", actions = { Chip("＋ 新建") { app.go("plan-edit") } }) { choices() }
+    }
     val conflict = next
     if (conflict != null) {
         val prior = state ?: return
@@ -198,43 +200,30 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
         Sheet("计划预览", ::closePreview) {
             TrainingLoad(app, id, { PlanChoice.read(app.get("/plans/$id") as Obj) }) { plan ->
                 Line {
-                    Label(plan.name, Modifier.weight(1f), size = 22, bold = true)
-                    if (!starting) {
-                        Label("删除计划", Modifier.clickable(enabled = !busy) {
-                            deletePlan = id to plan.name
-                        }.padding(12.dp), size = 13, color = Danger)
-                    } else Chip("编辑") { app.go("plan-edit", plan.id) }
+                    Label(plan.name, Modifier.weight(1f), size = 20, bold = true)
+                    if (starting) Chip("编辑") { app.go("plan-edit", plan.id) }
                 }
-                plan.moves.forEachIndexed { i, m ->
-                    Glass {
+                Label("${plan.moves.size} 个动作 · 开始前先看看练什么", size = 13, color = Muted)
+                Glass {
+                    plan.moves.forEachIndexed { i, m ->
+                        if (i > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
                         Line {
-                            Label("${i+1}  ${m.name}", Modifier.weight(1f), bold = true)
-                            m.circuit?.let { Label("循环 ${cycleLabel(it)}", color = Accent, size = 13) }
+                            Num((i+1).toString(), size = 13, color = Muted)
+                            Column(Modifier.weight(1f)) {
+                                Label(m.name, bold = true)
+                                Label(m.targets(), color = Muted, size = 13)
+                            }
+                            m.circuit?.let { Label("循环 ${cycleLabel(it)}", color = Muted, size = 13) }
                         }
-                        Label(m.targets(), color = Muted, size = 13)
                     }
                 }
                 Action("开始训练", Modifier.fillMaxWidth(), !busy && plan.moves.isNotEmpty()) {
                     request(Workout(plan.name, 0L, plan.moves.map { it.asSessionMove() }, plan.id, previousVolume = comparison))
                 }
-                Chip("先不练", modifier = Modifier.fillMaxWidth(), onClick = ::closePreview)
             }
-            deletePlan?.takeIf { it.first == id }?.let { (target, name) ->
-                Confirm("删除计划「$name」？", "将移入回收站，并移除周安排中的关联。历史记录保留。",
-                    { deletePlan = null }) {
-                    deletePlan = null
-                    if (!busy) {
-                        busy = true
-                        app.run {
-                            try { app.delete("/plans/$target"); preview = 0L } finally { busy = false }
-                        }
-                    }
-                }
-            }
+            Chip("先不练", modifier = Modifier.fillMaxWidth(), onClick = ::closePreview)
         }
     } else if (starting) {
         Sheet("选择训练计划", { app.back() }) { choices() }
-    } else {
-        Page(app, "训练计划", actions = { Chip("＋ 新建") { app.go("plan-edit") } }) { choices() }
     }
 }

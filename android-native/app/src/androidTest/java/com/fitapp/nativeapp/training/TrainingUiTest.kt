@@ -28,6 +28,19 @@ class TrainingUiTest {
 
     private fun field(text: String) = compose.onNode(hasSetTextAction() and hasText(text))
 
+    @Test fun cancellingPlanDeletionPreservesTheEdit() {
+        var deletes = 0
+        render { app ->
+            PlanForm(app, "原计划", emptyList(), false, delete = { deletes++ }) { _, _ -> }
+        }
+        field("原计划").performTextReplacement("未保存修改")
+        compose.onNodeWithText("删除计划").performClick()
+        compose.onNodeWithText("删除计划「原计划」？").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        field("未保存修改").assertExists()
+        compose.runOnIdle { assertEquals(0, deletes) }
+    }
+
     @Test fun completeSetsInOrderThenUndoFromFirst() {
         val move = Move(null, "卧推", "chest", sets = listOf(Lift(), Lift("22", "6")))
         var session by mutableStateOf(Workout("测试", 1000L, listOf(move)))
