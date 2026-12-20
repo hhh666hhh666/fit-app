@@ -58,8 +58,7 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
                     adding=true
                     app.run {
                         try {
-                            val step=(app.get("/settings") as Obj).optInt("waterStepMl",250)
-                            app.post("/diet/water",json("date" to day.toString(),"delta" to step))
+                            val step=app.quickDrink(day.toString())
                             app.toast("饮水 +$step ml")
                         } finally { adding=false }
                     }

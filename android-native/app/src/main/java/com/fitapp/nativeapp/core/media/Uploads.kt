@@ -85,9 +85,7 @@ private fun FitApp.drain() {
             val dir=File(context.cacheDir,"sending/"+java.util.UUID.randomUUID())
             try {
                 val album=item.path.startsWith("/diet/photos") || item.path=="/diary/photos"
-                // Another upload may invalidate the dashboard cache while this task is preparing.
-                // Read settings independently so that the write itself never needs a retry.
-                val settings=if(album) request("GET","/settings") as Obj else null
+                val settings=if(album) actionSettings() else null
                 val body=withContext(Dispatchers.IO) {
                     check(dir.mkdirs()) { "请检查存储空间" }
                     prepare(context,item,settings,dir) { n ->

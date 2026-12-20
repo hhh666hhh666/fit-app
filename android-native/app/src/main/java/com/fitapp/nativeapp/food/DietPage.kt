@@ -187,6 +187,16 @@ private fun MealsCard(app: FitApp, day: Obj, today: Boolean, open: (String) -> U
     }
 }
 
+internal suspend fun FitApp.quickDrink(date:String):Int {
+    val step=actionSettings().optInt("waterStepMl",250)
+    post("/diet/water",json("date" to date,"delta" to step))
+    return step
+}
+
+internal suspend fun FitApp.saveWaterStep(step:Int) {
+    put("/settings",actionSettings().put("waterStepMl",step))
+}
+
 @Composable
 private fun WaterControls(app: FitApp, date: String, water: Obj, show: Boolean = false) {
     var expanded by rememberSaveable(date) { mutableStateOf(show) }
@@ -221,8 +231,7 @@ private fun WaterControls(app: FitApp, date: String, water: Obj, show: Boolean =
             Action("保存", enabled = !busy && (newStep?.toIntOrNull() ?: 0) in 10..2000) {
                 val n = newStep?.toIntOrNull() ?: return@Action
                 execute {
-                    val fresh = app.get("/settings") as Obj
-                    app.put("/settings", Obj(fresh.toString()).put("waterStepMl", n))
+                    app.saveWaterStep(n)
                     newStep = null
                 }
             }

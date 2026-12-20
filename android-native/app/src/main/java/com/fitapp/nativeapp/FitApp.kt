@@ -231,6 +231,10 @@ class FitApp(val context:Context) {
             throw err
         }
     }
+    // Cache-backed reads belong to UI loaders that restart on revision changes.
+    // One-shot actions must survive unrelated writes but still respect session cancellation.
+    internal suspend fun actionSettings() = request("GET","/settings") as Obj
+
     suspend fun get(path:String):Any? {
         if(path !in cachedRoutes) return request("GET",path)
         val key="cache:${BuildConfig.VERSION_CODE}:$day:$path"

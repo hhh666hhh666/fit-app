@@ -42,6 +42,25 @@ class LocalRoundTripTest {
         try { block() } finally { ui.runOnUiThread { app.logout() } }
     }
 
+    @Test fun singleReadsSurviveConcurrentRefresh()=fixture {
+        main {
+            // Start on Main and invalidate before the suspended response can return to Main.
+            suspend fun <T> duringRefresh(action:suspend ()->T):T = coroutineScope {
+                val pending=async(start=CoroutineStart.UNDISPATCHED) { action() }
+                check(!pending.isCompleted)
+                refresh()
+                pending.await()
+            }
+            val expectedAdmin=(request("GET","/account") as Obj).optBoolean("admin")
+            check(duringRefresh { readChangesAdmin() }==expectedAdmin)
+            duringRefresh { saveWaterStep(375) }
+            check(actionSettings().getInt("waterStepMl")==375)
+            val date=day.toString()
+            check(duringRefresh { quickDrink(date) }==375)
+            check((get("/diet?date=$date") as Obj).getJSONObject("water").getInt("ml")==375)
+        }
+    }
+
     @Test fun trainingBodyDiaryAndTabs()=fixture {
         var exerciseId=0L
         var foodId=0L

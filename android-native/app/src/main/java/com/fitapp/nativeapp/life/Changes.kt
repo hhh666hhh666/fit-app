@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import java.time.*
+import kotlinx.coroutines.CancellationException
 
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -110,6 +111,26 @@ private fun notes(app:FitApp) = remember {
     app.context.assets.open("CHANGELOG.md").bufferedReader().use { parseNotes(it.readText()) }
 }
 
+internal suspend fun FitApp.readChangesAdmin():Boolean =
+    (request("GET","/account") as Obj).optBoolean("admin")
+
+private enum class Access { LOADING, REGULAR, ADMIN, FAILED }
+
+@Composable
+private fun changesAccess(app:FitApp,attempt:Int):Access {
+    var access by remember(app.epoch,attempt) { mutableStateOf(Access.LOADING) }
+    LaunchedEffect(app.epoch,attempt) {
+        access=try {
+            if(app.readChangesAdmin()) Access.ADMIN else Access.REGULAR
+        } catch(e:CancellationException) {
+            throw e
+        } catch(_:Exception) {
+            Access.FAILED
+        }
+    }
+    return access
+}
+
 @Composable
 fun AutoChanges(app:FitApp) {
     val all=notes(app)
@@ -122,14 +143,13 @@ fun AutoChanges(app:FitApp) {
     if(end in 0..start) return
     val unseen=all.subList(start,if(end<0) start+1 else end)
     val close={ app.setPref(SEEN,current) }
-    var admin by remember(app.userId) { mutableStateOf(false) }
-    LaunchedEffect(app.userId) {
-        admin=runCatching { (app.get("/account") as Obj).optBoolean("admin") }.getOrDefault(false)
-    }
+    var attempt by remember { mutableIntStateOf(0) }
+    val access=changesAccess(app,attempt)
     Sheet("这次更新了什么",{close()}) {
+        if(access==Access.FAILED) Chip("账号信息读取失败，重试") { attempt++ }
         unseen.forEach {
             Num("v${it.number}",size=17)
-            LifeMarkdown(app,it.body(admin && app.pref(DEV)!="off"))
+            LifeMarkdown(app,it.body(access==Access.ADMIN && app.pref(DEV)!="off"))
         }
         Action("知道了",Modifier.fillMaxWidth()) { close() }
     }
@@ -138,15 +158,15 @@ fun AutoChanges(app:FitApp) {
 @Composable
 internal fun ChangesPage(app:FitApp) {
     val all=notes(app)
-    var admin by remember(app.userId) { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    val access=changesAccess(app,attempt)
+    val admin=access==Access.ADMIN
     val dev=admin && app.pref(DEV)!="off"
-    LaunchedEffect(app.userId) {
-        app.setPref(SEEN,BuildConfig.VERSION_NAME.substringBefore('-'))
-        admin=runCatching { (app.get("/account") as Obj).optBoolean("admin") }.getOrDefault(false)
-    }
+    LaunchedEffect(app.userId) { app.setPref(SEEN,BuildConfig.VERSION_NAME.substringBefore('-')) }
     Page(app,"更新日志",actions={
         if(admin) Chip("开发细节",dev) { app.setPref(DEV,if(dev)"off" else "on") }
     }) {
+        if(access==Access.FAILED) Chip("账号信息读取失败，重试") { attempt++ }
         all.forEachIndexed { i,release ->
             var show by rememberSaveable(release.number) { mutableStateOf(i==0) }
             Glass(onClick={show=!show}) {
