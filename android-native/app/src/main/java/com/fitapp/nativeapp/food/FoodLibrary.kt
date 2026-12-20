@@ -9,6 +9,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -22,8 +24,7 @@ internal fun FoodLibrary(app: FitApp) {
     var deleting by remember { mutableStateOf<Obj?>(null) }
     var combo by remember { mutableStateOf<Obj?>(null) }
     Page(app,"食物库",actions = {
-        if (!combos) Chip("识别营养表") { app.go("food-edit", arg = "recognize") }
-        Chip("新增", true) { if (combos) combo = Obj() else app.go("food-edit") }
+        Chip("＋ 新增") { if (combos) combo = Obj() else app.go("food-edit") }
     }) {
         Segments(listOf("食物","组合"),if(combos)1 else 0,Modifier.fillMaxWidth()) { combos=it==1 }
         if (combos) {
@@ -47,8 +48,9 @@ internal fun FoodLibrary(app: FitApp) {
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Field(query, { query = it }, "搜索食物、别名或拼音首字母",Modifier.fillMaxWidth())
                 FoodStrip {
-                    Chip("导入") { dialog = "导入" }
-                    Chip("导出") { dialog = "导出" }
+                    Chip("拍照识别") { app.go("food-edit", arg = "recognize") }
+                    Chip("导入 JSON") { dialog = "导入" }
+                    Chip("导出 JSON") { dialog = "导出" }
                     Chip("识别记录") { app.go("recognition-log") }
                 }
             }
@@ -142,7 +144,27 @@ internal fun FoodDetail(app: FitApp, id: Long) {
             app.run { app.post("/foods/$id/view") }
         }
     }
-    Page(app,"食物详情") {
+    var favorite by remember(id) { mutableStateOf<Boolean?>(null) }
+    var updating by remember { mutableStateOf(false) }
+    Page(app, "食物详情", actions = {
+        favorite?.let { starred ->
+            androidx.compose.material3.IconButton(enabled = !updating, onClick = {
+                if (!updating) {
+                    updating = true
+                    app.run {
+                        try {
+                            app.put("/foods/$id/favorite?favorite=${!starred}")
+                            favorite = !starred
+                        } finally { updating = false }
+                    }
+                }
+            }) {
+                Label(if (starred) "★" else "☆", Modifier.semantics {
+                    contentDescription = if (starred) "取消收藏" else "收藏"
+                }, size = 24, color = if (starred) Accent else Ink)
+            }
+        }
+    }) {
         NutritionLoad(app,id,request = { app.get("/foods/$id") as Obj }) { food ->
             val preset = food.optBoolean("preset")
             val archived = food.optBoolean("archived")
@@ -151,7 +173,11 @@ internal fun FoodDetail(app: FitApp, id: Long) {
             val grams = portionWeight(raw,portions,serving)
             val ratio = grams?.div(100)
             Glass {
-                FoodLine(app, food,{})
+                LaunchedEffect(food) { favorite = food.optBoolean("favorite") }
+                Label(food.str("name"), size = 21, bold = true)
+                Label(if (preset) "来源：系统预置（只读）" else "来源：自定义", size = 13, color = Muted)
+                Label(if (grams == null) "请选择有效份量" else "以下数值为每 ${grams.foodNumber()}$unit",
+                    size = 13, color = Muted)
                 if (food.str("imageKey").isNotBlank()) {
                     Photo(app,"/foods/$id/image?kind=full&v=${Uri.encode(food.str("imageKey"))}",
                         Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)))
@@ -160,11 +186,6 @@ internal fun FoodDetail(app: FitApp, id: Long) {
                 if (aliases.isNotEmpty()) Label("别名 · ${aliases.joinToString("、")}",color=Muted)
                 if (food.str("category").isNotBlank()) Label(food.str("category"))
                 if (archived) Label("预置已下架，可以复制一份留用或移除。",color=Muted)
-                Line {
-                    if (!preset) Chip("编辑",true) { app.go("food-edit",id) }
-                    else Chip("复制为自定义",true) { app.go("food-edit",id,"copy") }
-                    if (!preset || archived) Chip("删除") { deleting = true }
-                }
             }
             Glass {
                 Label("营养换算",bold=true)
@@ -202,6 +223,11 @@ internal fun FoodDetail(app: FitApp, id: Long) {
                     Label(group, bold = true)
                     values(present)
                 }
+            }
+            Line {
+                if (!preset) Chip("编辑") { app.go("food-edit",id) }
+                else Chip("复制为自定义") { app.go("food-edit",id,"copy") }
+                if (!preset || archived) Chip("删除") { deleting = true }
             }
             if (deleting) Confirm("删除食物", "「${food.str("name")}」将移入回收站，历史餐次仍保留。",
                 { deleting=false }) {

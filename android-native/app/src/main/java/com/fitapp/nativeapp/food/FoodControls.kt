@@ -18,6 +18,9 @@ import android.app.TimePickerDialog
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.RamenDining
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -160,23 +163,19 @@ internal fun FoodLine(
             Photo(app, "/foods/$id/image?kind=thumb&v=${Uri.encode(key)}",
                 Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)))
         } else {
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(Wash), contentAlignment = Alignment.Center) {
-                Label(food.str("name").take(1), color = Accent, bold = true)
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Tint), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.RamenDining, null, Modifier.size(22.dp), tint = Muted)
             }
         }
         Column(Modifier.weight(1f)) {
             Label(food.str("name"), bold = true)
             if (extra.isNotBlank()) Label(extra, size = 12, color = Muted)
-            Label("${food.amount("kcal", 0)} 大卡 / 100$unit", size = 13, color = Muted)
+            Label("每 100$unit", size = 12, color = Muted)
             Label(food.nutritionProfile(), size = 12, color = Muted)
         }
-        if (onAdd != null) {
-            Chip("＋", true) { onAdd() }
-        } else if (id > 0) {
-            val starred = food.optBoolean("favorite")
-            Label(if (starred) "★" else "☆", Modifier.clickable {
-                app.run { app.put("/foods/$id/favorite?favorite=${!starred}") }
-            }.padding(8.dp), size = 23, color = if (starred) Accent else Muted)
+        Column(horizontalAlignment = Alignment.End) {
+            Num("${food.amount("kcal", 0)} 大卡", size = 14)
+            if (onAdd != null) Chip("＋", true) { onAdd() }
         }
     }
 }
