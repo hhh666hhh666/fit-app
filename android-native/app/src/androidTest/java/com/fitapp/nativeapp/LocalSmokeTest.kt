@@ -33,7 +33,7 @@ class LocalSmokeTest {
         fields[1].performTextInput(UUID.randomUUID().toString().take(16))
         ui.onAllNodesWithText("注册").onLast().performScrollTo().performClick()
         awaitText("知道了")
-        ui.onNodeWithText("知道了").performScrollTo().performClick()
+        ui.onNodeWithText("知道了").assertIsDisplayed().performClick()
         awaitText("上次训练")
         ui.onNodeWithText("我的").performClick()
         awaitText("训练计划")

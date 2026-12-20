@@ -28,7 +28,10 @@ internal fun AgentPage(app:FitApp) {
         LoadLife(app,refresh,{ app.get("/agent/token") as Obj }) { status ->
             val exists=status.optBoolean("exists")
             Glass {
-                Label("令牌",bold=true)
+                Line {
+                    Label("令牌",Modifier.weight(1f),bold=true)
+                    if(!busy) Chip("刷新") { refresh++ }
+                }
                 Label(when {
                     !exists -> "还没有令牌"
                     status.str("lastUsedAt").isBlank() -> "已生成，尚未使用"
@@ -38,7 +41,6 @@ internal fun AgentPage(app:FitApp) {
                 Line {
                     Action(if(exists) "重新生成" else "生成令牌",enabled=!busy) { action="生成" }
                     if(exists && !busy) Chip("吊销") { action="吊销" }
-                    if(!busy) Chip("刷新") { refresh++ }
                 }
             }
         }
@@ -52,10 +54,13 @@ internal fun AgentPage(app:FitApp) {
         }
         Glass {
             Line {
-                Label("接口说明",Modifier.weight(1f),bold=true)
+                Label("接口基址",Modifier.weight(1f),bold=true)
                 Chip("复制基址") { clipboard.setText(AnnotatedString(origin)); app.toast("已复制") }
             }
-            Label(origin,size=13,color=Muted)
+            SelectionContainer { Label(origin,size=13,color=Muted) }
+        }
+        Glass {
+            Label("接口文档",bold=true)
             LoadLife(app,"agent-help",{app.text("/agent/docs")}) { doc ->
                 Chip("复制完整说明") {
                     clipboard.setText(AnnotatedString("接口基址 $origin\n\n$doc"))
@@ -145,13 +150,17 @@ fun AutoChanges(app:FitApp) {
     val close={ app.setPref(SEEN,current) }
     var attempt by remember { mutableIntStateOf(0) }
     val access=changesAccess(app,attempt)
-    Sheet("这次更新了什么",{close()}) {
+    Sheet("这次更新了什么",{close()}, footer = {
+        Line(Modifier.fillMaxWidth().padding(vertical=12.dp)) {
+            Chip("查看历史") { close(); app.go("changelog") }
+            Action("知道了",Modifier.weight(1f)) { close() }
+        }
+    }) {
         if(access==Access.FAILED) Chip("账号信息读取失败，重试") { attempt++ }
         unseen.forEach {
             Num("v${it.number}",size=17)
             LifeMarkdown(app,it.body(access==Access.ADMIN && app.pref(DEV)!="off"))
         }
-        Action("知道了",Modifier.fillMaxWidth()) { close() }
     }
 }
 
