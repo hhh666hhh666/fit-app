@@ -23,13 +23,13 @@ internal fun FoodLibrary(app: FitApp) {
     var dialog by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<Obj?>(null) }
     var combo by remember { mutableStateOf<Obj?>(null) }
-    Page(app,"食物库",actions = {
-        Chip("＋ 新增") { if (combos) combo = Obj() else app.go("food-edit") }
+    Page(app, if (combos) "食物组合" else "食物库", actions = {
+        Chip(if (combos) "＋ 新建" else "＋ 新增") { if (combos) combo = Obj() else app.go("food-edit") }
     }) {
         Segments(listOf("食物","组合"),if(combos)1 else 0,Modifier.fillMaxWidth()) { combos=it==1 }
         if (combos) {
             NutritionLoad(app,"combos",request = { (app.get("/combos") as Arr).objects() }) { rows ->
-                if (rows.isEmpty()) Glass { Label("还没有组合。把常吃的几样食物存成一份，下次就能一起加入。") }
+                if (rows.isEmpty()) EmptyCard("还没有组合", "点右上角「新建」，或在记录一餐时点「存为组合」。")
                 rows.forEach { c ->
                     Glass {
                         Line {
@@ -44,6 +44,7 @@ internal fun FoodLibrary(app: FitApp) {
                     }
                 }
             }
+            Label("组合包含多种食物和各自的固定克数。记餐时可以整份加入，修改组合不影响已保存的记录。", size=13, color=Muted)
         } else {
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Field(query, { query = it }, "搜索食物、别名或拼音首字母",Modifier.fillMaxWidth())
