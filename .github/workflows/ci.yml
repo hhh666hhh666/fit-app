@@ -131,7 +131,8 @@ jobs:
 
   android-native:
     name: Android 原生 · 单测、Lint 与 Debug 构建
-    runs-on: ubuntu-latest
+    # 26.04 的精简镜像不带 Android 命令行工具。
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -146,7 +147,10 @@ jobs:
             android-native/gradle/wrapper/gradle-wrapper.properties
             android-native/gradle.properties
       - name: 准备 Android SDK
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-34/android.jar" || ! -x "$ANDROID_HOME/build-tools/34.0.0/aapt2" ]]; then
+            sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          fi
       - name: 原生客户端检查
         working-directory: android-native
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
