@@ -73,7 +73,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
     val busy=d.saving
     val issue=d.uncertain && !busy
     Page(app,if(id==0L) "写日记" else d.at.toLocalDate().toString(),actions={
-        if (!busy) Segments(listOf("编辑","预览"), if(edit) 0 else 1) { edit = it == 0 }
+        if (!busy) HeaderSegments(listOf("编辑","预览"), if(edit) 0 else 1) { edit = it == 0 }
     }, dock = {
         if (!busy && (edit || d.dirty)) Column(Modifier.fillMaxWidth().padding(horizontal = PageGutter),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {

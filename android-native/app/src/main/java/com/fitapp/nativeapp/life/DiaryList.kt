@@ -2,6 +2,7 @@ package com.fitapp.nativeapp
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,18 +43,23 @@ internal fun DiaryList(app:FitApp) {
     Page(app,"日记",onBack=::leave,actions={
         if(selected.isNotEmpty()) Chip("取消") { selected=emptySet() }
         else if (q.isBlank()) {
-            Chip("‹", modifier = Modifier.semantics { contentDescription = "上个月" }) {
-                date=month.minusMonths(1).toString()
-                page=0
-            }
-            Num("${month.year} 年 ${month.monthValue} 月",size=16)
-            if (month < now) Chip("›", modifier = Modifier.semantics { contentDescription = "下个月" }) {
-                date=month.plusMonths(1).toString()
-                page=0
+            Line(Modifier.heightIn(min = 54.dp)) {
+                Row(Modifier.glassFrame(CircleShape, FloatFrost),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Label("‹", Modifier.semantics { contentDescription = "上个月" }
+                        .clickable { date=month.minusMonths(1).toString(); page=0 }
+                        .padding(horizontal=14.dp, vertical=7.dp), size=18)
+                    Num("${month.year}年${month.monthValue}月",size=14)
+                    val canAdvance = month < now
+                    Label("›", Modifier.semantics { contentDescription = "下个月" }
+                        .clickable(enabled = canAdvance) { date=month.plusMonths(1).toString(); page=0 }
+                        .padding(horizontal=14.dp, vertical=7.dp), size=18,
+                        color=if(canAdvance) Ink else Muted.copy(alpha=.48f))
+                }
             }
         }
     }) {
-        if (selected.isEmpty()) PageAction("写日记") { app.go("diary-entry") }
+        if (selected.isEmpty()) PageAction("写一篇") { app.go("diary-entry") }
         if(selected.isEmpty() && (hasDraft || writing?.dirty==true)) Glass(onClick={app.go("diary-entry")}) {
             Label("继续上次未保存的日记  ›",color=Accent,bold=true)
         }

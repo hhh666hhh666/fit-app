@@ -180,6 +180,12 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
     }
 }
 
+@Composable internal fun HeaderSegments(labels: List<String>, selected: Int, change: (Int) -> Unit) {
+    Box(Modifier.heightIn(min = 60.dp), contentAlignment = Alignment.Center) {
+        Segments(labels, selected, change = change)
+    }
+}
+
 @Composable internal fun Segments(labels:List<String>,selected:Int,modifier:Modifier=Modifier,change:(Int)->Unit) {
     Row(modifier.glassFrame(CircleShape).padding(4.dp)) {
         labels.forEachIndexed { index,label ->
