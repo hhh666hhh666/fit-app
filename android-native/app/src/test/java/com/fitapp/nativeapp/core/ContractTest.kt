@@ -55,6 +55,22 @@ class ContractTest {
         assertEquals("dev",clientVersion(false,"0.1.0-debug"))
     }
 
+    @Test fun idleConnectionIsRetiredBeforeTheNextRequest() {
+        MockWebServer().use { server ->
+            val transport = Transport(server.url("/api").toString(), idleSeconds = 1)
+            fun read(): Int {
+                server.enqueue(MockResponse().setBody("""{"code":0,"data":1}"""))
+                runBlocking { transport.execute("sample", "GET", "/plans", null, "test") }
+                return server.takeRequest().sequenceNumber
+            }
+            assertEquals(0, read())
+            assertEquals(1, read())
+            Thread.sleep(1600)
+            assertEquals(0, read())
+            assertEquals(3, server.requestCount)
+        }
+    }
+
     @Test fun lostResponsesAreNotReplayedAndExplicitReadCanRecover() {
         MockWebServer().use { server ->
             val transport = Transport(server.url("/api").toString())
