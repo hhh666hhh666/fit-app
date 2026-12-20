@@ -73,9 +73,18 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
     val busy=d.saving
     val issue=d.uncertain && !busy
     Page(app,if(id==0L) "写日记" else d.at.toLocalDate().toString(),actions={
-        if(!busy) {
-            Chip(if(edit)"预览" else "编辑") { edit=!edit }
-            if(!issue && (edit || d.dirty)) Chip("保存",true) { d.save() }
+        if (!busy) Segments(listOf("编辑","预览"), if(edit) 0 else 1) { edit = it == 0 }
+    }, dock = {
+        if (!busy && (edit || d.dirty)) Column(Modifier.fillMaxWidth().padding(horizontal = PageGutter),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Line {
+                Box(Modifier.weight(1f)) {
+                    if (edit) DateLine(d.at) { d.at=it; d.changed() }
+                    else Label(d.at.toString().replace('T',' '), color=Muted, size=13)
+                }
+                if (!issue) Chip("保存", true) { d.save() }
+            }
+            if (edit) EditorTools(app,d)
         }
     }) {
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
@@ -93,9 +102,19 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             Label("本机保存失败",Modifier.weight(1f),color=Danger)
             Chip("重试") { d.changed() }
         }
-        if(edit && !busy) Editor(app,d)
+        if(edit && !busy) Glass {
+            Field(d.title,{ if(it.length<=50) { d.title=it; d.changed() } else app.toast("标题最多 50 字") },
+                "标题（可选）",Modifier.fillMaxWidth())
+            OutlinedTextField(d.value,{d.edit(it)},Modifier.fillMaxWidth().heightIn(240.dp,440.dp),
+                placeholder={ Label("记下今天的事…",color=Muted) },
+                colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=androidx.compose.ui.graphics.Color.Transparent,
+                    unfocusedBorderColor=androidx.compose.ui.graphics.Color.Transparent,
+                    focusedTextColor=Ink,unfocusedTextColor=Ink,cursorColor=Accent))
+            Label("${d.value.text.length} / 20000",size=12,
+                color=if(d.value.text.length>20000) Danger else Muted)
+        }
         else Glass {
-            Label(d.at.toString().replace('T',' '),color=Muted,size=13)
+            if (!d.dirty || busy) Label(d.at.toString().replace('T',' '),color=Muted,size=13)
             if(d.title.isNotBlank()) Label(d.title,bold=true,size=21)
             if(d.value.text.isBlank() && d.title.isBlank()) Label("还没写内容",color=Muted)
             LifeMarkdown(app,d.value.text,diary=true)
@@ -116,7 +135,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
 }
 
 @Composable
-private fun Editor(app:FitApp,d:Draft) {
+private fun EditorTools(app:FitApp,d:Draft) {
     var sheet by rememberSaveable { mutableStateOf("") }
     fun open(name:String) {
         d.picker?.let(d.positions::remove)
@@ -150,26 +169,15 @@ private fun Editor(app:FitApp,d:Draft) {
             }
         }
     }
-    Glass {
-        DateLine(d.at) { d.at=it; d.changed() }
-        Field(d.title,{ if(it.length<=50) { d.title=it; d.changed() } else app.toast("标题最多 50 字") },
-            "标题（可选）",Modifier.fillMaxWidth())
-        LifeOptions {
-            Chip("图片",true) { open("图片") }
-            Chip("引用记录") { open("引用记录") }
-            formats.forEach { op ->
-                Chip(op) {
-                    if(op=="分割线") d.insert(d.positions.track(d.value.selection.min),"---")
-                    else d.edit(formatSelection(d.value,op))
-                }
+    LifeOptions {
+        Chip("图片",true) { open("图片") }
+        Chip("引用记录") { open("引用记录") }
+        formats.forEach { op ->
+            Chip(op) {
+                if(op=="分割线") d.insert(d.positions.track(d.value.selection.min),"---")
+                else d.edit(formatSelection(d.value,op))
             }
         }
-        OutlinedTextField(d.value,{d.edit(it)},Modifier.fillMaxWidth().heightIn(240.dp,440.dp),
-            placeholder={ Label("记下今天的事…",color=Muted) },
-            colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Accent,unfocusedBorderColor=LineColor,
-                focusedTextColor=Ink,unfocusedTextColor=Ink,cursorColor=Accent))
-        Label("${d.value.text.length} / 20000",size=12,
-            color=if(d.value.text.length>20000) Danger else Muted)
     }
     when(sheet) {
         "图片" -> Sheet("插入图片",::dismiss) {

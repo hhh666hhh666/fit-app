@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import java.time.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -38,19 +40,24 @@ internal fun DiaryList(app:FitApp) {
     }
     BackHandler(selected.isNotEmpty()) { leave() }
     Page(app,"日记",onBack=::leave,actions={
-        Chip(if(selected.isNotEmpty())"取消" else "写日记",selected.isEmpty()) {
-            if(selected.isNotEmpty()) selected=emptySet() else app.go("diary-entry")
+        if(selected.isNotEmpty()) Chip("取消") { selected=emptySet() }
+        else if (q.isBlank()) {
+            Chip("‹", modifier = Modifier.semantics { contentDescription = "上个月" }) {
+                date=month.minusMonths(1).toString()
+                page=0
+            }
+            Num("${month.year} 年 ${month.monthValue} 月",size=16)
+            if (month < now) Chip("›", modifier = Modifier.semantics { contentDescription = "下个月" }) {
+                date=month.plusMonths(1).toString()
+                page=0
+            }
         }
     }) {
+        if (selected.isEmpty()) PageAction("写日记") { app.go("diary-entry") }
         if(selected.isEmpty() && (hasDraft || writing?.dirty==true)) Glass(onClick={app.go("diary-entry")}) {
             Label("继续上次未保存的日记  ›",color=Accent,bold=true)
         }
         Field(q,{q=it; selected=emptySet(); page=0},"搜索全部日记",Modifier.fillMaxWidth())
-        if(q.isBlank()) Line {
-            Chip("上月") { date=month.minusMonths(1).toString(); page=0; selected=emptySet() }
-            Num("${month.year} 年 ${month.monthValue} 月",Modifier.weight(1f),size=18)
-            if(month<now) Chip("下月") { date=month.plusMonths(1).toString(); page=0; selected=emptySet() }
-        }
         LoadLife(app, Triple(date,q,page),{
             if(q.isNotBlank()) delay(250)
             (app.get("/diary?month=$month&keyword=${Uri.encode(q.trim())}&limit=21&offset=${page*20}") as Arr).objects()

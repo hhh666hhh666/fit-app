@@ -118,7 +118,8 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
 }
 
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
-                     onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
+                     onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,
+                     dock:(@Composable ()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     val slot = remember { PageFooter() }
     Column(Modifier.fillMaxSize()) {
         Line(Modifier.fillMaxWidth().padding(start=if(back) 9.dp else 25.dp,end=PageGutter,top=if(back) 16.dp else 27.dp,bottom=10.dp)) {
@@ -128,12 +129,13 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
                 maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             actions()
         }
+        dock?.invoke()
         CompositionLocalProvider(LocalPageFooter provides if (footer == null) slot else null) {
-        Box(Modifier.weight(1f)) { Refreshable(app) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start=PageGutter,end=PageGutter,bottom=36.dp,top=4.dp),
-                verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
-        } }
+            Box(Modifier.weight(1f)) { Refreshable(app) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(start=PageGutter,end=PageGutter,bottom=36.dp,top=4.dp),
+                    verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
+            } }
         }
         val bottom = footer ?: slot.content
         if (bottom != null) Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp)
