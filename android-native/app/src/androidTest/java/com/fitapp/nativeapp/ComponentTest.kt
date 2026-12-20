@@ -1,6 +1,9 @@
 package com.fitapp.nativeapp
 
 import android.net.Uri
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.*
@@ -10,6 +13,18 @@ import org.junit.*
 
 class ComponentTest {
     @get:Rule val ui=createComposeRule()
+
+    @Test fun trendLabelsFollowVisibleDataAndIgnoreMissingValues() {
+        var values by mutableStateOf(listOf(999f,72.5f,68f)+List(28){Float.NaN})
+        ui.setContent { FitTheme { Trend(values,Modifier.height(180.dp),unit=" kg") } }
+        ui.onNodeWithText("72.5 kg").assertIsDisplayed()
+        ui.onNodeWithText("68 kg").assertIsDisplayed()
+        ui.onNodeWithText("999 kg").assertDoesNotExist()
+        ui.runOnIdle { values=listOf(70f,70f,Float.NaN) }
+        ui.onNodeWithText("70 kg").assertIsDisplayed()
+        ui.runOnIdle { values=listOf(Float.NaN) }
+        ui.onNodeWithText("暂无记录").assertIsDisplayed()
+    }
 
     @Test fun themeAndScanStayConsistentInSheets() {
         val app=(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
