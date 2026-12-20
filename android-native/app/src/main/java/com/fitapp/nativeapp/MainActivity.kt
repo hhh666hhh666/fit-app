@@ -108,7 +108,7 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
     var pass by remember(register) { mutableStateOf("") }
     val width = LocalConfiguration.current.screenWidthDp.dp
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-        .padding(horizontal = 21.dp).padding(top = (width * .32f).coerceAtMost(128.dp), bottom = 34.dp),
+        .padding(horizontal = 21.dp).padding(top = (width * .305f).coerceAtMost(122.dp), bottom = 34.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(33.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("fit-app",fontFamily=Digits,fontSize=41.sp,lineHeight=46.sp,fontWeight=FontWeight.ExtraBold,color=Ink)
@@ -130,7 +130,7 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
             LoginField("密码",pass,"至少 6 位",password=true,enabled=!waiting) { pass=it.take(64) }
             if(error.isNotBlank()) Label(error,color=Danger,size=13)
             Action(if(waiting)"请稍候…" else if(register)"注册" else "登录",
-                Modifier.fillMaxWidth().padding(top=8.dp).heightIn(min=54.dp),!waiting) { submit(pass) }
+                Modifier.fillMaxWidth().padding(top=14.dp).heightIn(min=54.dp),!waiting) { submit(pass) }
             Text(AccessNotice, color=Muted, fontSize=15.sp, lineHeight=23.sp)
         }
     }
