@@ -96,8 +96,30 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
     }
 }
 
+// A form may be created only after its data loads. Register its primary action
+// for the lifetime of that composition, keeping the latest input in the callback.
+private class PageFooter {
+    var content by mutableStateOf<(@Composable () -> Unit)?>(null)
+}
+
+private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
+
+@Composable internal fun PageAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val footer = LocalPageFooter.current
+    if (footer == null) {
+        Action(text, Modifier.fillMaxWidth(), enabled, onClick)
+        return
+    }
+    val current by rememberUpdatedState(onClick)
+    DisposableEffect(footer, text, enabled) {
+        footer.content = { Action(text, Modifier.fillMaxWidth(), enabled) { current() } }
+        onDispose { footer.content = null }
+    }
+}
+
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
                      onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
+    val slot = remember { PageFooter() }
     Column(Modifier.fillMaxSize()) {
         Line(Modifier.fillMaxWidth().padding(start=if(back) 9.dp else 25.dp,end=PageGutter,top=if(back) 16.dp else 27.dp,bottom=10.dp)) {
             if(back) IconButton(onClick=onBack) { Icon(Icons.Rounded.ChevronLeft,"返回",tint=Ink) }
@@ -106,13 +128,16 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
                 maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             actions()
         }
+        CompositionLocalProvider(LocalPageFooter provides if (footer == null) slot else null) {
         Box(Modifier.weight(1f)) { Refreshable(app) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(start=PageGutter,end=PageGutter,bottom=36.dp,top=4.dp),
                 verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
         } }
-        if(footer!=null) Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp)
-            .heightIn(min=ButtonHeight), propagateMinConstraints=true) { footer() }
+        }
+        val bottom = footer ?: slot.content
+        if (bottom != null) Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp)
+            .heightIn(min=ButtonHeight), propagateMinConstraints=true) { bottom() }
     }
 }
 
@@ -139,7 +164,7 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
                 Label(title,Modifier.weight(1f),20,bold=true)
                 IconButton(onClick=onDismiss){Icon(Icons.Rounded.Close,"关闭",tint=Muted)}
             }
-            content()
+            CompositionLocalProvider(LocalPageFooter provides null) { content() }
         }
     }
 }
