@@ -2,7 +2,14 @@ package com.fitapp.nativeapp
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,9 +23,11 @@ internal val targetNames = mapOf(
     "targetKcal" to "热量 · 大卡", "targetProtein" to "蛋白质 · g",
     "targetCarb" to "碳水 · g", "targetFat" to "脂肪 · g", "targetWater" to "饮水 · ml"
 )
-internal val qualityNames = mapOf(
-    "lossless" to "无损 · 原图直传", "high" to "高 · 原始分辨率，JPEG 90",
-    "medium" to "中 · 原始分辨率，JPEG 80", "low" to "低 · 长边 1600 px，JPEG 70"
+private val qualityOptions = mapOf(
+    "lossless" to ("无损" to "原图直传，保留完整文件"),
+    "high" to ("高" to "原始分辨率 · JPEG 90（默认）"),
+    "medium" to ("中" to "原始分辨率 · JPEG 80"),
+    "low" to ("低" to "长边 ≤ 1600 px · JPEG 70")
 )
 
 internal fun validThreshold(value: String): Boolean =
@@ -49,7 +58,7 @@ internal fun SettingsPage(app: FitApp) {
         LoadLife(app, "settings", { app.get("/settings") as Obj }) { base ->
             var quality by rememberSaveable { mutableStateOf(base.str("photoQuality","high")) }
             var small by rememberSaveable { mutableStateOf(base.optBoolean("smallPhotoOriginal",true)) }
-            var threshold by rememberSaveable { mutableStateOf(base.str("smallPhotoMb","2")) }
+            var threshold by rememberSaveable { mutableStateOf(base.str("smallPhotoMb","2").removeSuffix(".0")) }
             val goals = remember { mutableStateMapOf<String,String>().apply {
                 for (k in targetNames.keys) put(k,base.str(k))
             } }
@@ -64,18 +73,29 @@ internal fun SettingsPage(app: FitApp) {
             }) {
                 Glass {
                     Label("图片上传压缩", bold = true)
-                    Label("仅影响之后上传的餐照和日记图片。实况只压缩封面，保留视频和声音。原图可能含位置。", size = 13, color = Muted)
-                    qualityNames.forEach { (key, name) ->
-                        PreferenceOption(name, quality == key) { quality = key }
-                    }
-                    if (quality != "lossless") {
-                        Line {
-                            Label("小图片原图上传",Modifier.weight(1f),bold = true)
-                            Switch(small, { small = it })
+                    Label("仅影响之后上传的餐照和日记图片。实况照片只压缩封面，保留视频和现场声音。无法安全压缩时会上传原图，可能包含位置。", size = 13, color = Muted)
+                    Column {
+                        qualityOptions.forEach { (key, option) ->
+                            PreferenceOption(option.first, quality == key, option.second) { quality = key }
                         }
-                        if (small) Line {
-                            Field(threshold,{ threshold = it },"原图上限（MB）", Modifier.weight(1f),numeric = true)
-                            Chip("恢复默认") { threshold = "2" }
+                    }
+                }
+                if (quality != "lossless") Glass {
+                    Line(Modifier.fillMaxWidth().toggleable(small, role = Role.Switch) { small = it }) {
+                        Label("小图片原图上传",Modifier.weight(1f),bold = true)
+                        Switch(small, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = Ink))
+                    }
+                    Label("不超过设定大小的 JPEG、PNG、WebP 直接上传，低画质也不缩小。原图可能包含拍摄位置。",size=13,color=Muted)
+                    if (small) {
+                        val compact = compactForm()
+                        if (compact) Label("原图上限",size=14)
+                        Line {
+                            if (!compact) Label("原图上限",size=14)
+                            Field(threshold,{ threshold = it },"0.1～50",
+                                Modifier.weight(1f).semantics { contentDescription = "原图上限，单位 MB" },numeric = true)
+                            Label("MB",size=13,color=Muted)
+                            Label("恢复默认",Modifier.clickable { threshold = "2" }.padding(vertical=12.dp),
+                                size=13,color=Deep,bold=true)
                         }
                     }
                 }
@@ -113,11 +133,18 @@ internal fun SettingsPage(app: FitApp) {
 }
 
 @Composable
-private fun PreferenceOption(name: String, selected: Boolean, change: () -> Unit) {
+private fun PreferenceOption(name: String, selected: Boolean, description: String? = null, change: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
         .selectable(selected, role = Role.RadioButton, onClick = change),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Label(name, Modifier.weight(1f), bold = selected)
-        RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Ink))
+        Column(Modifier.weight(1f).padding(vertical=11.dp), Arrangement.spacedBy(3.dp)) {
+            Label(name, bold = true)
+            if (description != null) Label(description,size=13,color=Muted)
+        }
+        Box(Modifier.size(21.dp).clip(CircleShape)
+            .then(if (selected) Modifier.background(Ink) else Modifier.border(1.dp,LineColor,CircleShape)),
+            contentAlignment = Alignment.Center) {
+            if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(15.dp), tint = Surface)
+        }
     }
 }
