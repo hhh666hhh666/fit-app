@@ -78,13 +78,13 @@ internal fun TrainingStats(app: FitApp) {
                     val average = weeks.sumOf { it.optInt("count") } / weeks.size.coerceAtLeast(1).toFloat()
                     Label(String.format(Locale.ROOT, "周均 %.1f 次", average), size = 13, color = Muted)
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 152.dp), verticalAlignment = Alignment.Bottom) {
                     weeks.forEachIndexed { i, w ->
                         val n = w.optInt("count")
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Num(n.toString(), size = 16)
-                            Box(Modifier.width(28.dp).height((n * 84f / max).coerceAtLeast(2f).dp)
+                            Box(Modifier.width(28.dp).height((n * 105f / max).coerceAtLeast(2f).dp)
                                 .background(if (i == weeks.lastIndex) Ink else Muted.copy(alpha = 0.35f), RoundedCornerShape(8.dp)))
                             Label(when (val ago = weeks.lastIndex - i) {
                                 0 -> "本周"
@@ -169,19 +169,21 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
     var copy by remember { mutableStateOf<Obj?>(null) }
     var busy by remember { mutableStateOf(false) }
     BackHandler(selected.isNotEmpty()) { selected = emptySet() }
-    Field(search, { search = it; limit = 40 }, "搜索动作（中英文都行）")
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        (mapOf("" to "全部") + muscleNames).forEach { (k, v) ->
-            Chip(v, muscle == k) { muscle = k; limit = 40 }
-        }
-    }
-    if (selected.isNotEmpty()) Line {
-        Label("已选 ${selected.size} 项", Modifier.weight(1f))
-        Chip("删除") { confirm = true }
-        Chip("取消") { selected = emptySet() }
-    }
-    if (pick != null) Chip("＋ 新建自定义动作") { adding = true }
+    Field(search, { search = it; limit = 40 }, "搜索动作（中英文都行）", Modifier.fillMaxWidth())
     TrainingLoad(app, "exercises", { (app.get("/exercises") as Arr).objects() }) { all ->
+        val counts = remember(all) { all.groupingBy { it.str("muscle") }.eachCount() }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (mapOf("" to "全部") + muscleNames).forEach { (k, v) ->
+                val count = if (k.isBlank()) all.size else counts[k] ?: 0
+                Chip("$v $count", muscle == k) { muscle = k; limit = 40 }
+            }
+        }
+        if (selected.isNotEmpty()) Line {
+            Label("已选 ${selected.size} 项", Modifier.weight(1f))
+            Chip("删除") { confirm = true }
+            Chip("取消") { selected = emptySet() }
+        }
+        if (pick != null) Chip("＋ 新建自定义动作") { adding = true }
         val matches = remember(all, muscle, search) {
             val q = search.trim()
             all.filter { e ->
@@ -192,7 +194,8 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
         Glass {
             Label("共 ${matches.size} 个动作", size = 13, color = Muted)
             if (matches.isEmpty()) Label("没有匹配的动作", color = Muted)
-            matches.take(limit).forEach { e ->
+            matches.take(limit).forEachIndexed { index, e ->
+                if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
                 val id = e.getLong("id")
                 val archived = e.optBoolean("archived")
                 val editable = !e.optBoolean("preset") || archived
@@ -211,13 +214,12 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
                     ).padding(vertical = 9.dp)) {
                     Column(Modifier.weight(1f)) {
                         Label(e.str("name"), bold = true)
-                        val english = e.str("nameEn")
-                        if (english.isNotBlank()) Label(english, size = 12, color = Muted)
+                        Label(muscleNames[e.str("muscle")] ?: e.str("muscle"), size = 13, color = Muted)
                     }
-                    Label(muscleNames[e.str("muscle")] ?: e.str("muscle"), size = 13, color = Muted)
                     if (pick != null) Label("＋", color = Accent, size = 21)
                     else if (editable) Chip(if (id in selected) "已选择" else if (archived) "已下架" else "自定义",
                         id in selected) { toggle() }
+                    if (pick == null && selected.isEmpty()) Label("›", size = 20, color = Muted)
                     if (archived && pick == null && selected.isEmpty()) Chip("复制") { copy = e }
                 }
             }
@@ -248,6 +250,9 @@ internal fun ExerciseInfo(app: FitApp, id: Long) {
             Glass {
                 Label(e.str("name"), size = 22, bold = true)
                 if (e.str("nameEn").isNotBlank()) Label(e.str("nameEn"), color = Muted)
+            }
+            Glass {
+                Label("练到哪里", bold = true)
                 Label(listOf(muscleNames[e.str("muscle")].orEmpty(), e.str("equipment"), e.str("target"))
                     .filter { it.isNotBlank() }.joinToString(" · "), color = Muted)
                 val muscles = e.arr("secondary")
@@ -259,6 +264,9 @@ internal fun ExerciseInfo(app: FitApp, id: Long) {
                 Label("动图 © Gym visual", color = Muted, size = 12)
             }
             val steps = e.arr("steps")
+            if (!e.optBoolean("media") && steps.length() == 0) {
+                Glass { Label(if (e.optBoolean("preset")) "这个动作还没有动图和要领。" else "自定义动作没有动图和要领。", color = Muted) }
+            }
             if (steps.length() > 0) Glass {
                 Label("动作要领", bold = true)
                 repeat(steps.length()) { i ->
