@@ -15,7 +15,7 @@
 | 核对业务实现 | [接口](./design/API.md)、[数据模型](./design/数据模型.md)、[前端行为](./design/前端.md) | 开发者 | [后端](../backend/src/main/)、[前端](../frontend/src/)、[管理端](../admin/src/) |
 | 维护预置数据 | [食物营养字段](./design/食物营养字段参考.md)、[动作数据导入与媒体同步](../scripts/exercise-dataset/README.md) | 管理员、开发者 | 管理端导入检查与实际数据 |
 | 修改界面 | [设计说明](../DESIGN.md)、[设计技能清单](./design/设计skill清单.md) | 设计者、开发者 | [样式变量](../frontend/src/uni.scss)、[设计工具规则](../.agents/rules/design-tools.md) |
-| 构建移动客户端 | [Android 壳](../android-shell/README.md)说明离线产物、加载与更新 | 开发者 | [内置网页构建脚本](../scripts/build-apk-web.sh)及壳实现 |
+| 构建移动客户端 | [Android 原生客户端](../android-native/README.md)说明构建、安装与设备测试。[Android 壳](../android-shell/README.md)说明离线产物、加载与更新 | 开发者 | [原生构建配置](../android-native/app/build.gradle.kts)、[内置网页构建脚本](../scripts/build-apk-web.sh)及壳实现 |
 | 开发与审阅 | [贡献指南](./development/contributing.md)、[协作入口](../AGENTS.md)、[三端手册](./ai-workflow/README.md)、[技能来源](./development/工作流skill清单.md) | 开发者、审阅者 | [文档维护规则](../.agents/rules/docs-with-code.md)、[收尾清单](../.agents/skills/wrap-up/SKILL.md)、[换行约定](../.gitattributes) |
 | 验证改动 | [测试入口](./testing/README.md)列出命令和盲区，[分层说明](./testing/系统说明.md)解释测试选择 | 开发者、审阅者 | [持续集成工作流](../.github/workflows/ci.yml)、[审阅检查表](./ai-workflow/templates/review.md) |
 | 发布与恢复 | [部署手册](../deploy/README.md)说明上线、备份、恢复与回滚，[内存策略](./operations/内存策略.md)说明资源限制 | 维护者 | [生产编排](../docker-compose.prod.yml)、[发布流水线](../.github/workflows/release.yml)、[服务器访问规则](../.agents/rules/server-ssh.md) |
