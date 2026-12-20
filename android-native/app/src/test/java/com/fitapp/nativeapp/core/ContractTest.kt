@@ -55,6 +55,28 @@ class ContractTest {
         assertEquals("dev",clientVersion(false,"0.1.0-debug"))
     }
 
+    @Test fun lostResponsesAreNotReplayedAndExplicitReadCanRecover() {
+        MockWebServer().use { server ->
+            val transport = Transport(server.url("/api").toString())
+            fun call(method: String, path: String): Any? = runBlocking {
+                transport.execute("sample", method, path, if (method == "POST") json().asBody() else null, "test")
+            }
+            for ((method, path) in listOf("POST" to "/workouts", "GET" to "/workouts/4")) {
+                server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+                val failure = assertThrows(java.io.IOException::class.java) { call(method, path) }
+                assertEquals(method, server.takeRequest().method)
+                val error = RequestKind.forRequest(method, path).failure(failure)
+                assertEquals(method == "POST", error.code == -1)
+                assertEquals(method == "POST", error.message.contains("写入"))
+            }
+            assertEquals(2, server.requestCount)
+            server.enqueue(MockResponse().setBody("""{"code":0,"data":{"id":4}}"""))
+            assertEquals(4, (call("GET", "/workouts/4") as Obj).getInt("id"))
+            assertEquals("GET", server.takeRequest().method)
+            assertEquals(3, server.requestCount)
+        }
+    }
+
     @Test fun imageAuthAndOperationHeaders() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setHeader("Content-Type","application/json").setBody("""{"code":401}"""))
