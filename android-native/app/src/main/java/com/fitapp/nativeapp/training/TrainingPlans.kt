@@ -46,25 +46,30 @@ internal fun TrainingWeek(app: FitApp) {
         TrainingLoad(app, "schedule", {
             (app.get("/plans") as Arr).objects() to (app.get("/schedule") as Arr).objects()
         }) { (plans, days) ->
+            Label("按周重复，开练时优先推荐当天的计划。", color = Muted, size = 13)
             Glass {
                 week.forEachIndexed { i, label ->
                     val slot = days.find { it.optInt("day") == i }
                     val plan = plans.find { it.getLong("id") == slot?.optLong("planId") }
                     val today = app.day.dayOfWeek.value == i + 1
-                    Line(Modifier.fillMaxWidth().clickable { setting = i }.padding(vertical = 12.dp)) {
+                    if (i > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
+                    Line(Modifier.fillMaxWidth().clickable { setting = i }.heightIn(min = 46.dp)) {
+                        Box(Modifier.size(8.dp).background(if (plan != null) Accent else Tint, CircleShape)
+                            .border(1.dp, if (plan != null) Accent else Muted, CircleShape))
                         Label("周$label", bold = true)
-                        if (today) Label("今天", color = Accent, size = 12)
-                        Spacer(Modifier.weight(1f))
+                        if (today) Label("今天", Modifier.background(Surface, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp), color = Ink, size = 12)
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                         when {
                             plan != null -> Label(plan.str("name"), bold = true)
                             slot?.optBoolean("isRest") == true -> Label("休息", color = Muted)
                             else -> Label("未安排", color = Muted)
                         }
+                        }
                         Label("›", size = 20, color = Muted)
                     }
                 }
             }
-            Label("按周重复，只影响开始训练时的计划推荐。", color = Muted, size = 13)
+            Label("计划内容在「训练计划」里编辑", color = Muted, size = 13)
             if (setting in week.indices) {
                 val day = setting
                 fun change(id: Long?) {

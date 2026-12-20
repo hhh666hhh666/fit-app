@@ -88,7 +88,7 @@ internal fun PlanForm(
     BackHandler(saving || dirty) { if (!saving) cancel = true }
     if (cancel) Confirm("放弃修改？", "尚未应用的调整将丢失。", { cancel = false }) { app.back() }
     Glass {
-        Field(name, { name = it.take(if (live) 64 else 32) }, if (live) "本次训练名称" else "计划名称")
+        Field(name, { name = it.take(if (live) 64 else 32) }, if (live) "本次训练名称" else "计划名称", Modifier.fillMaxWidth())
         if (live) Label("仅调整这次训练，已完成组和原计划不变。", size = 13, color = Muted)
     }
     Line {
@@ -155,7 +155,7 @@ internal fun PlanForm(
         if (!expanded && edit >= 3) edit = -1
     }
     if (error.isNotEmpty()) Label(error, color = Danger)
-    Action(if (saving) "保存中…" else if (live) "应用到本次" else "保存计划", Modifier.fillMaxWidth(),
+    PageAction(if (saving) "保存中…" else if (live) "应用到本次" else "保存计划",
         !saving && rows.isNotEmpty() && name.isNotBlank()) {
         if (!saving) {
             saving = true
