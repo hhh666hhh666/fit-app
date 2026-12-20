@@ -27,6 +27,43 @@ class ComponentTest {
         ui.onNodeWithText(AccessNotice).performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun cancellingMealChoiceDoesNotStartCounting() {
+        var open by mutableStateOf(true)
+        var selected = ""
+        ui.setContent {
+            FitTheme {
+                Label("原页面")
+                if (open) ChooseCountMeal({ open = false }) { selected = it }
+            }
+        }
+        ui.onNodeWithText("取消").performClick()
+        ui.onNodeWithText("记进哪一餐？").assertDoesNotExist()
+        ui.onNodeWithText("原页面").assertIsDisplayed()
+        Assert.assertEquals("", selected)
+    }
+
+    @Test fun pageActionFollowsFormValuesAndLeavesWithTheForm() {
+        val app=(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
+        var value by mutableStateOf("原值")
+        var saved = ""
+        var visible by mutableStateOf(true)
+        ui.setContent {
+            FitTheme {
+                Page(app, "内容") {
+                    if (visible) {
+                        val current = value
+                        PageAction("提交") { saved = current }
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("提交").assertIsDisplayed()
+        ui.runOnIdle { value = "现值" }
+        ui.onNodeWithText("提交").performClick()
+        ui.runOnIdle { Assert.assertEquals("现值", saved); visible = false }
+        ui.onNodeWithText("提交").assertDoesNotExist()
+    }
+
     @Test fun viewerActionsAreReadableAndDisabledActionsStayInactive() {
         var selected = ""
         ui.setContent {

@@ -25,7 +25,7 @@ import java.time.LocalDateTime
 private const val EATING_KEY = "meal-counter"
 private val countWrites = Mutex()
 
-private suspend fun FitApp.loadCounter() = countWrites.withLock { load(EATING_KEY)?.let(Eating::restore) }
+internal suspend fun FitApp.loadCounter() = countWrites.withLock { load(EATING_KEY)?.let(Eating::restore) }
 
 @Composable
 fun CountBar(app: FitApp) {
@@ -54,6 +54,20 @@ fun CountBar(app: FitApp) {
 }
 
 @Composable
+internal fun ChooseCountMeal(dismiss: () -> Unit, choose: (String) -> Unit) {
+    val guessed = remember { mealByClock(LocalDateTime.now().toLocalTime()) }
+    Sheet("记进哪一餐？", dismiss) {
+        mealNames.forEach { (key, name) ->
+            Box(Modifier.fillMaxWidth().clickable { choose(key) }.padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center) {
+                Label(if (key == guessed) "$name（现在）" else name)
+            }
+        }
+        Chip("取消", modifier = Modifier.fillMaxWidth(), onClick = dismiss)
+    }
+}
+
+@Composable
 internal fun CountingPage(app: FitApp, arg: String) {
     var state by remember { mutableStateOf<Eating?>(null) }
     var loaded by remember { mutableStateOf(false) }
@@ -62,7 +76,6 @@ internal fun CountingPage(app: FitApp, arg: String) {
     var dialog by remember { mutableStateOf("") }
     var index by remember { mutableIntStateOf(0) }
     var undo by remember { mutableStateOf<Eating?>(null) }
-    val guessed = remember { mealByClock(LocalDateTime.now().toLocalTime()) }
     val active = remember { mutableStateOf(true) }
     val view = LocalView.current
     val haptic = app.pref("count-haptic", "1") == "1"
@@ -157,16 +170,7 @@ internal fun CountingPage(app: FitApp, arg: String) {
     }
     val current = state
     if (loaded && !readError && current == null) {
-        Sheet("记进哪一餐？", app::back) {
-            mealNames.forEach { (key, name) ->
-                Line(Modifier.fillMaxWidth().clickable { start(key) }.padding(vertical = 10.dp)) {
-                    Label(name, Modifier.weight(1f), bold = true)
-                    if (key == guessed) Label("现在", color = Deep, size = 13)
-                    Label("›", color = Muted, size = 20)
-                }
-            }
-            Chip("取消", modifier = Modifier.fillMaxWidth()) { app.back() }
-        }
+        ChooseCountMeal(app::back, ::start)
         return
     }
     Page(app, "边吃边数", actions = {

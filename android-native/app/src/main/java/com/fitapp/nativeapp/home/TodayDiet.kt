@@ -26,6 +26,8 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boolean) {
     var meal by rememberSaveable { mutableStateOf("") }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal=CardInset,vertical=padding)) {
         Column(Modifier.fillMaxWidth().clickable { app.go("diet") },
@@ -64,11 +66,24 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
                     }
                 }
                 "weight" -> app.go("body",arg="new")
-                "count" -> app.go("eat-count")
+                "count" -> scope.launch {
+                    // Offer a meal only when no draft exists. CountingPage rechecks before starting.
+                    try {
+                        if (app.loadCounter() == null) choosing = true else app.go("eat-count")
+                    } catch (cancel: kotlinx.coroutines.CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        app.go("eat-count")
+                    }
+                }
                 "bowel" -> app.go("bowel")
                 else -> meal=key
             }
         }
+    }
+    if (choosing) ChooseCountMeal({ choosing = false }) {
+        choosing = false
+        app.go("eat-count", arg = it)
     }
     if(meal.isNotEmpty()) {
         val date=rememberSaveable(meal) { day.toString() }
