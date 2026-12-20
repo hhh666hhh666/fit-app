@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TrainingHistoryTest {
+    @Test fun displayedMinutesRoundAtHalfAMinuteWithoutChangingTheClock() {
+        for ((seconds, expected) in listOf(0 to 0, 29 to 0, 30 to 1, 89 to 1, 90 to 2,
+            215 to 4, 3569 to 59, 3570 to 60, 3600 to 60, 3630 to 61)) {
+            assertEquals("seconds=$seconds", expected, workoutMinutes(seconds))
+        }
+        assertEquals("03:35", workoutClock(215))
+        assertEquals("00:30", workoutClock(30))
+    }
+
     @Test fun editableClockKeepsZeroAndClearDistinct() {
         assertNull(parseSetDuration(""))
         assertEquals(0, parseSetDuration("00:00"))

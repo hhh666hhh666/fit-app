@@ -62,7 +62,7 @@ internal fun TrainingStats(app: FitApp) {
         Segments(periods.values.toList(),periods.keys.indexOf(period)) { period=periods.keys.elementAt(it) }
     }) {
         TrainingLoad(app, period, { app.get("/stats?period=$period") as Obj }) { data ->
-            val minutes = data.optInt("durationSec") / 60
+            val minutes = workoutMinutes(data.optInt("durationSec"))
             Glass {
                 Line {
                     TrainingPair("${periods[period]}训练", data.str("count", "0"), "次", Modifier.weight(1f))

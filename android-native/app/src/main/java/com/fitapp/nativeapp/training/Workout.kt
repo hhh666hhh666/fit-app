@@ -8,6 +8,8 @@ internal val muscleNames = linkedMapOf(
     "arm" to "手臂", "core" to "核心", "cardio" to "有氧"
 )
 
+internal fun workoutMinutes(seconds: Int) = (seconds / 60.0).roundToInt()
+
 internal fun workoutClock(seconds: Int): String = if (seconds >= 3600)
     String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
 else String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)

@@ -114,7 +114,7 @@ internal fun TrainingLog(app: FitApp) {
                                     Label(listOf(item.str("firstExercise"),historyMetric(item)).filter { it.isNotBlank() }.joinToString(" · "),size=12,color=Muted)
                                 }
                                 Column {
-                                    Label("${item.optInt("durationSec")/60} 分钟",size=13,bold=true)
+                                    Label("${workoutMinutes(item.optInt("durationSec"))} 分钟",size=13,bold=true)
                                     if (!item.isNull("calories")) Num("${item.str("calories")} 大卡",size=12)
                                 }
                             }
