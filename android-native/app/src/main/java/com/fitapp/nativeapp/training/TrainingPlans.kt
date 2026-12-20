@@ -98,7 +98,7 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
     var next by remember { mutableStateOf<Workout?>(null) }
     var busy by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf<TrainingState?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
+    var deletePlan by remember { mutableStateOf<Pair<Long, String>?>(null) }
 
     fun start(workout: Workout, current: TrainingState) {
         if (busy) return
@@ -152,7 +152,8 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
                     Line {
                         Label(p.str("name"), Modifier.weight(1f), size = 17, bold = true)
                         if (today == id) Label("今天 · 建议", size = 12, color = Accent)
-                        Label("›", color = Muted, size = 20)
+                        if (!starting) Chip("编辑") { app.go("plan-edit", id) }
+                        else Label("›", color = Muted, size = 20)
                     }
                     val names = p.arr("exerciseNames")
                     Label("${p.optInt("exerciseCount")} 个动作  ·  " + (0 until names.length())
@@ -185,11 +186,19 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
         }
     } else if (preview > 0) {
         val id = preview
-        Sheet("计划预览", { if (starting && initialId > 0) app.back() else preview = 0 }) {
+        fun closePreview() {
+            if (busy) return
+            if (starting && initialId > 0) app.back() else preview = 0
+        }
+        Sheet("计划预览", ::closePreview) {
             TrainingLoad(app, id, { PlanChoice.read(app.get("/plans/$id") as Obj) }) { plan ->
                 Line {
                     Label(plan.name, Modifier.weight(1f), size = 22, bold = true)
-                    Chip("编辑") { app.go("plan-edit", plan.id) }
+                    if (!starting) {
+                        Label("删除计划", Modifier.clickable(enabled = !busy) {
+                            deletePlan = id to plan.name
+                        }.padding(12.dp), size = 13, color = Danger)
+                    } else Chip("编辑") { app.go("plan-edit", plan.id) }
                 }
                 plan.moves.forEachIndexed { i, m ->
                     Glass {
@@ -203,15 +212,17 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
                 Action("开始训练", Modifier.fillMaxWidth(), !busy && plan.moves.isNotEmpty()) {
                     request(Workout(plan.name, 0L, plan.moves.map { it.asSessionMove() }, plan.id, previousVolume = comparison))
                 }
-                if (!starting) Chip("删除计划") { confirmDelete = true }
+                Chip("先不练", modifier = Modifier.fillMaxWidth(), onClick = ::closePreview)
             }
-            if (confirmDelete) Confirm("删除计划？", "将移入回收站，并移除周安排中的关联。历史记录保留。",
-                { confirmDelete = false }) {
-                confirmDelete = false
-                if (!busy) {
-                    busy = true
-                    app.run {
-                        try { app.delete("/plans/$id"); preview = 0L } finally { busy = false }
+            deletePlan?.takeIf { it.first == id }?.let { (target, name) ->
+                Confirm("删除计划「$name」？", "将移入回收站，并移除周安排中的关联。历史记录保留。",
+                    { deletePlan = null }) {
+                    deletePlan = null
+                    if (!busy) {
+                        busy = true
+                        app.run {
+                            try { app.delete("/plans/$target"); preview = 0L } finally { busy = false }
+                        }
                     }
                 }
             }
