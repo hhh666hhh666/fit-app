@@ -108,7 +108,6 @@ private fun BowelStats(s: Obj) {
     }
     if(bowelKinds.keys.all { s.obj(it).optInt("count")==0 }) {
         Label("这段时间还没有记录",color=Muted)
-        return
     }
     Label("每天几次", bold = true)
     Stacked(days.map { it.optInt("stool") to it.optInt("urine") })
@@ -151,6 +150,7 @@ private fun Stacked(data: List<Pair<Int,Int>>) {
     Canvas(Modifier.fillMaxWidth().height(85.dp).semantics {
         contentDescription = data.joinToString("，") { "大便${it.first}次 小便${it.second}次" }
     }) {
+        drawLine(LineColor, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
         val dx = size.width / data.size.coerceAtLeast(1)
         data.forEachIndexed { i, (a,b) ->
             val h = size.height / max

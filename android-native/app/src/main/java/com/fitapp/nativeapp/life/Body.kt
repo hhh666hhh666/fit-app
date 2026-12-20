@@ -114,7 +114,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
                             Chip("今日消耗怎么算") { energy = info }
                         }
                     } else Label("记录体重后可估算每日消耗", color = Muted)
-                } else Label("填写性别、生日、身高和活动量，就能算出每天消耗。", color = Muted)
+                } else Label("填写性别、生日、身高和活动量，就能算出每天消耗。", color = Muted, size = 13)
             }
         }
         LoadLife(app, "body", { app.get("/body") as Obj }) { overview ->
@@ -217,12 +217,15 @@ private fun BodyCards(overview: Obj, jin: Boolean, toggle: () -> Unit) {
         }
         Line {
             Column(Modifier.weight(1f)) {
-                Num("${displayMass(latest.str("weight"), jin).ifBlank { "–" }} $unit", size = 29)
+                Line {
+                    Num(displayMass(latest.str("weight"), jin).ifBlank { "–" }, size = 32)
+                    Label(unit, size = 14, color = Muted)
+                }
                 Label(latest.str("date").take(10).ifBlank { "暂无记录" }, color = Muted, size = 12)
             }
             Column {
-                Num("${overview.obj("bodyFat").str("value", "–")}%")
                 Label("体脂率", color = Muted, size = 12)
+                Num(overview.obj("bodyFat").str("value").takeIf { it.isNotBlank() }?.let { "$it%" } ?: "—")
             }
         }
         if (!overview.isNull("weekDiff")) Label("较上周 ${displayMass(overview.str("weekDiff"), jin)} $unit", color = Muted)
@@ -254,10 +257,10 @@ private fun SeriesCard(overview: Obj, title: String, fields: Map<String,String>,
         val series = if (picked in girths) "girthSeries" else "${picked}Series"
         val points=remember(overview,picked) { measuredDays(overview.arr(series).objects(),picked) }
         val unit=when(picked) { "weight" -> if(jin) "斤" else "kg"; "bodyFat" -> "%"; else -> "cm" }
-        if (points.size < 2) Label("至少记录两天后显示趋势", color = Muted)
+        if (points.isEmpty()) Label("暂无记录", color = Muted)
         else {
             Trend(points.map { it.second * if (jin && picked == "weight") 2f else 1f },
-                Modifier.fillMaxWidth().height(180.dp), labels = points.map { it.first },unit=unit)
+                Modifier.fillMaxWidth().height(160.dp), labels = points.map { it.first },unit=unit)
             Label("每日取最低值", color = Muted, size = 12)
         }
     }
