@@ -35,20 +35,25 @@ internal fun RecognitionHistory(app: FitApp) {
             (app.get("/food-recognition/logs?offset=${page * 30}&limit=30") as Arr).objects()
         }) { rows ->
             if (rows.isEmpty()) Glass { Label("暂无更多记录") }
-            rows.forEach { row ->
-                val success = row.optBoolean("success")
-                Glass(onClick = { app.go("recognition-log/detail", row.getLong("id")) }) {
-                    Line {
-                        Label(row.str("resultName").ifBlank { kindLabel(row.str("kind")) },
-                            Modifier.weight(1f), bold = true)
-                        Label(if (success) "成功" else "失败", color = if (success) Water else Danger)
+            else Glass {
+                rows.forEachIndexed { i, row ->
+                    if (i > 0) FoodRule()
+                    val success = row.optBoolean("success")
+                    Column(Modifier.fillMaxWidth().clickable {
+                        app.go("recognition-log/detail", row.getLong("id"))
+                    }.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Line {
+                            Label(row.str("resultName").ifBlank { kindLabel(row.str("kind")) },
+                                Modifier.weight(1f), bold = true)
+                            Label(if (success) "成功" else "失败", color = if (success) Teal else Danger)
+                        }
+                        Label("${row.str("createdAt").replace('T',' ')} · 第 ${row.optInt("round", 1)} 轮", size = 13, color = Muted)
+                        Label("${row.str("model")} · ${row.optLong("tokensIn") + row.optLong("tokensOut")} token · ${row.optLong("durationMs")} ms", size = 13)
+                        if (!success) Label(row.str("errorMessage", "打开查看详情"), size = 13, color = Danger)
                     }
-                    Label("${row.str("createdAt").replace('T',' ')} · 第 ${row.optInt("round", 1)} 轮", size = 13, color = Muted)
-                    Label("${row.str("model")} · ${row.optLong("tokensIn") + row.optLong("tokensOut")} token · ${row.optLong("durationMs")} ms", size = 13)
-                    if (!success) Label(row.str("errorMessage", "打开查看详情"), size = 13, color = Danger)
                 }
             }
-            Line {
+            if (page > 0 || rows.size == 30) Line {
                 if (page > 0) Chip("上一页") { page-- }
                 Label("第 ${page + 1} 页", Modifier.weight(1f))
                 if (rows.size == 30) Chip("下一页") { page++ }
@@ -64,7 +69,7 @@ internal fun RecognitionDetail(app: FitApp, id: Long) {
             Glass {
                 Label(log.str("resultName").ifBlank { kindLabel(log.str("kind")) }, size = 20, bold = true)
                 Label(if (log.optBoolean("success")) "识别成功" else log.str("errorMessage", "识别失败"),
-                    color = if (log.optBoolean("success")) Water else Danger)
+                    color = if (log.optBoolean("success")) Teal else Danger)
                 val fields = mapOf(
                     "createdAt" to "调用时间", "round" to "轮次", "note" to "提示词或回复",
                     "model" to "模型", "endpoint" to "入口", "thinkingMode" to "思考模式",
@@ -77,7 +82,7 @@ internal fun RecognitionDetail(app: FitApp, id: Long) {
                 fields.forEach { (field, label) ->
                     if (log.str(field).isNotBlank()) Line {
                         Label(label, Modifier.width(100.dp), color = Muted, size = 13)
-                        Label(log.str(field), Modifier.weight(1f), size = 14)
+                        Label(if (field == "createdAt") log.str(field).replace('T', ' ') else log.str(field), Modifier.weight(1f), size = 14)
                     }
                 }
             }
@@ -135,9 +140,14 @@ internal fun RecognitionStats(app: FitApp) {
                     Label("${stats.str("unpricedRequests")} 次（${stats.str("unpricedTokens")} token）未计价", color = Muted)
                 if (stats.arr("uncoveredHolidayYears").length() > 0)
                     Label("以下年份只按周末判断假日：${stats.arr("uncoveredHolidayYears").texts().joinToString()}", size = 13)
-                FoodRule()
+            }
+            Glass {
+                Label("Token 用量", bold = true)
                 Num("${stats.str("totalTokens")} token")
                 Label("请求 ${stats.str("requests")} 次 · 成功 ${stats.str("successes")} · 失败 ${stats.str("failures")}")
+            }
+            Glass {
+                Label("用量构成", bold = true)
                 Label("输入 ${stats.str("tokensIn")} · 命中缓存 ${stats.str("cachedTokens")}")
                 if (!stats.isNull("cacheHitRate")) Label("命中率 ${(stats.getDouble("cacheHitRate") * 100).foodNumber(1)}%")
                 Label("输出 ${stats.str("tokensOut")} · 思考 ${stats.str("reasoningTokens")}")
