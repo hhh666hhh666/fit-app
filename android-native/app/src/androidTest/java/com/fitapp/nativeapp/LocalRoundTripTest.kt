@@ -42,6 +42,31 @@ class LocalRoundTripTest {
         try { block() } finally { ui.runOnUiThread { app.logout() } }
     }
 
+    private fun waitForLabel(text: String) {
+        ui.waitUntil(15000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun previewCancellationLeavesThePlanIntact()=fixture {
+        main {
+            val exercise = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }
+            val move = Move.exercise(exercise).copy(sets = listOf(Lift("20", "5")))
+            post("/plans", planRequest("预览测试计划", listOf(move)))
+            go("plans")
+        }
+        waitForLabel("预览测试计划")
+        ui.onNodeWithText("预览测试计划").performClick()
+        waitForLabel("开始训练")
+        ui.onNodeWithText("删除计划").assertDoesNotExist()
+        capture("plan-preview")
+        ui.onNodeWithText("先不练").performScrollTo().performClick()
+        ui.onNodeWithText("先不练").assertDoesNotExist()
+        ui.onNodeWithText("预览测试计划").assertIsDisplayed()
+        main {
+            check(readWorkout().active == null)
+            check((get("/plans") as Arr).objects().single().str("name") == "预览测试计划")
+        }
+    }
+
     @Test fun singleReadsSurviveConcurrentRefresh()=fixture {
         main {
             // Start on Main and invalidate before the suspended response can return to Main.
@@ -154,6 +179,22 @@ class LocalRoundTripTest {
             }
             ui.waitUntil(30000) { app.uploads.all { it.success || it.failure.isNotEmpty() } }
             Assert.assertEquals(app.uploads.joinToString { it.failure },3,ids.distinct().size)
+            main { go("photo", ids.first(), "diary") }
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithContentDescription("保存照片").fetchSemanticsNodes().isNotEmpty()
+            }
+            capture("photo-controls")
+            ui.onNodeWithText("详情").assertIsDisplayed().performClick()
+            waitForLabel("照片详情")
+            ui.onAllNodesWithContentDescription("关闭").onLast().performClick()
+            ui.waitUntil(10000) { ui.onAllNodesWithText("照片详情").fetchSemanticsNodes().isEmpty() }
+            ui.onNodeWithContentDescription("保存照片").performClick()
+            ui.onNodeWithText("保存原件到设备？").assertIsDisplayed()
+            ui.onNodeWithText("取消").performClick()
+            ui.onNodeWithText("删除").performClick()
+            ui.onNodeWithText("删除这张照片？").assertIsDisplayed()
+            ui.onNodeWithText("取消").performClick()
+            ui.onNodeWithContentDescription("关闭").performClick()
             main {
                 for(id in ids) {
                     val path="/diary/photos/$id"
