@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -68,17 +69,23 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
         Label(text,size=13,color=if(selected) Deep else Ink,bold=selected)
     }
 }
+@Composable internal fun compactForm() =
+    LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.15f
+
 @Composable fun Field(value:String,onChange:(String)->Unit,hint:String="",modifier:Modifier=Modifier,
                       numeric:Boolean=false,singleLine:Boolean=true,password:Boolean=false) {
     val font=if(numeric) Digits else FontFamily.Default
+    val inset=if (numeric && compactForm()) 7.dp else 14.dp
     BasicTextField(value,onChange,modifier.defaultMinSize(minHeight=46.dp)
-        .background(Surface,FormRound).padding(horizontal=14.dp,vertical=12.dp),
+        .background(Surface,FormRound).padding(horizontal=inset,vertical=12.dp),
         singleLine=singleLine, cursorBrush=SolidColor(Accent),
         visualTransformation=if(password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions=KeyboardOptions(keyboardType=when {password->KeyboardType.Password;numeric->KeyboardType.Decimal;else->KeyboardType.Text}),
         textStyle=LocalTextStyle.current.copy(color=Ink,fontSize=16.sp,fontFamily=font,fontWeight=if(numeric) FontWeight.Bold else FontWeight.Normal),
         decorationBox={ inner -> Box(contentAlignment=Alignment.CenterStart) {
-            if(value.isEmpty()) Label(hint,size=14,color=Muted)
+            if(value.isEmpty()) Text(hint, fontSize=14.sp, color=Muted,
+                maxLines=if(singleLine) 1 else Int.MAX_VALUE,
+                overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             inner()
         }})
 }
@@ -117,18 +124,48 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
     }
 }
 
+// Keep the title readable when date selectors or larger fonts need a second line.
+@Composable internal fun PageHeader(
+    title: String, back: Boolean, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit
+) {
+    Layout(
+        modifier = Modifier.fillMaxWidth().padding(
+            start = if (back) 9.dp else 25.dp, end = PageGutter,
+            top = if (back) 16.dp else 27.dp, bottom = 10.dp
+        ),
+        content = {
+            Box {
+                if (back) IconButton(onClick = onBack) {
+                    Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink)
+                }
+            }
+            Text(title, color = Ink, fontSize = if (back && title.length > 6) 21.sp else 31.sp,
+                fontWeight = FontWeight.Bold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Line(content = actions)
+        }
+    ) { children, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val gap = 8.dp.roundToPx()
+        val nav = children[0].measure(loose)
+        val start = if (back) nav.width + gap else 0
+        val heading = children[1].measure(loose.copy(maxWidth = (loose.maxWidth - start).coerceAtLeast(0)))
+        val tools = children[2].measure(loose)
+        val stack = tools.width > 0 && start + heading.width + gap + tools.width > loose.maxWidth
+        val top = maxOf(nav.height, heading.height, if (stack) 0 else tools.height)
+        layout(loose.maxWidth, top + if (stack) gap + tools.height else 0) {
+            nav.placeRelative(0, (top - nav.height) / 2)
+            heading.placeRelative(start, (top - heading.height) / 2)
+            tools.placeRelative(loose.maxWidth - tools.width, if (stack) top + gap else (top - tools.height) / 2)
+        }
+    }
+}
+
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
                      onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,
                      dock:(@Composable ()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     val slot = remember { PageFooter() }
     Column(Modifier.fillMaxSize()) {
-        Line(Modifier.fillMaxWidth().padding(start=if(back) 9.dp else 25.dp,end=PageGutter,top=if(back) 16.dp else 27.dp,bottom=10.dp)) {
-            if(back) IconButton(onClick=onBack) { Icon(Icons.Rounded.ChevronLeft,"返回",tint=Ink) }
-            val heading=if(back && title.length>6) 21 else 31
-            Text(title,Modifier.weight(1f),color=Ink,fontSize=heading.sp,fontWeight=FontWeight.Bold,
-                maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            actions()
-        }
+        PageHeader(title, back, onBack, actions)
         dock?.invoke()
         CompositionLocalProvider(LocalPageFooter provides if (footer == null) slot else null) {
             Box(Modifier.weight(1f)) { Refreshable(app) {

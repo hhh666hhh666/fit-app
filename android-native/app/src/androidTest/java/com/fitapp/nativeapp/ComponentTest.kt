@@ -2,6 +2,9 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
@@ -62,6 +65,19 @@ class ComponentTest {
         ui.onNodeWithText("提交").performClick()
         ui.runOnIdle { Assert.assertEquals("现值", saved); visible = false }
         ui.onNodeWithText("提交").assertDoesNotExist()
+    }
+
+    @Test fun enlargedHeaderPutsLongMonthControlsBelowTheTitle() {
+        ui.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                androidx.compose.foundation.layout.Box(Modifier.width(300.dp)) {
+                    PageHeader("训练日志", false, {}) { Chip("‹  2026年12月  ›") {} }
+                }
+            }
+        }
+        val title = ui.onNodeWithText("训练日志").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val month = ui.onNodeWithText("‹  2026年12月  ›").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        Assert.assertTrue(title.bottom <= month.top)
     }
 
     @Test fun viewerActionsAreReadableAndDisabledActionsStayInactive() {

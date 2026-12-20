@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -98,9 +97,7 @@ fun Album(app: FitApp, d: Destination) {
         val row = selected
         if (row == null) {
             Column(Modifier.fillMaxSize()) {
-                Line(Modifier.padding(start = 9.dp, end = PageGutter, top = 17.dp, bottom = 10.dp)) {
-                    IconButton(onClick = app::back) { Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink) }
-                    Label("照片", Modifier.weight(1f), size = 31, bold = true)
+                PageHeader("照片", true, app::back) {
                     Segments(listOf("餐照", "日记"), if (kind == "diet") 0 else 1) {
                         kind = if (it == 0) "diet" else "diary"
                     }
