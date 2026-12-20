@@ -21,7 +21,10 @@ internal fun FoodLibrary(app: FitApp) {
     var dialog by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<Obj?>(null) }
     var combo by remember { mutableStateOf<Obj?>(null) }
-    Page(app,"食物库",actions = { Chip("新增", true) { if (combos) combo = Obj() else app.go("food-edit") } }) {
+    Page(app,"食物库",actions = {
+        if (!combos) Chip("识别营养表") { app.go("food-edit", arg = "recognize") }
+        Chip("新增", true) { if (combos) combo = Obj() else app.go("food-edit") }
+    }) {
         Segments(listOf("食物","组合"),if(combos)1 else 0,Modifier.fillMaxWidth()) { combos=it==1 }
         if (combos) {
             NutritionLoad(app,"combos",request = { (app.get("/combos") as Arr).objects() }) { rows ->
@@ -44,7 +47,6 @@ internal fun FoodLibrary(app: FitApp) {
             Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
                 Field(query, { query = it }, "搜索食物、别名或拼音首字母",Modifier.fillMaxWidth())
                 FoodStrip {
-                    Chip("识别营养表",true) { app.go("food-edit") }
                     Chip("导入") { dialog = "导入" }
                     Chip("导出") { dialog = "导出" }
                     Chip("识别记录") { app.go("recognition-log") }
@@ -174,18 +176,32 @@ internal fun FoodDetail(app: FitApp, id: Long) {
                     }
                 }
                 if (grams != null) Label("共 ${grams.foodNumber()}$unit",color=Muted)
-                (nutrientLabels + nutrientGroups.values.flatMap { it.entries }.associate { it.toPair() } + ("gi" to "GI"))
-                    .forEach { (key,title) ->
-                        if (!food.isNull(key)) Line {
-                            Label(title,Modifier.weight(1f))
-                            val value = food.getDouble(key)
-                            Num(when {
-                                key == "gi" -> value.foodNumber()
-                                ratio == null -> "—"
-                                else -> (ratio * value).foodNumber()
-                            },size=16)
-                        }
+            }
+            @Composable fun values(fields: Map<String, String>) {
+                fields.forEach { (key, title) ->
+                    Line {
+                        Label(title, Modifier.weight(1f))
+                        Num(if (ratio == null || food.isNull(key)) "—"
+                            else (ratio * food.getDouble(key)).foodNumber(), size = 16)
                     }
+                }
+            }
+            Glass {
+                Label("主要营养", bold = true)
+                values(nutrientLabels)
+            }
+            Glass {
+                Line {
+                    Label("血糖生成指数 GI", Modifier.weight(1f), bold = true)
+                    Num(if (food.isNull("gi")) "—" else food.amount("gi"), size = 16)
+                }
+            }
+            nutrientGroups.forEach { (group, fields) ->
+                val present = fields.filterKeys { !food.isNull(it) }
+                if (present.isNotEmpty()) Glass {
+                    Label(group, bold = true)
+                    values(present)
+                }
             }
             if (deleting) Confirm("删除食物", "「${food.str("name")}」将移入回收站，历史餐次仍保留。",
                 { deleting=false }) {

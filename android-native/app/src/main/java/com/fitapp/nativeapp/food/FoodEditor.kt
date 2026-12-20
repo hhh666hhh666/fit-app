@@ -16,7 +16,7 @@ internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
     val copy = arg == "copy"
     val title = if (copy) "复制为自定义" else if (id > 0) "编辑食物" else "新建食物"
     Page(app, title) {
-        if (id <= 0) FoodForm(app, Obj(), false)
+        if (id <= 0) FoodForm(app, Obj(), false, recognizeFirst = arg == "recognize")
         else NutritionLoad(app, id, request = { app.get("/foods/$id") as Obj }) { existing ->
             if (existing.optBoolean("preset") && !copy) Label("预置食物只能复制后修改")
             else FoodForm(app, existing, copy)
@@ -25,7 +25,7 @@ internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
 }
 
 @Composable
-private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean) {
+private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean, recognizeFirst: Boolean = false) {
     val existingId = existing.optLong("id")
     val creating = existingId == 0L || copy
     var raw by rememberSaveable { mutableStateOf(Obj(existing.foodFields()).toString()) }
@@ -58,30 +58,33 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean) {
         kjValue = ""
         suggest = null
     }
-    if (creating) Glass {
-        Label("拍营养成分表，自动填写", bold = true)
-        RecognitionPicker(app, aiGroup, false) { _, _, response ->
-            if (fields["name"].isNullOrBlank() && nutrientLabels.keys.all { fields[it].isNullOrBlank() })
-                updateFromDraft(response) else suggest = response
-        }
-        suggest?.let { proposed ->
-            Confirm("使用识别结果", "识别到的数值将替换已填写的同名字段，请核对后再保存。",
-                { suggest = null }) { updateFromDraft(proposed) }
-        }
-        if (draftRaw.isNotEmpty()) {
-            Label("已填入识别草稿。请核对换算、份量和标记项。", color = Accent, size = 13)
-            val needs = draft.arr("missing").texts().filter { fields[it].isNullOrBlank() }
-            if (needs.isNotEmpty()) Label("待补充 · " + needs.joinToString("、") { nutrientLabels[it] ?: it }, color = Danger)
-            if (draft.optLong("duplicateFoodId") > 0 && fields["name"] == draft.str("duplicateFoodName")) {
-                Label("已有「${draft.str("duplicateFoodName")}」，请改名或编辑已有食物。")
-                Chip("编辑已有食物") { app.go("food-edit", draft.getLong("duplicateFoodId")) }
+    @Composable fun recognition() {
+        if (creating) Glass {
+            Label("拍营养成分表，自动填写", bold = true)
+            RecognitionPicker(app, aiGroup, false) { _, _, response ->
+                if (fields["name"].isNullOrBlank() && nutrientLabels.keys.all { fields[it].isNullOrBlank() })
+                    updateFromDraft(response) else suggest = response
+            }
+            suggest?.let { proposed ->
+                Confirm("使用识别结果", "识别到的数值将替换已填写的同名字段，请核对后再保存。",
+                    { suggest = null }) { updateFromDraft(proposed) }
+            }
+            if (draftRaw.isNotEmpty()) {
+                Label("已填入识别草稿。请核对换算、份量和标记项。", color = Accent, size = 13)
+                val needs = draft.arr("missing").texts().filter { fields[it].isNullOrBlank() }
+                if (needs.isNotEmpty()) Label("待补充 · " + needs.joinToString("、") { nutrientLabels[it] ?: it }, color = Danger)
+                if (draft.optLong("duplicateFoodId") > 0 && fields["name"] == draft.str("duplicateFoodName")) {
+                    Label("已有「${draft.str("duplicateFoodName")}」，请改名或编辑已有食物。")
+                    Chip("编辑已有食物") { app.go("food-edit", draft.getLong("duplicateFoodId")) }
+                }
             }
         }
     }
+    if (recognizeFirst) recognition()
     Glass {
         Label("基本信息", bold = true)
-        Field(fields["name"].orEmpty(), { edit("name", it.take(64)) }, "食物名称")
-        Field(fields["aliases"].orEmpty(), { edit("aliases", it) }, "别名，逗号分隔 · 最多 10 个")
+        Field(fields["name"].orEmpty(), { edit("name", it.take(64)) }, "食物名称", Modifier.fillMaxWidth())
+        Field(fields["aliases"].orEmpty(), { edit("aliases", it) }, "别名，逗号分隔 · 最多 10 个", Modifier.fillMaxWidth())
         Line {
             Label("计量单位", Modifier.weight(1f))
             listOf("g","ml").forEach { Chip(it, unit == it) { edit("unit",it) } }
@@ -104,6 +107,7 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean) {
             }
         }
     }
+    if (!recognizeFirst) recognition()
     Glass {
         Label("常用份量 · 选填", bold = true)
         PortionUnitField(fields["portionLabel"].orEmpty()) { edit("portionLabel", it) }
@@ -179,11 +183,11 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean) {
             } finally { saving = false }
         }
     }
-    Action(if (saving) "保存中…" else "保存", Modifier.fillMaxWidth(), !saving && !pending) {
+    PageAction(if (saving) "保存中…" else "保存", !saving && !pending) {
         val from = existingId.takeIf { copy && image == null && !removeImage && cover.isNotBlank() }
         val body = runCatching { foodWritePayload(fields, from) }.getOrElse {
             app.toast(it.message ?: "请检查输入")
-            return@Action
+            return@PageAction
         }
         if (unit == "g" && body.getDouble("kcal") > 900) review = body.toString()
         else save(body)
