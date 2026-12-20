@@ -84,7 +84,7 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
     label: String, value: String, hint: String, password: Boolean = false,
     enabled: Boolean, change: (String) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).background(Surface, RoundedCornerShape(16.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).background(Surface, FormRound)
         .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Label(label, Modifier.widthIn(min = 52.dp), size = 14, color = Muted)
         Spacer(Modifier.width(10.dp))
@@ -173,7 +173,10 @@ private val tabs=listOf("home","log","stats","profile")
                 }
             }
         }
-        if(current.route in tabs) BottomBar(app,current.route,Modifier.align(Alignment.BottomCenter))
+        if(current.route in tabs) {
+            Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(120.dp).background(BarScrim))
+            BottomBar(app,current.route,Modifier.align(Alignment.BottomCenter))
+        }
         if(current.route=="home") AutoChanges(app)
         if(app.sheetHosts.isEmpty()) UploadPanel(app)
     }
@@ -187,14 +190,14 @@ private val tabs=listOf("home","log","stats","profile")
     val icons=listOf(Glyph.Home,Glyph.Log,Glyph.Stats,Glyph.Person)
     Box(modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=14.dp).height(96.dp)) {
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(62.dp)
-            .glassFrame(TabShape,Sky.copy(.91f)),verticalAlignment=Alignment.CenterVertically) {
+            .glassFrame(TabShape,FloatFrost),verticalAlignment=Alignment.CenterVertically) {
             tabs.forEachIndexed { i,key ->
                 if(i==2) Spacer(Modifier.width(80.dp))
                 val selected=current==key
                 val color=if(selected) Ink else Muted
-                Box(Modifier.weight(1f).fillMaxHeight().clickable {if(!selected) app.tab(key)},
+                Box(Modifier.weight(1f).fillMaxHeight().semantics { this.selected=selected }.clickable(role=Role.Tab) {if(!selected) app.tab(key)},
                     contentAlignment=Alignment.Center) {
-                    Column(Modifier.size(56.dp,50.dp).background(if(selected) Tint else Color.Transparent,CircleShape),
+                    Column(Modifier.size(58.dp,50.dp).background(if(selected) Tint else Color.Transparent,CircleShape),
                         Arrangement.Center,Alignment.CenterHorizontally) {
                         FitIcon(icons[i],color,Modifier.size(22.dp),selected)
                         Label(labels[i],size=11,color=color,bold=selected)

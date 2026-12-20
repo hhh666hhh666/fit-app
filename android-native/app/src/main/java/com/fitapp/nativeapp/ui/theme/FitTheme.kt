@@ -21,21 +21,32 @@ import kotlinx.coroutines.launch
 import androidx.compose.animation.core.CubicBezierEasing
 
 val Ink=Color(0xff1d1d1f)
-val Muted=Color(0xff666671)
+val Muted=Color(0xff6e6e73)
 val Accent=Color(0xffd9521b)
 val Deep=Color(0xffb8410f)
 val Wash=Color(0xfffde8dc)
 val Danger=Color(0xffc0392b)
 val Surface=Color.White
-val LineColor=Color(0x243c506e)
+val LineColor=Color(0x143c506e)
 val Protein=Color(0xffe99a5e)
 val Carb=Color(0xff86a9d9)
 val Fat=Color(0xffe08f8f)
 val Water=Color(0xff74bdb5)
 val Sun=Color(0xffac7418)
 val Teal=Color(0xff187b71)
-val Frost=Color(0xafffffff)
-val Tint=Color(0x18788caa)
+val Frost=Color(0x9effffff)
+val FloatFrost=Color(0xb8fafcfe)
+val FrostEdge=Color(0xd9ffffff)
+val FrostShadow=Color(0xff1e3250)
+val Tint=Color(0x1f788caa)
+val CanvasBottom=Color(0xfff6f9fc)
+val PageGutter=20.dp
+val CardInset=19.dp
+val FormRound=RoundedCornerShape(16.dp)
+val ButtonHeight=54.dp
+val BarScrim=Brush.verticalGradient(
+    0f to CanvasBottom.copy(alpha=0f), .42f to CanvasBottom.copy(alpha=.94f), .7f to CanvasBottom
+)
 val Sky=Color(0xffeff4f9)
 val Viewer=Color(0xff0a0b0d)
 val ViewerControl=Color(0xff111214)
@@ -45,7 +56,7 @@ val UrineSwatches=listOf(0xfff4f6f3,0xfff7efb4,0xfff2dc62,0xffe0b52c,0xffc98a1e,
 val MealInks=listOf(0xffc2581f,0xffb07a12,0xff6257a8,0xffb24b4b,0xff2f8178,0xff3d7a33,0xff9a6233,0xffc2581f).map(::Color)
 val Mist=Brush.verticalGradient(listOf(Color(0xffe4ecf5),Color(0xffeff4f9),Color(0xfff6f9fc)))
 val Ember=Brush.verticalGradient(listOf(Color(0xffe8642c),Color(0xffd24b15)))
-val FitRound=RoundedCornerShape(24.dp)
+val FitRound=RoundedCornerShape(25.dp)
 val FitEase=CubicBezierEasing(.16f,1f,.3f,1f)
 val Digits=FontFamily(Font(R.font.nunito_700,FontWeight.Bold),Font(R.font.nunito_800,FontWeight.ExtraBold))
 val FitScheme=lightColorScheme(primary=Accent,onPrimary=Surface,surface=Surface,onSurface=Ink,

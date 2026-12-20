@@ -11,6 +11,8 @@ import androidx.compose.material3.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.*
@@ -38,18 +40,20 @@ import kotlinx.coroutines.delay
     Row(modifier,Arrangement.spacedBy(8.dp),Alignment.CenterVertically,content)
 
 fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
-    shadow(12.dp,shape,false,Color.Black.copy(.09f),Ink.copy(.12f))
+    shadow(if (tint == FloatFrost) 16.dp else 10.dp, shape, clip = false,
+        ambientColor = FrostShadow.copy(alpha = .16f),
+        spotColor = FrostShadow.copy(alpha = if (tint == FloatFrost) .36f else .22f))
         .clip(shape).background(tint)
-        .border(1.dp,Brush.verticalGradient(listOf(Surface,Surface.copy(.36f))),shape)
+        .border(.75.dp, Brush.verticalGradient(listOf(Surface, FrostEdge)), shape)
 
 @Composable fun Glass(modifier:Modifier=Modifier,onClick:(()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     Column(modifier.fillMaxWidth().glassFrame()
         .then(if(onClick==null) Modifier else Modifier.clickable(onClick=onClick))
-        .padding(horizontal=18.dp,vertical=16.dp),Arrangement.spacedBy(8.dp),content=content)
+        .padding(horizontal=CardInset,vertical=16.dp),Arrangement.spacedBy(8.dp),content=content)
 }
 
 @Composable fun Action(text:String,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit) {
-    Box(modifier.defaultMinSize(minHeight=46.dp).alpha(if(enabled)1f else .48f)
+    Box(modifier.defaultMinSize(minHeight=ButtonHeight).alpha(if(enabled)1f else .48f)
         .shadow(6.dp,CircleShape,ambientColor=Accent,spotColor=Accent.copy(.4f))
         .background(Ember,CircleShape).clip(CircleShape)
         .clickable(enabled=enabled,role=androidx.compose.ui.semantics.Role.Button,onClick=onClick)
@@ -59,7 +63,8 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
 }
 @Composable fun Chip(text:String,selected:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit) {
     Box(modifier.clip(CircleShape).background(if(selected) Wash else Tint)
-        .clickable(onClick=onClick).padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.Center) {
+        .semantics { this.selected = selected }
+        .clickable(role=androidx.compose.ui.semantics.Role.Button,onClick=onClick).padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.Center) {
         Label(text,size=13,color=if(selected) Deep else Ink,bold=selected)
     }
 }
@@ -67,7 +72,7 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
                       numeric:Boolean=false,singleLine:Boolean=true,password:Boolean=false) {
     val font=if(numeric) Digits else FontFamily.Default
     BasicTextField(value,onChange,modifier.defaultMinSize(minHeight=46.dp)
-        .background(Tint,RoundedCornerShape(14.dp)).padding(12.dp),
+        .background(Surface,FormRound).padding(horizontal=14.dp,vertical=12.dp),
         singleLine=singleLine, cursorBrush=SolidColor(Accent),
         visualTransformation=if(password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions=KeyboardOptions(keyboardType=when {password->KeyboardType.Password;numeric->KeyboardType.Decimal;else->KeyboardType.Text}),
@@ -94,19 +99,20 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
                      onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
     Column(Modifier.fillMaxSize()) {
-        Line(Modifier.fillMaxWidth().padding(start=if(back) 6.dp else 20.dp,end=18.dp,top=8.dp,bottom=10.dp)) {
+        Line(Modifier.fillMaxWidth().padding(start=if(back) 9.dp else 25.dp,end=PageGutter,top=if(back) 16.dp else 27.dp,bottom=10.dp)) {
             if(back) IconButton(onClick=onBack) { Icon(Icons.Rounded.ChevronLeft,"返回",tint=Ink) }
-            val heading=if(back && title.length>6) 21 else 30
+            val heading=if(back && title.length>6) 21 else 31
             Text(title,Modifier.weight(1f),color=Ink,fontSize=heading.sp,fontWeight=FontWeight.Bold,
                 maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             actions()
         }
         Box(Modifier.weight(1f)) { Refreshable(app) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start=18.dp,end=18.dp,bottom=36.dp,top=4.dp),
+                .padding(start=PageGutter,end=PageGutter,bottom=36.dp,top=4.dp),
                 verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
         } }
-        if(footer!=null) Box(Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=12.dp)) { footer() }
+        if(footer!=null) Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp)
+            .heightIn(min=ButtonHeight), propagateMinConstraints=true) { footer() }
     }
 }
 
@@ -125,7 +131,7 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
 
 @Composable fun Sheet(title:String,onDismiss:()->Unit,content:@Composable ColumnScope.()->Unit) {
     ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
-        shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=Sky) {
+        shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=Sky,scrimColor=Ink.copy(alpha=.32f)) {
         SheetUploads()
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())
             .padding(start=20.dp,end=20.dp,bottom=24.dp),Arrangement.spacedBy(12.dp)) {
