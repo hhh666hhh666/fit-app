@@ -222,7 +222,7 @@ class FitApp(val context:Context) {
     }
     fun back() { if(stack.size>1) stack.removeAt(stack.lastIndex) else home() }
 
-    private suspend fun <T> checked(op:String, block:suspend (String)->T):T {
+    private suspend fun <T> checked(op:String, kind:RequestKind, block:suspend (String)->T):T {
         currentCoroutineContext().ensureActive()
         val issued=epoch
         return try {
@@ -231,9 +231,10 @@ class FitApp(val context:Context) {
             result
         } catch (e:IOException) {
             if(epoch!=issued) throw CancellationException()
-            val err=e as? ApiError ?: ApiError(-1,"网络异常，写入结果未确认，请先刷新核对")
+            currentCoroutineContext().ensureActive()
+            val err=kind.failure(e)
             if(err.code==401 && userId!=0L) { logout(); toast("登录已失效，请重新登录") }
-            else if(err.code==-1 && op.isNotEmpty()) report=diagnosticSummary(op)
+            else if(kind==RequestKind.WRITE && err.code==-1 && op.isNotEmpty()) report=diagnosticSummary(op)
             throw err
         }
     }
@@ -275,7 +276,7 @@ class FitApp(val context:Context) {
     suspend fun put(path:String,body:Obj=json()):Any? = request("PUT",path,body.asBody())
     suspend fun delete(path:String):Any? = request("DELETE",path)
     internal suspend fun request(method:String,path:String,body:RequestBody?=null,op:String=if(path.startsWith("/auth/") || path=="/agent/docs") "" else operationId()):Any? {
-        val result=checked(op) { transport.execute(it,method,path,body,op) }
+        val result=checked(op,RequestKind.forRequest(method,path)) { transport.execute(it,method,path,body,op) }
         if(invalidatesSnapshots(method,path)) {
             if(path.startsWith("/account/avatars") || path.startsWith("/trash")) {
                 setPref("avatarVersion",operationId())
@@ -297,7 +298,7 @@ class FitApp(val context:Context) {
             target.parentFile!!.mkdirs()
             val temp=File.createTempFile("load",".part",target.parentFile)
             try {
-                checked(operationId()) { transport.download(it,path,temp) }
+                checked("",RequestKind.PICTURE) { transport.download(it,path,temp) }
                 check(temp.renameTo(target)) { "无法保存图片缓存" }
                 target
             } finally { temp.delete() }

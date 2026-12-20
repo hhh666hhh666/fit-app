@@ -8,6 +8,31 @@ import java.io.File
 import java.nio.ByteBuffer
 
 class ContractTest {
+    @Test fun readAfterWriteCannotRaiseAnUncertainWrite() {
+        for ((method, path) in listOf("GET" to "/workouts/4", "GET" to "/workouts/month-summary",
+            "TEXT" to "/agent/docs", "POST" to "/auth/login")) {
+            val kind = RequestKind.forRequest(method, path)
+            for (cause in listOf(java.io.IOException(), java.net.SocketTimeoutException(),
+                ApiError(-1, "请求结果未确认"))) {
+                val failure = kind.failure(cause)
+                assertNotEquals(-1, failure.code)
+                assertFalse(failure.message.contains("未确认"))
+            }
+        }
+        assertTrue(RequestKind.PICTURE.failure(java.io.EOFException()).message.contains("图片"))
+        for (kind in RequestKind.entries) {
+            for (code in listOf(401, 403, 429, 400)) {
+                val denied = ApiError(code, "拒绝")
+                assertSame(denied, kind.failure(denied))
+            }
+        }
+        for (method in listOf("POST", "PUT", "DELETE")) {
+            val kind = RequestKind.forRequest(method, "/workouts")
+            assertEquals(-1, kind.failure(java.io.EOFException()).code)
+        }
+        assertEquals(RequestKind.WRITE, RequestKind.forRequest("POST", "/auth/register"))
+    }
+
     @Test fun envelopeAndDates() {
         val item=Protocol.decode(200,"""{"code":0,"data":{"extra":1,"maybe":null}}""") as Obj
         assertEquals("default",item.str("maybe","default"))

@@ -19,11 +19,11 @@ import java.util.Locale
 
 @Composable
 internal fun <T:Any> TrainingLoad(
-    app: FitApp, key: Any, load: suspend () -> T, content: @Composable (T) -> Unit
+    app: FitApp, key: Any, load: suspend () -> T, failureLabel: String = "", content: @Composable (T) -> Unit
 ) {
     var retry by remember { mutableIntStateOf(0) }
     var result by remember(key, app.userId) { mutableStateOf<T?>(null) }
-    var error by remember(key) { mutableStateOf<String?>(null) }
+    var error by remember(key, app.userId) { mutableStateOf<String?>(null) }
     LaunchedEffect(key, app.userId, app.revision, app.day, retry) {
         error = null
         try {
@@ -31,7 +31,7 @@ internal fun <T:Any> TrainingLoad(
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
-            error = e.message ?: "加载失败"
+            error = listOf(failureLabel, e.message ?: "加载失败").filter { it.isNotBlank() }.joinToString(" · ")
         }
     }
     if (error != null) {

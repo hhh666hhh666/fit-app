@@ -72,7 +72,7 @@ internal fun TrainingLog(app: FitApp) {
                 size=20,color=if(month<now) Ink else LineColor)
         }
     }) {
-        TrainingLoad(app, month, { app.get("/workouts/month-summary?month=$month") as Obj }) { stats ->
+        TrainingLoad(app, month, { app.get("/workouts/month-summary?month=$month") as Obj }, "月度汇总") { stats ->
             Glass {
                 Line {
                     TrainingPair("本月训练", stats.str("count"), "次", Modifier.weight(1f))
@@ -91,7 +91,7 @@ internal fun TrainingLog(app: FitApp) {
             val offset = page * 50
             TrainingLoad(app, "$month-$page", {
                 (app.get("/workouts?limit=50&offset=$offset&month=$month") as Arr).objects()
-            }) { rows ->
+            }, "训练记录") { rows ->
                 if (page == 0 && rows.isEmpty()) Glass { Label("这个月还没有训练记录", color = Muted) }
                 rows.forEach { item ->
                     val id = item.getLong("id")
@@ -162,7 +162,8 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
             if (edit) cancel = true else edit = true
         }
     }) {
-        TrainingLoad(app, id to retry, { app.get("/workouts/$id") as Obj }) { data ->
+        TrainingLoad(app, id to retry, { app.get("/workouts/$id") as Obj },
+            if (summary) "训练已保存，汇总暂不可用" else "训练详情") { data ->
             val moves = data.arr("blocks").objects().map(Move::history)
             if (edit) {
                 DetailForm(app, data, moves) { body ->

@@ -28,6 +28,33 @@ fun json(vararg pairs: Pair<String, Any?>) = Obj().apply {
 }
 
 class ApiError(val code: Int, override val message: String) : IOException(message)
+/** A read can fail after a successful write. Only the write itself can be uncertain. */
+internal enum class RequestKind {
+    READ, PICTURE, LOGIN, WRITE;
+
+    fun failure(cause: IOException): ApiError {
+        if (cause is ApiError && (cause.code != -1 || this == WRITE)) return cause
+        return when (this) {
+            READ -> ApiError(-2, when (cause) {
+                is ApiError -> "服务响应异常，请重新加载"
+                is java.net.SocketTimeoutException -> "加载超时，请重试"
+                else -> "加载失败，请检查网络后重试"
+            })
+            PICTURE -> ApiError(-2, "图片读取失败，请重试")
+            LOGIN -> ApiError(-2, "登录失败，请检查网络后重试")
+            WRITE -> ApiError(-1, "网络异常，写入结果未确认，请先刷新核对")
+        }
+    }
+
+    companion object {
+        fun forRequest(method: String, path: String) = when {
+            method == "GET" || method == "TEXT" -> READ
+            method == "POST" && path == "/auth/login" -> LOGIN
+            else -> WRITE
+        }
+    }
+}
+
 internal fun localTimestamp(value: String): LocalDateTime = LocalDateTime.parse(value.replace(' ', 'T'))
 internal fun clientVersion(debug: Boolean, version: String) =
     if (!debug && version.length <= 32 && version.matches(Regex("""\d+\.\d+\.\d+"""))) version else "dev"
