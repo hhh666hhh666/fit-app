@@ -66,10 +66,7 @@ internal fun SettingsPage(app: FitApp) {
                     Label("图片上传压缩", bold = true)
                     Label("仅影响之后上传的餐照和日记图片。实况只压缩封面，保留视频和声音。原图可能含位置。", size = 13, color = Muted)
                     qualityNames.forEach { (key, name) ->
-                        Line(Modifier.fillMaxWidth().clickable { quality = key }) {
-                            RadioButton(quality == key, { quality = key })
-                            Label(name)
-                        }
+                        PreferenceOption(name, quality == key) { quality = key }
                     }
                     if (quality != "lossless") {
                         Line {
@@ -120,7 +117,7 @@ private fun PreferenceOption(name: String, selected: Boolean, change: () -> Unit
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
         .selectable(selected, role = Role.RadioButton, onClick = change),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        RadioButton(selected, onClick = null)
-        Label(name, bold = selected)
+        Label(name, Modifier.weight(1f), bold = selected)
+        RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Ink))
     }
 }
