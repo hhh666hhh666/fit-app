@@ -148,7 +148,7 @@ internal fun FoodDetail(app: FitApp, id: Long) {
     var updating by remember { mutableStateOf(false) }
     Page(app, "食物详情", actions = {
         favorite?.let { starred ->
-            androidx.compose.material3.IconButton(enabled = !updating, onClick = {
+            androidx.compose.material3.IconButton(modifier = Modifier.size(54.dp), enabled = !updating, onClick = {
                 if (!updating) {
                     updating = true
                     app.run {
