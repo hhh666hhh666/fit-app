@@ -111,20 +111,25 @@ private fun IntakeBar(fraction: Double, color: Color, modifier: Modifier) {
 fun NutrientRows(day: Obj) {
     val totals = day.obj("totals")
     val targets = day.obj("targets")
-    Line(Modifier.fillMaxWidth()) {
-        listOf(Triple("protein","蛋白",Protein), Triple("carb","碳水",Carb),
-            Triple("fat","脂肪",Fat), Triple("water","饮水",Water)).forEach { (key, label, tone) ->
-            val water = key == "water"
-            val value = if (water) day.obj("water").optDouble("ml", 0.0) / 1000 else totals.optDouble(key, 0.0)
-            val target = if (water) day.obj("water").optDouble("target") / 1000 else targets.optDouble(key)
-            val decimals = if (water) 1 else 0
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Label(label, size = 12, color = Muted)
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(tone.copy(alpha = .2f))) {
-                    if (target > 0) Box(Modifier.fillMaxHeight()
-                        .fillMaxWidth((value / target).toFloat().coerceIn(0f,1f)).clip(CircleShape).background(tone))
+    val nutrients = listOf(Triple("protein","蛋白",Protein), Triple("carb","碳水",Carb),
+        Triple("fat","脂肪",Fat), Triple("water","饮水",Water))
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        nutrients.chunked(if (compactForm()) 2 else 4).forEach { row ->
+            Line(Modifier.fillMaxWidth()) {
+                row.forEach { (key, label, tone) ->
+                    val water = key == "water"
+                    val value = if (water) day.obj("water").optDouble("ml", 0.0) / 1000 else totals.optDouble(key, 0.0)
+                    val target = if (water) day.obj("water").optDouble("target") / 1000 else targets.optDouble(key)
+                    val decimals = if (water) 1 else 0
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Label(label, size = 12, color = Muted)
+                        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(tone.copy(alpha = .2f))) {
+                            if (target > 0) Box(Modifier.fillMaxHeight()
+                                .fillMaxWidth((value / target).toFloat().coerceIn(0f,1f)).clip(CircleShape).background(tone))
+                        }
+                        Num("${value.foodNumber(decimals)}/${if (target > 0) target.foodNumber(decimals) else "--"}${if (water) "L" else "g"}", size = 13)
+                    }
                 }
-                Num("${value.foodNumber(decimals)}/${if (target > 0) target.foodNumber(decimals) else "--"}${if (water) "L" else "g"}", size = 13)
             }
         }
     }

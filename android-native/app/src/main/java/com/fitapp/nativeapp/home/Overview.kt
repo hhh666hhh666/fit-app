@@ -111,7 +111,12 @@ private fun Metric(value:String,unit:String) {
 
 @Composable
 private fun TileTitle(title:String,detail:String) {
-    Row(Modifier.fillMaxWidth(),Arrangement.SpaceBetween,Alignment.CenterVertically) {
+    if (compactForm()) {
+        Column {
+            Label(title, size=13, bold=true)
+            if (detail.isNotEmpty()) Label(detail, size=11, color=Muted)
+        }
+    } else Row(Modifier.fillMaxWidth(),Arrangement.SpaceBetween,Alignment.CenterVertically) {
         Label(title,size=13,bold=true)
         Label(detail,size=11,color=Muted)
     }
