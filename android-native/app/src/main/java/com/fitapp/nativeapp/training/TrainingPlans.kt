@@ -59,11 +59,11 @@ internal fun TrainingWeek(app: FitApp) {
                         Label("周$label", bold = true)
                         if (today) Label("今天", Modifier.background(Surface, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp), color = Ink, size = 12)
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        when {
-                            plan != null -> Label(plan.str("name"), bold = true)
-                            slot?.optBoolean("isRest") == true -> Label("休息", color = Muted)
-                            else -> Label("未安排", color = Muted)
-                        }
+                            when {
+                                plan != null -> Label(plan.str("name"), bold = true)
+                                slot?.optBoolean("isRest") == true -> Label("休息", color = Muted)
+                                else -> Label("未安排", color = Muted)
+                            }
                         }
                         Label("›", size = 20, color = Muted)
                     }

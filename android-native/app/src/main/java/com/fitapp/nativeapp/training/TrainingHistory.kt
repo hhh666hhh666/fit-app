@@ -94,32 +94,32 @@ internal fun TrainingLog(app: FitApp) {
             }, "训练记录") { rows ->
                 if (page == 0 && rows.isEmpty()) Glass { Label("这个月还没有训练记录", color = Muted) }
                 if (rows.isNotEmpty()) Glass {
-                rows.forEachIndexed { index, item ->
-                    if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
-                    val id = item.getLong("id")
-                    val toggle = { ids = if (id in ids) ids - id else ids + id }
-                    Column(Modifier.fillMaxWidth().combinedClickable(
-                        onClick = { if (ids.isEmpty()) app.go("detail", id) else toggle() },
-                        onLongClick = toggle, onLongClickLabel = "多选训练记录"
-                    ).padding(vertical = 7.dp)) {
-                        Line {
-                            if (ids.isNotEmpty()) Label(if (id in ids) "●" else "○", color = Accent)
-                            val at=localTimestamp(item.getString("createdAt"))
-                            Column {
-                                Num("${at.monthValue}月${at.dayOfMonth}日",size=15)
-                                Label("${at.toLocalTime().toString().take(5)} · 周${"一二三四五六日"[at.dayOfWeek.value-1]}",size=12,color=Muted)
-                            }
-                            Column(Modifier.weight(1f).padding(start=6.dp)) {
-                                Label(item.str("title"),bold=true,size=16)
-                                Label(listOf(item.str("firstExercise"),historyMetric(item)).filter { it.isNotBlank() }.joinToString(" · "),size=12,color=Muted)
-                            }
-                            Column {
-                                Label("${item.optInt("durationSec")/60} 分钟",size=13,bold=true)
-                                if (!item.isNull("calories")) Num("${item.str("calories")} 大卡",size=12)
+                    rows.forEachIndexed { index, item ->
+                        if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
+                        val id = item.getLong("id")
+                        val toggle = { ids = if (id in ids) ids - id else ids + id }
+                        Column(Modifier.fillMaxWidth().combinedClickable(
+                            onClick = { if (ids.isEmpty()) app.go("detail", id) else toggle() },
+                            onLongClick = toggle, onLongClickLabel = "多选训练记录"
+                        ).padding(vertical = 7.dp)) {
+                            Line {
+                                if (ids.isNotEmpty()) Label(if (id in ids) "●" else "○", color = Accent)
+                                val at=localTimestamp(item.getString("createdAt"))
+                                Column {
+                                    Num("${at.monthValue}月${at.dayOfMonth}日",size=15)
+                                    Label("${at.toLocalTime().toString().take(5)} · 周${"一二三四五六日"[at.dayOfWeek.value-1]}",size=12,color=Muted)
+                                }
+                                Column(Modifier.weight(1f).padding(start=6.dp)) {
+                                    Label(item.str("title"),bold=true,size=16)
+                                    Label(listOf(item.str("firstExercise"),historyMetric(item)).filter { it.isNotBlank() }.joinToString(" · "),size=12,color=Muted)
+                                }
+                                Column {
+                                    Label("${item.optInt("durationSec")/60} 分钟",size=13,bold=true)
+                                    if (!item.isNull("calories")) Num("${item.str("calories")} 大卡",size=12)
+                                }
                             }
                         }
                     }
-                }
                 }
                 if (rows.size == 50 && offset+50 == amount) Chip("加载更多") { amount += 50 }
             }
@@ -284,12 +284,12 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
                         Field(row.weight, { change(row.copy(weight = it)) }, "kg", Modifier.weight(1f), true)
                         Field(row.reps, { change(row.copy(reps = it)) }, "次", Modifier.weight(1f), true)
                     }
-                    if (move.sets.size > 1) Chip("－") {
-                        apply(move.copy(sets = move.sets.filterIndexed { n, _ -> n != j }))
-                    }
                     Field(row.durationEdit ?: row.seconds?.let(::workoutClock).orEmpty(), {
                         change(row.copy(durationEdit = it))
                     }, "分:秒", Modifier.weight(1.4f))
+                    if (move.sets.size > 1) Chip("－") {
+                        apply(move.copy(sets = move.sets.filterIndexed { n, _ -> n != j }))
+                    }
                 }
             }
             Chip("＋ 一组") { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) }
