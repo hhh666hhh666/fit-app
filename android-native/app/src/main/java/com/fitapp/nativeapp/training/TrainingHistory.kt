@@ -222,7 +222,7 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                 }
                 if (summary) {
                     var note by rememberSaveable(id) { mutableStateOf(data.str("note")) }
-                    Field(note, { note = it.take(500) }, "添加备注…", singleLine = false)
+                    Field(note, { note = it.take(500) }, "添加备注…", Modifier.fillMaxWidth(), singleLine = false)
                     fun finish() {
                         if (busy) return
                         if (note == data.str("note")) { app.home(); return }
@@ -277,6 +277,12 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
             }
             move.sets.forEachIndexed { j, row ->
                 fun change(s: Lift) { apply(move.copy(sets = move.sets.changing(j, s))) }
+                val compact = compactForm()
+                @Composable fun duration(modifier: Modifier) {
+                    Field(row.durationEdit ?: row.seconds?.let(::workoutClock).orEmpty(), {
+                        change(row.copy(durationEdit = it))
+                    }, "分:秒", modifier)
+                }
                 Line {
                     Num((j+1).toString(), size = 14)
                     if (move.stairs) Field(row.floors, { change(row.copy(floors = it)) }, "层", Modifier.weight(1f), true)
@@ -284,12 +290,14 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
                         Field(row.weight, { change(row.copy(weight = it)) }, "kg", Modifier.weight(1f), true)
                         Field(row.reps, { change(row.copy(reps = it)) }, "次", Modifier.weight(1f), true)
                     }
-                    Field(row.durationEdit ?: row.seconds?.let(::workoutClock).orEmpty(), {
-                        change(row.copy(durationEdit = it))
-                    }, "分:秒", Modifier.weight(1.4f))
+                    if (!compact) duration(Modifier.weight(1.4f))
                     if (move.sets.size > 1) Chip("－") {
                         apply(move.copy(sets = move.sets.filterIndexed { n, _ -> n != j }))
                     }
+                }
+                if (compact) Line {
+                    Label("用时", size = 13, color = Muted)
+                    duration(Modifier.weight(1f))
                 }
             }
             Chip("＋ 一组") { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) }

@@ -308,12 +308,19 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
     LaunchedEffect(index) { chips.animateScrollToItem(index) }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Line {
+        val compact = compactForm()
+        @Composable fun calories(modifier: Modifier) {
+            if (w.paused) Label(w.kcal.ifBlank { "未填" } + " 大卡", modifier, color = Muted)
+            else Field(w.kcal, { if (!model.locked) model.edit(model.work.copy(kcal = it.filter(Char::isDigit).take(5))) },
+                "消耗 · 大卡", modifier, true)
+        }
+        if (compact) {
+            SessionClock(model)
+            calories(Modifier.fillMaxWidth())
+        } else Line {
             SessionClock(model)
             Spacer(Modifier.weight(1f))
-            if (w.paused) Label(w.kcal.ifBlank { "未填" } + " 大卡", color = Muted)
-            else Field(w.kcal, { if (!model.locked) model.edit(model.work.copy(kcal = it.filter(Char::isDigit).take(5))) },
-                "消耗 · 大卡", Modifier.weight(1.8f, fill = false).widthIn(max = 114.dp), true)
+            calories(Modifier.width(118.dp))
         }
         if (model.issue.isNotBlank()) Line {
             Label(model.issue, Modifier.weight(1f), size = 13, color = Danger)
@@ -355,7 +362,7 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
                             feedback.performHapticFeedback(if (record) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
                         }
                     }, onUndo = model::undo)
-                if (editable) Line {
+                if (editable) Line(Modifier.horizontalScroll(rememberScrollState())) {
                     Chip("＋ 动作") { add = true }
                     Chip("编辑本次") { if (!model.dirty) app.go("plan-edit", arg = "live") }
                     Chip("最小化") { if (!model.dirty) app.back() }
@@ -436,7 +443,18 @@ internal fun SessionMoveCard(
                     Label(lift.display(move.stairs), Modifier.weight(1f), bold = true)
                     Label("待完成", size = 12, color = Muted)
                 } else if (selected) {
-                    if (move.stairs) Field(lift.floors, { change(lift.copy(floors = it)) }, "层", Modifier.weight(1f), true)
+                    if (compactForm() && !move.stairs) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Line {
+                                Field(lift.weight, { change(lift.copy(weight = it)) }, "重量", Modifier.weight(1f), true)
+                                Label("kg", size = 12, color = Deep)
+                            }
+                            Line {
+                                Field(lift.reps, { change(lift.copy(reps = it)) }, "次数", Modifier.weight(1f), true)
+                                Label("次", size = 12, color = Deep)
+                            }
+                        }
+                    } else if (move.stairs) Field(lift.floors, { change(lift.copy(floors = it)) }, "层", Modifier.weight(1f), true)
                     else {
                         Field(lift.weight, { change(lift.copy(weight = it)) }, "kg", Modifier.weight(1f), true)
                         Label("kg ×", size = 12, color = Deep)
