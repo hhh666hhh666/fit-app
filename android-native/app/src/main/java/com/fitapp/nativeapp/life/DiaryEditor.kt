@@ -78,10 +78,11 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
     val busy=d.saving
     val issue=d.uncertain && !busy
     val typing = edit && !busy && WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    Page(app,if(id==0L) "写日记" else d.at.toLocalDate().toString(),showHeader = !typing,actions={
+    Page(app,if(id==0L) "写日记" else d.at.toLocalDate().toString(),showHeader = !typing,
+        headerGap = if (edit) 3.dp else 10.dp, actions={
         if (!busy) HeaderSegments(listOf("编辑","预览"), if(edit) 0 else 1) { edit = it == 0 }
     }, dock = {
-        if (!busy && (edit || d.dirty)) Column(Modifier.fillMaxWidth().padding(horizontal = PageGutter).padding(top = if (typing) 4.dp else 0.dp, bottom = if (typing) 0.dp else 6.dp)
+        if (!busy && (edit || d.dirty)) Column(Modifier.fillMaxWidth().padding(horizontal = PageGutter).padding(top = if (typing) 4.dp else 0.dp, bottom = if (typing) 0.dp else if (edit) 9.dp else 6.dp)
             .glassFrame().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Line {
@@ -119,7 +120,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
                         input()
                     }
                 })
-            BasicTextField(d.value, { d.edit(it) }, Modifier.fillMaxWidth().heightIn(if (typing) 282.dp else 300.dp, 440.dp),
+            BasicTextField(d.value, { d.edit(it) }, Modifier.fillMaxWidth().heightIn(if (typing) 292.dp else 300.dp, 440.dp),
                 textStyle = TextStyle(color = Ink, fontSize = 17.sp, lineHeight = 27.sp),
                 cursorBrush = SolidColor(Accent), decorationBox = { input ->
                     Box {

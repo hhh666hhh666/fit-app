@@ -136,12 +136,13 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
 
 // Keep the title readable when date selectors or larger fonts need a second line.
 @Composable internal fun PageHeader(
-    title: String, back: Boolean, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit
+    title: String, back: Boolean, onBack: () -> Unit, bottomGap: Dp = 10.dp,
+    actions: @Composable RowScope.() -> Unit
 ) {
     Layout(
         modifier = Modifier.fillMaxWidth().padding(
             start = if (back) 9.dp else 25.dp, end = PageGutter,
-            top = if (back) 16.dp else 27.dp, bottom = 10.dp
+            top = if (back) 16.dp else 27.dp, bottom = bottomGap
         ),
         content = {
             Box {
@@ -172,10 +173,11 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
 
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
                      onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,
-                     dock:(@Composable ()->Unit)?=null,showHeader:Boolean=true,content:@Composable ColumnScope.()->Unit) {
+                     dock:(@Composable ()->Unit)?=null,showHeader:Boolean=true,headerGap:Dp=10.dp,
+                     content:@Composable ColumnScope.()->Unit) {
     val slot = remember { PageFooter() }
     Column(Modifier.fillMaxSize()) {
-        if (showHeader) PageHeader(title, back, onBack, actions)
+        if (showHeader) PageHeader(title, back, onBack, headerGap, actions)
         dock?.invoke()
         CompositionLocalProvider(LocalPageFooter provides if (footer == null) slot else null) {
             Box(Modifier.weight(1f)) { Refreshable(app) {
