@@ -225,6 +225,51 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun deletedWorkoutReferenceLeavesMealsAndEditableDiaryIntact() = fixture {
+        val (id, refs) = main {
+            val food = (get("/foods?lite=1&limit=1&offset=0") as Arr).getJSONObject(0)
+            post("/diet/meals", mealPayload(food, 50.0, day.toString(), "breakfast", "", false))
+            val exercise = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }
+            val now = System.currentTimeMillis()
+            val move = Move.exercise(exercise).copy(sets = listOf(Lift("20", "5")))
+            val workout = Workout("引用样本", now - 60000, listOf(move)).complete(0, now)
+            val state = changeTraining(starting = true) { it.start(workout, now, null) }
+            val record = checkNotNull(finishTraining(state.version, now))
+            val candidates = (get("/diary/refs/candidates?date=$day") as Arr).objects()
+            val selected = listOf("workout", "meal", "day").map { kind ->
+                candidates.single { it.str("kind") == kind }
+            }
+            go("diary-entry")
+            record to selected
+        }
+        waitForLabel("写日记")
+        for (ref in refs) {
+            ui.onNodeWithText("引用记录").performScrollTo().performClick()
+            waitForLabel(refTitle(ref))
+            ui.onNodeWithText(refTitle(ref)).performScrollTo().performClick()
+            ui.waitUntil(15000) { memoryDraft(app, 0L)?.value?.text?.contains(refMarkdown(ref)) == true }
+        }
+        ui.onNodeWithText("预览").performClick()
+        waitForLabel(refDescription(refs.first()))
+        main { delete("/workouts/$id") }
+        val missing = refTitle(refs.first()) + " · 记录已删除"
+        waitForLabel(missing)
+        refs.drop(1).forEach { ui.onNodeWithText(refTitle(it)).assertHasClickAction() }
+        ui.onNodeWithText(missing).assertHasNoClickAction()
+        ui.onNodeWithText("编辑").performClick()
+        val body = main { draftFor(app, 0L).value.text + "继续记录" }
+        ui.onAllNodes(hasSetTextAction())[1].performTextReplacement(body)
+        main {
+            val draft = draftFor(app, 0L)
+            check(draft.value.text == body && refs.all { refMarkdown(it) in body })
+            draft.save()
+        }
+        ui.waitUntil(15000) { app.stack.last().id > 0L && app.stack.last().route == "diary-entry" }
+        waitForLabel(missing)
+        waitForLabel("继续记录")
+        main { check((get("/diary/${stack.last().id}") as Obj).str("content") == body) }
+    }
+
     @Test fun diarySearchAndBatchDeleteCancellationPreserveBothEntries() = fixture {
         val ids = main {
             val created = listOf("山间", "湖边").map { title ->
