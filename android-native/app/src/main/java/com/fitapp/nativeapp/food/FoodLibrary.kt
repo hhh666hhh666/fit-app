@@ -1,6 +1,13 @@
 package com.fitapp.nativeapp
 
 import android.net.Uri
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -46,16 +53,26 @@ internal fun FoodLibrary(app: FitApp) {
             }
             Label("组合包含多种食物和各自的固定克数。记餐时可以整份加入，修改组合不影响已保存的记录。", size=13, color=Muted)
         } else {
-            Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Field(query, { query = it }, "搜索食物、别名或拼音首字母",Modifier.fillMaxWidth())
-                FoodStrip {
-                    Chip("拍照识别") { app.go("food-edit", arg = "recognize") }
-                    Chip("导入 JSON") { dialog = "导入" }
-                    Chip("导出 JSON") { dialog = "导出" }
-                    Chip("识别记录") { app.go("recognition-log") }
-                }
+            BasicTextField(query, { query = it }, Modifier.fillMaxWidth().glassFrame(CircleShape)
+                .padding(horizontal = 16.dp).heightIn(min = 46.dp), singleLine = true,
+                textStyle = TextStyle(color = Ink, fontSize = 14.sp), cursorBrush = SolidColor(Accent),
+                decorationBox = { input ->
+                    Line {
+                        Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = Muted)
+                        Box(Modifier.weight(1f)) {
+                            if (query.isEmpty()) Label("搜索食物", size = 14, color = Muted)
+                            input()
+                        }
+                        if (query.isNotEmpty()) Chip("清空") { query = "" }
+                    }
+                })
+            Line {
+                Chip("拍照识别", modifier = Modifier.weight(1f)) { app.go("food-edit", arg = "recognize") }
+                Chip("导入 JSON", modifier = Modifier.weight(1f)) { dialog = "导入" }
+                Chip("导出 JSON", modifier = Modifier.weight(1f)) { dialog = "导出" }
             }
             FoodSearch(app, query, withCount = true)
+            Chip("识别记录") { app.go("recognition-log") }
         }
     }
     if (dialog.isNotEmpty()) DataExchange(app,dialog) { dialog = "" }
@@ -78,12 +95,13 @@ internal fun FoodSearch(app: FitApp, query: String, withCount: Boolean = false, 
         (app.get("/foods?lite=1&limit=$size&offset=${page * size}&q=$q") as Arr).objects() to
             if (withCount) app.get("/foods/count?q=$q") as Obj else null
     }) { (rows, count) ->
-        if (count != null) Label("共 ${count.str("total")} 种 · 自建 ${count.str("mine")} · 预置 ${count.str("preset")}", color=Muted,size=13)
         Glass {
+            if (count != null) Label(if (query.isBlank()) "共 ${count.str("total")} 种"
+                else "找到 ${count.str("total")} 项", color = Muted, size = 13)
             if (rows.isEmpty()) Label("没有匹配的食物",color=Muted)
             rows.forEachIndexed { i, item ->
-                if (i > 0) FoodRule()
-                FoodLine(app,item,onOpen = {
+                if (i > 0 && !withCount) FoodRule()
+                FoodLine(app,item,library = withCount, onOpen = {
                     if (choose != null) choose(item) else app.go("food-detail",item.getLong("id"))
                 }, onAdd = choose?.let { fn -> { fn(item) } })
             }

@@ -22,6 +22,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.RamenDining
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -147,7 +152,8 @@ internal fun FoodLine(
     food: Obj,
     onOpen: () -> Unit,
     onAdd: (() -> Unit)? = null,
-    onHold: (() -> Unit)? = null
+    onHold: (() -> Unit)? = null,
+    library: Boolean = false
 ) {
     val id = food.optLong("id")
     val key = food.str("imageKey")
@@ -158,23 +164,32 @@ internal fun FoodLine(
         if (food.cookLabel().isNotEmpty()) add(food.cookLabel())
         if (serving > 0) add("1${food.portionName()} ${serving.foodNumber()}$unit")
     }.joinToString(" · ")
-    Line(Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = onHold).padding(vertical = 7.dp)) {
+    Line(Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = onHold).padding(vertical = if (library) 5.dp else 7.dp)) {
         if (key.isNotEmpty() && id != 0L) {
             Photo(app, "/foods/$id/image?kind=thumb&v=${Uri.encode(key)}",
                 Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)))
         } else {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Tint), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.RamenDining, null, Modifier.size(22.dp), tint = Muted)
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (library) Sun.copy(alpha = .08f) else Tint), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.RamenDining, null, Modifier.size(18.dp), tint = if (library) Sun else Muted)
             }
         }
         Column(Modifier.weight(1f)) {
             Label(food.str("name"), bold = true)
             if (extra.isNotBlank()) Label(extra, size = 12, color = Muted)
             Label("每 100$unit", size = 12, color = Muted)
-            Label(food.nutritionProfile(), size = 12, color = Muted)
+            if (library) Text(buildAnnotatedString {
+                listOf(Triple("carb", "碳水", Carb), Triple("protein", "蛋白", Protein),
+                    Triple("fat", "脂肪", Fat)).forEach { (key, title, tone) ->
+                    val value = food.optDouble(key)
+                    withStyle(SpanStyle(color = tone)) { append("● ") }
+                    append("$title ${value.foodNumber(if (value >= 10) 0 else 1)}g  ")
+                }
+            }, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+            else Label(food.nutritionProfile(), size = 12, color = Muted)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Num("${food.amount("kcal", 0)} 大卡", size = 14)
+            if (library) Label("${food.amount("kcal", 0)} 大卡", size = 13, bold = true)
+            else Num("${food.amount("kcal", 0)} 大卡", size = 14)
             if (onAdd != null) Chip("＋", true) { onAdd() }
         }
     }
