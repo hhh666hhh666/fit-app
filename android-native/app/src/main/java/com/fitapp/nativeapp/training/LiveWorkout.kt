@@ -11,6 +11,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
@@ -316,9 +319,10 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
     val next = w.next(index)
     val chips = rememberLazyListState()
     LaunchedEffect(index) { chips.animateScrollToItem(index) }
-    Column(Modifier.fillMaxSize().padding(horizontal = PageGutter, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val compact = compactForm()
+    val compact = compactForm()
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Column(Modifier.fillMaxSize().padding(horizontal = PageGutter).padding(top = 19.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 14.dp)) {
         @Composable fun calories(modifier: Modifier) {
             if (w.paused) Label(w.kcal.ifBlank { "未填" } + " 大卡", modifier, color = Muted)
             else Field(w.kcal, { if (!model.locked) model.edit(model.work.copy(kcal = it.filter(Char::isDigit).take(5))) },
@@ -353,11 +357,11 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
         LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(w.blocks) { i, move ->
                 val selected = index == i
-                Column(Modifier.widthIn(min = 100.dp, max = 172.dp)
+                Column(Modifier.widthIn(min = 104.dp, max = 172.dp)
                     .glassFrame(FormRound, if (selected) Surface else Frost)
                     .then(if (selected) Modifier.border(1.dp, Accent, FormRound) else Modifier)
                     .clickable(enabled = !model.processing) { model.edit(model.work.copy(current = i)) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = if (compact) 10.dp else 13.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Label(move.name, size = 14, bold = true)
                     Num("${move.completed}/${move.sets.size}", size = 13, color = if (selected) Deep else Muted)
@@ -392,7 +396,7 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
                 Label("长按组次可删除这一组，或取消完成", Modifier.align(Alignment.CenterHorizontally), size = 12, color = Muted)
             }
         }
-        Glass {
+        if (!keyboard) Glass {
             Line {
                 Column(Modifier.weight(1f)) {
                     Label("本次 ${w.doneCount} 组 · 总量", size = 12, color = Muted)
@@ -445,13 +449,17 @@ internal fun SessionMoveCard(
         } catch (e: CancellationException) { throw e } catch (_: Exception) { last = "暂时不可用" }
     }
     Glass {
-        Line {
-            Label(move.name, Modifier.weight(1f), size = 21, bold = true)
-            Label(move.muscleLabel, size = 13, color = Muted)
+        Line(Modifier.padding(top = 4.dp)) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Label(move.name, Modifier.weight(1f, fill = false), size = 22, bold = true)
+                Label(move.muscleLabel, Modifier.background(Tint, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
+                    size = 12, color = Muted)
+            }
             if (move.id != null && saved) Chip("要领") { app.go("exercise-detail", move.id) }
         }
         Label(listOf("上次  ${last.ifBlank { "—" }}", move.goal).filter { it.isNotBlank() }.joinToString("    "),
-            size = 13, color = Muted)
+            Modifier.padding(top = 6.dp, bottom = 8.dp), size = 13, color = Muted)
         move.sets.forEachIndexed { i, lift ->
             val selected = active == i
             val tint by animateColorAsState(if (selected || flash == i) Wash else Wash.copy(alpha = 0f),
@@ -461,7 +469,7 @@ internal fun SessionMoveCard(
                 .combinedClickable(enabled = editable, onClick = { if (!selected) action = i },
                     onLongClick = { action = i }, onLongClickLabel = "本组操作")
                 .padding(horizontal = 12.dp, vertical = if (selected) 12.dp else 8.dp)) {
-                Num("${i + 1}", size = 14, color = Muted)
+                Num("${i + 1}", Modifier.widthIn(min = 21.dp), size = 14, color = if (selected) Deep else Muted)
                 if (selected && !editable) {
                     Label(lift.display(move.stairs), Modifier.weight(1f), bold = true)
                     Label("待完成", size = 12, color = Muted)
@@ -479,12 +487,13 @@ internal fun SessionMoveCard(
                         }
                     } else if (move.stairs) Field(lift.floors, { change(lift.copy(floors = it)) }, "层", Modifier.weight(1f), true)
                     else {
-                        SetInput(lift.weight, "重量", Modifier.weight(1.3f)) { change(lift.copy(weight = it)) }
+                        SetInput(lift.weight, "重量", Modifier.weight(1.25f, fill = false).width(64.dp)) { change(lift.copy(weight = it)) }
                         Label("kg ×", size = 12, color = Deep)
-                        SetInput(lift.reps, "次数", Modifier.weight(1f)) { change(lift.copy(reps = it)) }
+                        SetInput(lift.reps, "次数", Modifier.weight(1f, fill = false).width(52.dp)) { change(lift.copy(reps = it)) }
                         Label("次", size = 12, color = Deep)
+                        Spacer(Modifier.weight(.42f))
                     }
-                    Box(Modifier.size(48.dp).clip(CircleShape).background(Ember)
+                    Box(Modifier.size(54.dp).shadow(7.dp, CircleShape, spotColor = Accent).clip(CircleShape).background(Ember)
                         .semantics { contentDescription = "完成第 ${i + 1} 组" }
                         .clickable(enabled = saved) { onComplete(i) }, contentAlignment = Alignment.Center) {
                         Text("✓", color = Surface, fontSize = 22.sp, textAlign = TextAlign.Center)
@@ -526,11 +535,11 @@ private fun SetInput(value: String, hint: String, modifier: Modifier, change: (S
     BasicTextField(value, change, modifier.heightIn(min = 46.dp).background(Surface, FormRound)
         .border(1.dp, Protein, FormRound).semantics { contentDescription = hint }.padding(horizontal = 4.dp),
         singleLine = true, cursorBrush = SolidColor(Accent),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal,
+            imeAction = if (hint == "重量") ImeAction.Next else ImeAction.Done),
         textStyle = TextStyle(color = Ink, fontSize = 20.sp, fontFamily = Digits,
             fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
         decorationBox = { input -> Box(contentAlignment = Alignment.Center) {
-            if (value.isEmpty()) Label("—", size = 14, color = Muted)
             input()
         } })
 }
