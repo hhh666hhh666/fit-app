@@ -1,6 +1,10 @@
 package com.fitapp.nativeapp
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -75,14 +79,15 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
     Page(app,if(id==0L) "写日记" else d.at.toLocalDate().toString(),actions={
         if (!busy) HeaderSegments(listOf("编辑","预览"), if(edit) 0 else 1) { edit = it == 0 }
     }, dock = {
-        if (!busy && (edit || d.dirty)) Column(Modifier.fillMaxWidth().padding(horizontal = PageGutter),
+        if (!busy && (edit || d.dirty)) Column(Modifier.fillMaxWidth().padding(horizontal = PageGutter).padding(bottom = 9.dp)
+            .glassFrame().padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Line {
                 Box(Modifier.weight(1f)) {
                     if (edit) DateLine(d.at) { d.at=it; d.changed() }
                     else Label(d.at.toString().replace('T',' '), color=Muted, size=13)
                 }
-                if (!issue) Chip("保存", true) { d.save() }
+                if (!issue && d.dirty) Chip("保存", true) { d.save() }
             }
             if (edit) EditorTools(app,d)
         }
@@ -103,15 +108,25 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             Chip("重试") { d.changed() }
         }
         if(edit && !busy) Glass {
-            Field(d.title,{ if(it.length<=50) { d.title=it; d.changed() } else app.toast("标题最多 50 字") },
-                "标题（可选）",Modifier.fillMaxWidth())
-            OutlinedTextField(d.value,{d.edit(it)},Modifier.fillMaxWidth().heightIn(240.dp,440.dp),
-                placeholder={ Label("记下今天的事…",color=Muted) },
-                colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=androidx.compose.ui.graphics.Color.Transparent,
-                    unfocusedBorderColor=androidx.compose.ui.graphics.Color.Transparent,
-                    focusedTextColor=Ink,unfocusedTextColor=Ink,cursorColor=Accent))
-            Label("${d.value.text.length} / 20000",size=12,
-                color=if(d.value.text.length>20000) Danger else Muted)
+            BasicTextField(d.title, { if (it.length <= 50) { d.title = it; d.changed() } else app.toast("标题最多 50 字") },
+                Modifier.fillMaxWidth().padding(vertical = 5.dp), singleLine = true,
+                textStyle = TextStyle(color = Ink, fontSize = 20.sp), cursorBrush = SolidColor(Accent),
+                decorationBox = { input ->
+                    Box {
+                        if (d.title.isEmpty()) Label("标题（可不填）", size = 20, color = Muted)
+                        input()
+                    }
+                })
+            BasicTextField(d.value, { d.edit(it) }, Modifier.fillMaxWidth().heightIn(280.dp, 440.dp),
+                textStyle = TextStyle(color = Ink, fontSize = 17.sp, lineHeight = 27.sp),
+                cursorBrush = SolidColor(Accent), decorationBox = { input ->
+                    Box {
+                        if (d.value.text.isEmpty()) Label("写点什么，支持 Markdown", size = 17, color = Muted)
+                        input()
+                    }
+                })
+            if (d.value.text.isNotEmpty()) Label("${d.value.text.length} / 20000", size = 12,
+                color = if (d.value.text.length > 20000) Danger else Muted)
         }
         else Glass {
             if (!d.dirty || busy) Label(d.at.toString().replace('T',' '),color=Muted,size=13)
@@ -170,14 +185,14 @@ private fun EditorTools(app:FitApp,d:Draft) {
         }
     }
     LifeOptions {
-        Chip("图片",true) { open("图片") }
-        Chip("引用记录") { open("引用记录") }
         formats.forEach { op ->
             Chip(op) {
                 if(op=="分割线") d.insert(d.positions.track(d.value.selection.min),"---")
                 else d.edit(formatSelection(d.value,op))
             }
         }
+        Chip("图片",true) { open("图片") }
+        Chip("引用记录") { open("引用记录") }
     }
     when(sheet) {
         "图片" -> Sheet("插入图片",::dismiss) {
