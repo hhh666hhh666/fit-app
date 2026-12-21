@@ -172,10 +172,10 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
 
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
                      onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,
-                     dock:(@Composable ()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
+                     dock:(@Composable ()->Unit)?=null,showHeader:Boolean=true,content:@Composable ColumnScope.()->Unit) {
     val slot = remember { PageFooter() }
     Column(Modifier.fillMaxSize()) {
-        PageHeader(title, back, onBack, actions)
+        if (showHeader) PageHeader(title, back, onBack, actions)
         dock?.invoke()
         CompositionLocalProvider(LocalPageFooter provides if (footer == null) slot else null) {
             Box(Modifier.weight(1f)) { Refreshable(app) {
