@@ -369,6 +369,69 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun cancellingConflictingPlanAndReturningFromExerciseKeepTheActiveSession() = fixture {
+        val started = main {
+            val exercise = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }
+            val move = Move.exercise(exercise).copy(sets = listOf(Lift("22.5", "6")))
+            val plan = post("/plans", planRequest("冲突样本", listOf(move))) as Obj
+            val id = plan.getLong("id")
+            put("/schedule/0", scheduleRequest(id))
+            val time = System.currentTimeMillis()
+            changeTraining(starting = true) { it.start(Workout("保留本次", time, listOf(move)), time, null) }
+            go("plans")
+            time
+        }
+        waitForLabel("冲突样本")
+        ui.onNodeWithText("冲突样本").performClick()
+        waitForLabel("开始训练")
+        ui.onNodeWithText("开始训练").performScrollTo().performClick()
+        waitForLabel("已有训练进行中")
+        ui.onAllNodesWithContentDescription("关闭").onLast().performClick()
+        main {
+            val before = requireNotNull(readWorkout().active)
+            check(before.startedAt == started && before.title == "保留本次")
+            val plan = (get("/plans") as Arr).objects().single().getLong("id")
+            delete("/plans/$plan")
+            check((get("/schedule") as Arr).objects().none { it.optLong("planId") == plan })
+            back()
+            go("session")
+        }
+        waitForLabel("要领")
+        ui.onNodeWithText("要领").performScrollTo().performClick()
+        ui.waitUntil(15000) { app.stack.last().route == "exercise-detail" }
+        main { back() }
+        waitForLabel("要领")
+        main {
+            val after = requireNotNull(readWorkout().active)
+            check(after.startedAt == started && after.block.sets.single().weight == "22.5")
+        }
+    }
+
+    @Test fun savedComboMealStaysFrozenAndUndoingWaterAffectsOnlyItsDay() = fixture {
+        main {
+            val fields = mapOf("name" to "组合原料", "unit" to "g", "kcal" to "120",
+                "protein" to "5", "fat" to "2", "carb" to "20", "sodium" to "3")
+            val foodId = (post("/foods", foodWritePayload(fields)) as Obj).getLong("id")
+            val items = Arr().put(json("foodId" to foodId, "grams" to 50))
+            post("/combos", json("name" to "测试早餐", "items" to items))
+            val combo = (get("/combos") as Arr).objects().single()
+            post("/diet/meals/batch", json("date" to day.toString(), "meal" to "breakfast",
+                "items" to Arr(combo.arr("items").objects().map { it.ingredient() })))
+            put("/foods/$foodId", foodWritePayload(fields + mapOf("kcal" to "240", "name" to "改名原料")))
+            val yesterday = day.minusDays(1).toString()
+            post("/diet/water/drinks", json("date" to yesterday, "ml" to 100, "time" to "08:00"))
+            post("/diet/water/drinks", json("date" to day.toString(), "ml" to 375, "time" to mealClock()))
+            val drink = (get("/diet?date=$day") as Obj).obj("water").arr("drinks").objects().single()
+            delete("/diet/water/drinks/${drink.getLong("id")}")
+            val today = get("/diet?date=$day") as Obj
+            check(today.obj("water").optInt("ml") == 0)
+            check((get("/diet?date=$yesterday") as Obj).obj("water").getInt("ml") == 100)
+            val meal = today.dayMeal("breakfast").arr("items").objects().single()
+            check(meal.str("foodName") == "组合原料" && meal.getDouble("grams") == 50.0)
+            check(today.obj("totals").getDouble("kcal") == 60.0)
+        }
+    }
+
     @Test fun mixedPhotoQueueRetainsTargetsAcrossFailureAndRetry() = fixture {
         val valid = File.createTempFile("fixture", ".jpg", app.context.cacheDir)
         val broken = File.createTempFile("retry", ".jpg", app.context.cacheDir)
