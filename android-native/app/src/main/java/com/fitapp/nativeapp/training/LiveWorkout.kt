@@ -536,12 +536,14 @@ internal fun SessionMoveCard(
         }
         if (editable) Line {
             @Composable fun actionButton(text: String, edit: Boolean, click: () -> Unit) {
+                val showIcon = !compactForm()
+                val withPlus = showIcon && !edit
                 Row(Modifier.weight(1f).heightIn(min = 46.dp).clip(FormRound).background(Tint)
                     .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = click)
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    .padding(start = 4.dp, end = if (withPlus) 10.dp else 4.dp, top = 6.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (withPlus) 2.dp else 4.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (!compactForm()) Icon(if (edit) Icons.Rounded.Tune else Icons.Rounded.Add,
+                    if (showIcon) Icon(if (edit) Icons.Rounded.Tune else Icons.Rounded.Add,
                         null, Modifier.size(if (edit) 17.dp else 21.dp), tint = Ink)
                     Label(text, size = 14)
                 }
