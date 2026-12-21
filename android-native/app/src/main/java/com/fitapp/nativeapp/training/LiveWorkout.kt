@@ -469,7 +469,7 @@ internal fun SessionMoveCard(
                 .combinedClickable(enabled = editable, onClick = { if (!selected) action = i },
                     onLongClick = { action = i }, onLongClickLabel = "本组操作")
                 .padding(start = 12.dp, end = 10.dp).padding(vertical = if (selected) 12.dp else 8.dp)) {
-                Num("${i + 1}", Modifier.widthIn(min = 21.dp), size = 14, color = if (selected) Deep else Muted)
+                Num("${i + 1}", Modifier.widthIn(min = 19.dp), size = 14, color = if (selected) Deep else Muted)
                 if (selected && !editable) {
                     Label(lift.display(move.stairs), Modifier.weight(1f), bold = true)
                     Label("待完成", size = 12, color = Muted)
@@ -488,10 +488,10 @@ internal fun SessionMoveCard(
                     } else if (move.stairs) Field(lift.floors, { change(lift.copy(floors = it)) }, "层", Modifier.weight(1f), true)
                     else {
                         SetInput(lift.weight, "重量", Modifier.weight(1.25f, fill = false).width(64.dp)) { change(lift.copy(weight = it)) }
-                        Label("kg ×", size = 12, color = Deep)
+                        Label("kg ×", Modifier.padding(end = 4.dp), size = 12, color = Deep)
                         SetInput(lift.reps, "次数", Modifier.weight(1f, fill = false).width(52.dp)) { change(lift.copy(reps = it)) }
                         Label("次", size = 12, color = Deep)
-                        Spacer(Modifier.weight(.29f))
+                        Spacer(Modifier.weight(.24f))
                     }
                     Box(Modifier.size(54.dp).shadow(7.dp, CircleShape, spotColor = Accent).clip(CircleShape).background(Ember)
                         .semantics { contentDescription = "完成第 ${i + 1} 组" }
