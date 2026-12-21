@@ -281,7 +281,7 @@ private fun SessionClock(model: LiveDraft) {
     val w = model.work
     Line(Modifier.glassFrame(CircleShape).clickable(enabled = !model.dirty && !model.processing) {
         model.togglePause()
-    }.padding(horizontal = 12.dp, vertical = 10.dp)) {
+    }.padding(horizontal = 17.dp, vertical = 10.dp)) {
         Box(Modifier.size(8.dp).background(if (w.paused) Muted else Accent, CircleShape))
         Label(if (w.paused) "已暂停" else "训练中", size = 13, bold = true)
         Num(workoutClock(w.seconds(now)), size = 19)
@@ -361,7 +361,7 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
                     .glassFrame(FormRound, if (selected) Surface else Frost)
                     .then(if (selected) Modifier.border(1.dp, Accent, FormRound) else Modifier)
                     .clickable(enabled = !model.processing) { model.edit(model.work.copy(current = i)) }
-                    .padding(horizontal = 14.dp, vertical = if (compact) 10.dp else 13.dp),
+                    .padding(horizontal = 16.dp).padding(top = 10.dp, bottom = if (compact) 10.dp else 16.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Label(move.name, size = 14, bold = true)
                     Num("${move.completed}/${move.sets.size}", size = 13, color = if (selected) Deep else Muted)
@@ -449,7 +449,7 @@ internal fun SessionMoveCard(
         } catch (e: CancellationException) { throw e } catch (_: Exception) { last = "暂时不可用" }
     }
     Glass {
-        Line(Modifier.padding(top = 4.dp)) {
+        Line(Modifier.padding(start = 3.dp, top = 5.dp)) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label(move.name, Modifier.weight(1f, fill = false), size = 22, bold = true)
@@ -459,7 +459,7 @@ internal fun SessionMoveCard(
             if (move.id != null && saved) Chip("要领") { app.go("exercise-detail", move.id) }
         }
         Label(listOf("上次  ${last.ifBlank { "—" }}", move.goal).filter { it.isNotBlank() }.joinToString("    "),
-            Modifier.padding(top = 6.dp, bottom = 8.dp), size = 13, color = Muted)
+            Modifier.padding(start = 3.dp, top = 5.dp, bottom = 8.dp), size = 13, color = Muted)
         move.sets.forEachIndexed { i, lift ->
             val selected = active == i
             val tint by animateColorAsState(if (selected || flash == i) Wash else Wash.copy(alpha = 0f),
@@ -468,7 +468,7 @@ internal fun SessionMoveCard(
             Line(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tint)
                 .combinedClickable(enabled = editable, onClick = { if (!selected) action = i },
                     onLongClick = { action = i }, onLongClickLabel = "本组操作")
-                .padding(horizontal = 12.dp, vertical = if (selected) 12.dp else 8.dp)) {
+                .padding(start = 12.dp, end = 10.dp).padding(vertical = if (selected) 12.dp else 8.dp)) {
                 Num("${i + 1}", Modifier.widthIn(min = 21.dp), size = 14, color = if (selected) Deep else Muted)
                 if (selected && !editable) {
                     Label(lift.display(move.stairs), Modifier.weight(1f), bold = true)
@@ -491,7 +491,7 @@ internal fun SessionMoveCard(
                         Label("kg ×", size = 12, color = Deep)
                         SetInput(lift.reps, "次数", Modifier.weight(1f, fill = false).width(52.dp)) { change(lift.copy(reps = it)) }
                         Label("次", size = 12, color = Deep)
-                        Spacer(Modifier.weight(.42f))
+                        Spacer(Modifier.weight(.29f))
                     }
                     Box(Modifier.size(54.dp).shadow(7.dp, CircleShape, spotColor = Accent).clip(CircleShape).background(Ember)
                         .semantics { contentDescription = "完成第 ${i + 1} 组" }
