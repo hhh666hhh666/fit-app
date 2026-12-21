@@ -270,6 +270,41 @@ class LocalRoundTripTest {
         main { check((get("/diary/${stack.last().id}") as Obj).str("content") == body) }
     }
 
+    @Test fun diaryLengthLimitsPreserveDraftAndAllowCorrectionAtTheBoundary() = fixture {
+        val title = "题".repeat(50)
+        val content = "正文".repeat(10000)
+        main { go("diary-entry") }
+        waitForLabel("写日记")
+        val fields = ui.onAllNodes(hasSetTextAction())
+        fields[0].performTextReplacement(title)
+        fields[0].performTextReplacement(title + "超")
+        main { check(draftFor(app, 0L).title == title) }
+        fields[1].performTextReplacement(content + "超")
+        waitForLabel("20001 / 20000")
+        main {
+            val draft = draftFor(app, 0L)
+            draft.save()
+            check(draft.current && !draft.saving && draft.value.text == content + "超")
+        }
+        fields[1].performTextReplacement(content)
+        waitForLabel("20000 / 20000")
+        main {
+            val draft = draftFor(app, 0L)
+            val time = draft.at
+            draft.at = time.plusDays(1)
+            draft.save()
+            check(!draft.saving && draft.current && draft.title == title && draft.value.text == content)
+            draft.at = time
+            draft.save()
+        }
+        ui.waitUntil(30000) { app.stack.last().id > 0L && app.stack.last().route == "diary-entry" }
+        main {
+            val entry = get("/diary/${stack.last().id}") as Obj
+            check(entry.str("title") == title && entry.str("content") == content)
+            check(load(draftKey(0L)) == null)
+        }
+    }
+
     @Test fun diarySearchAndBatchDeleteCancellationPreserveBothEntries() = fixture {
         val ids = main {
             val created = listOf("山间", "湖边").map { title ->
