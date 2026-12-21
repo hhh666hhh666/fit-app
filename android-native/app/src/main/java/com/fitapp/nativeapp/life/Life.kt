@@ -3,6 +3,10 @@ package com.fitapp.nativeapp
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -21,9 +25,22 @@ internal fun String.toMinute(): LocalDateTime =
         .getOrElse { LocalDateTime.now().withSecond(0).withNano(0) }
 
 @Composable
-internal fun DayChip(day: LocalDate, onChange: (LocalDate) -> Unit) {
+private fun PickerChip(text: String, arrow: Boolean, open: () -> Unit) {
+    if (!arrow) {
+        Chip(text, onClick = open)
+        return
+    }
+    Row(Modifier.clip(CircleShape).background(Tint).clickable(onClick = open)
+        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label(text, size = 13)
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = Muted)
+    }
+}
+
+@Composable
+internal fun DayChip(day: LocalDate, arrow: Boolean = false, onChange: (LocalDate) -> Unit) {
     val ctx = LocalContext.current
-    Chip(day.toString()) {
+    PickerChip(day.toString(), arrow) {
         DatePickerDialog(ctx, { _, y, m, d -> onChange(LocalDate.of(y, m + 1, d)) },
             day.year, day.monthValue - 1, day.dayOfMonth).apply {
             datePicker.maxDate = System.currentTimeMillis()
@@ -32,11 +49,11 @@ internal fun DayChip(day: LocalDate, onChange: (LocalDate) -> Unit) {
 }
 
 @Composable
-internal fun DateLine(at: LocalDateTime, change: (LocalDateTime) -> Unit) {
+internal fun DateLine(at: LocalDateTime, arrows: Boolean = false, change: (LocalDateTime) -> Unit) {
     val ctx = LocalContext.current
     Line {
-        DayChip(at.toLocalDate()) { change(it.atTime(at.toLocalTime())) }
-        Chip(at.toLocalTime().toString().take(5)) {
+        DayChip(at.toLocalDate(), arrows) { change(it.atTime(at.toLocalTime())) }
+        PickerChip(at.toLocalTime().toString().take(5), arrows) {
             TimePickerDialog(ctx, { _, h, m -> change(at.toLocalDate().atTime(h, m)) },
                 at.hour, at.minute, true).show()
         }

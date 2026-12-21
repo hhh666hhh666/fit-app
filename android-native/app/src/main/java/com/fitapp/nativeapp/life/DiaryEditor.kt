@@ -87,7 +87,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Line {
                 Box(Modifier.weight(1f)) {
-                    if (edit) DateLine(d.at) { d.at=it; d.changed() }
+                    if (edit) DateLine(d.at, arrows = !compactForm()) { d.at=it; d.changed() }
                     else Label(d.at.toString().replace('T',' '), color=Muted, size=13)
                 }
                 if (!issue && d.dirty) Chip("保存", true) { d.save() }
