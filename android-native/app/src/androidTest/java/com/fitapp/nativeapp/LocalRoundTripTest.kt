@@ -225,6 +225,120 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun diarySearchAndBatchDeleteCancellationPreserveBothEntries() = fixture {
+        val ids = main {
+            val created = listOf("山间", "湖边").map { title ->
+                val row = post("/diary", json("title" to title, "content" to "合成样本",
+                    "writtenAt" to LocalDateTime.now().minusMinutes(1).format(minuteFormat))) as Obj
+                row.getLong("id")
+            }
+            go("diary")
+            created
+        }
+        waitForLabel("山间")
+        ui.onNode(hasSetTextAction()).performTextReplacement("不存在的样本")
+        waitForLabel("没有搜到相关日记")
+        ui.onNode(hasSetTextAction()).performTextReplacement("湖边")
+        waitForLabel("湖边")
+        ui.onNodeWithText("山间").assertDoesNotExist()
+        ui.onNode(hasSetTextAction()).performTextClearance()
+        waitForLabel("山间")
+        ui.onNodeWithText("山间").performScrollTo().performTouchInput { longClick() }
+        ui.onNodeWithText("全选本页").performClick()
+        ui.onNodeWithText("删除").performClick()
+        waitForLabel("删除 2 篇日记？")
+        ui.onNode(isToggleable() and hasAnySibling(hasText("同时删除仅由这些日记引用的日记图片")))
+            .assertIsOff().performClick().assertIsOn()
+        ui.onAllNodesWithContentDescription("关闭").onLast().performClick()
+        ui.onNodeWithText("取消").performClick()
+        ui.onNodeWithContentDescription("上个月").performClick()
+        waitForLabel("这个月还没有写日记")
+        ui.onNodeWithContentDescription("下个月").performClick()
+        waitForLabel("湖边")
+        main { ids.forEach { check((get("/diary/$it") as Obj).str("content") == "合成样本") } }
+    }
+
+    @Test fun recognitionMissingDetailCanRetryAndUsageRangesRemainEmpty() = fixture {
+        main { go("recognition-log/detail", 999999L) }
+        waitForLabel("重试")
+        ui.onNodeWithText("重试").performClick()
+        ui.waitForIdle()
+        waitForLabel("重试")
+        main { back(); go("recognition-log/stats") }
+        for (range in listOf("本月", "近 7 天", "全部")) {
+            waitForLabel(range)
+            ui.onNodeWithText(range).performClick().assertIsSelected()
+            waitForLabel("这段时间暂无识别记录")
+        }
+    }
+
+    @Test fun exerciseLibrarySearchAndPickerCancellationDoNotChangeThePlan() = fixture {
+        main {
+            // A clean service need not have the optional bilingual catalogue installed.
+            post("/exercises", json("name" to "Fixture Bench Press", "muscle" to "chest"))
+            go("library")
+        }
+        waitForLabel("搜索动作（中英文都行）")
+        ui.onNode(hasSetTextAction()).performTextReplacement("nosuchaction123")
+        waitForLabel("没有匹配的动作")
+        ui.onNode(hasSetTextAction()).performTextReplacement("BENCH press")
+        waitForLabel("Fixture Bench Press")
+        main { back(); go("plan-edit") }
+        waitForLabel("从动作库添加第一个动作")
+        ui.onNodeWithText("从动作库添加第一个动作").performScrollTo().performClick()
+        waitForLabel("点选动作后返回")
+        ui.onAllNodesWithContentDescription("关闭").onLast().performClick()
+        ui.onNodeWithText("从动作库添加第一个动作").assertExists()
+        main { check((get("/plans") as Arr).length() == 0) }
+    }
+
+    @Test fun bowelDistributionKeepsTypesAndHourlyTotalsSeparate() = fixture {
+        main {
+            for ((kind, field) in listOf("stool" to "bristol", "urine" to "color")) {
+                for (n in 1..7) {
+                    val time = LocalDateTime.now().minusMinutes(n * 2L).format(minuteFormat)
+                    val entry = post("/bowel", json("kind" to kind, "occurredAt" to time,
+                        field to n, "note" to "样本$n")) as Obj
+                    check(entry.optInt(field) == n)
+                }
+            }
+            val stats = get("/bowel/stats?days=7") as Obj
+            for (kind in listOf("stool", "urine")) {
+                val info = stats.obj(kind)
+                check(info.getInt("count") == 7)
+                check((0..23).sumOf { info.arr("hours").getInt(it) } == 7)
+            }
+            for (field in listOf("color", "bristol")) {
+                val values = stats.arr(field)
+                check(values.length() == 7 && (0..6).all { values.getInt(it) == 1 })
+            }
+            go("bowel")
+        }
+        waitForLabel("一天里的钟点")
+        ui.onNodeWithText("大便形态").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("小便颜色").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun cancellingHighEnergyWarningKeepsNameAliasesAndNutrition() = fixture {
+        main { go("food-edit") }
+        waitForLabel("食物名称")
+        ui.onNode(hasSetTextAction() and hasText("食物名称")).performTextReplacement("热量校验")
+        ui.onNode(hasSetTextAction() and hasText("别名，逗号分隔 · 最多 10 个")).performTextReplacement("样本甲,样本乙")
+        ui.onNodeWithText("生重").performClick().assertIsSelected()
+        ui.onNodeWithText("熟重").performClick().assertIsSelected()
+        for ((index, value) in listOf("901", "5", "2", "3", "0").withIndex()) {
+            ui.onAllNodes(hasSetTextAction() and hasText("—")).onFirst().performScrollTo().performTextReplacement(value)
+            if (index == 0) ui.onNode(hasSetTextAction() and hasText(value)).assertExists()
+        }
+        ui.onNodeWithText("保存").performClick()
+        waitForLabel("确认每百克热量")
+        ui.onNodeWithText("取消").performClick()
+        listOf("热量校验", "样本甲,样本乙", "901").forEach { value ->
+            ui.onNode(hasSetTextAction() and hasText(value)).assertExists()
+        }
+        main { check((get("/foods/count") as Obj).optInt("mine", -1) == 0) }
+    }
+
     @Test fun mixedPhotoQueueRetainsTargetsAcrossFailureAndRetry() = fixture {
         val valid = File.createTempFile("fixture", ".jpg", app.context.cacheDir)
         val broken = File.createTempFile("retry", ".jpg", app.context.cacheDir)
