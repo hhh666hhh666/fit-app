@@ -73,7 +73,7 @@ class TrainingUiTest {
         var saved: List<Move>? = null
         render { app -> PlanForm(app, "计划", source, false) { _, moves -> saved = moves } }
         compose.onNodeWithText("深蹲").assertDoesNotExist()
-        compose.onNodeWithText("展开其余 1 个动作").performScrollTo().performClick()
+        compose.onNodeWithText("展开全部 4 个动作").performScrollTo().performClick()
         compose.onNodeWithText("深蹲").performScrollTo().performClick()
         compose.onNodeWithText("上移").performClick()
         compose.onNodeWithText("A").performClick()

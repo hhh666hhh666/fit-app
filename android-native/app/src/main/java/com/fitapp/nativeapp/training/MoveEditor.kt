@@ -40,7 +40,13 @@ internal val moveSaver = Saver<List<Move>, String>(
 internal fun PlanEditor(app: FitApp, id: Long, live: Boolean) {
     val header = if (live) "编辑本次训练" else if (id == 0L) "新建计划" else "编辑计划"
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    Page(app, header, onBack = { dispatcher?.onBackPressed() ?: app.back() }) {
+    var remove by remember(id) { mutableStateOf<(() -> Unit)?>(null) }
+    Page(app, header, actions = {
+        remove?.let { ask ->
+            Label("删除", Modifier.glassFrame(CircleShape).clickable(onClick = ask)
+                .padding(horizontal = 15.dp, vertical = 10.dp), size = 13, color = Danger)
+        }
+    }, onBack = { dispatcher?.onBackPressed() ?: app.back() }) {
         if (live) {
             TrainingLoad(app, "training-edit", { app.readWorkout() }) { state ->
                 val active = state.active
@@ -62,7 +68,7 @@ internal fun PlanEditor(app: FitApp, id: Long, live: Boolean) {
         } else {
             TrainingLoad(app, id, { app.get("/plans/$id") as Obj }) { plan ->
                 PlanForm(app, plan.str("name"), plan.arr("exercises").objects().map(Move::plan), false,
-                    delete = { app.delete("/plans/$id"); app.back() }) { name, moves ->
+                    delete = { app.delete("/plans/$id"); app.back() }, registerDelete = { remove = it }) { name, moves ->
                     app.put("/plans/$id", planRequest(name, moves))
                     app.back()
                 }
@@ -75,6 +81,7 @@ internal fun PlanEditor(app: FitApp, id: Long, live: Boolean) {
 internal fun PlanForm(
     app: FitApp, title: String, original: List<Move>, live: Boolean,
     delete: (suspend () -> Unit)? = null,
+    registerDelete: (((() -> Unit)?) -> Unit)? = null,
     commit: suspend (String, List<Move>) -> Unit
 ) {
     var name by rememberSaveable { mutableStateOf(title) }
@@ -90,13 +97,18 @@ internal fun PlanForm(
     BackHandler(saving || dirty) { if (!saving) cancel = true }
     if (cancel) Confirm("放弃修改？", "尚未应用的调整将丢失。", { cancel = false }) { app.back() }
     var removing by remember { mutableStateOf(false) }
+    if (delete != null && registerDelete != null) DisposableEffect(saving) {
+        registerDelete { if (!saving) removing = true }
+        onDispose { registerDelete(null) }
+    }
     Glass {
         Line {
             Label(if (live) "本次训练名称" else "计划名称", Modifier.weight(1f), size = 13, color = Muted)
-            if (delete != null) Label("删除计划", Modifier.clickable(enabled = !saving) { removing = true }
+            if (delete != null && registerDelete == null) Label("删除计划", Modifier.clickable(enabled = !saving) { removing = true }
                 .padding(10.dp), size = 13, color = Danger)
         }
         Field(name, { name = it.take(if (live) 64 else 32) }, if (live) "本次训练名称" else "计划名称", Modifier.fillMaxWidth())
+        if (!live) Label("${rows.size} 个动作 · 共 ${rows.sumOf { it.sets.size }} 组", size = 13, color = Muted)
         if (live) Label("仅调整这次训练，已完成组和原计划不变。", size = 13, color = Muted)
     }
     if (removing && delete != null) {
@@ -111,71 +123,82 @@ internal fun PlanForm(
             }
         }
     }
-    Line {
-        Label("${rows.size} 个动作 · 共 ${rows.sumOf { it.sets.size }} 组", Modifier.weight(1f), bold = true)
-        Chip("＋ 添加动作") { picker = -1 }
-    }
-    if (rows.isEmpty()) Glass(onClick = { picker = -1 }) {
-        Label("从动作库添加第一个动作", color = Muted)
-    }
-    if (rows != rows.renumber()) Line {
-        Label("循环组编号有间隔或未按顺序排列", Modifier.weight(1f), size = 13, color = Muted)
-        Chip("重新编号") { rows = rows.renumber() }
-    }
-    rows.take(if (expanded) rows.size else 3).forEachIndexed { i, move ->
-        key(move.id, i) {
-            val requester = remember { BringIntoViewRequester() }
-            LaunchedEffect(locate) {
-                if (locate == i) { delay(120); requester.bringIntoView(); locate = -1 }
+    Glass {
+        Line {
+            Column(Modifier.weight(1f)) {
+                Label("动作编排", bold = true)
+                Label("按顺序执行 · 点一行调整", size = 13, color = Muted)
             }
-            fun change(m: Move) { rows = rows.changing(i, m) }
-            fun reorder(to: Int) {
-                rows = rows.toMutableList().apply { add(to, removeAt(i)) }
-                edit = to
-                expanded = true
-                locate = to
-            }
-            Glass(Modifier.bringIntoViewRequester(requester)) {
-                Line(Modifier.fillMaxWidth().clickable { edit = if (edit == i) -1 else i }) {
-                    Num("${i + 1}", color = Muted, size = 16)
-                    Column(Modifier.weight(1f)) {
-                        Label(move.name, bold = true)
-                        Label(move.targets(), size = 13, color = Muted)
-                    }
-                    move.circuit?.let { Label("循环 ${cycleLabel(it)}", size = 12, color = Accent) }
-                    Label(if (edit == i) "收起" else "编辑", size = 13, color = Muted)
+            val linked = rows.count { it.circuit != null }
+            if (linked > 0) Label("循环组  $linked", Modifier.clip(CircleShape).background(Tint)
+                .padding(horizontal = 12.dp, vertical = 8.dp), size = 13)
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).border(1.dp, LineColor, FormRound)
+            .clip(FormRound).clickable { picker = -1 }, contentAlignment = Alignment.Center) {
+            Label(if (rows.isEmpty()) "从动作库添加第一个动作" else "＋ 添加动作", color = Muted, size = 14)
+        }
+        if (rows != rows.renumber()) Line {
+            Label("循环组编号有间隔或未按顺序排列", Modifier.weight(1f), size = 13, color = Muted)
+            Chip("重新编号") { rows = rows.renumber() }
+        }
+        rows.take(if (expanded) rows.size else 3).forEachIndexed { i, move ->
+            key(move.id, i) {
+                val requester = remember { BringIntoViewRequester() }
+                LaunchedEffect(locate) {
+                    if (locate == i) { delay(120); requester.bringIntoView(); locate = -1 }
                 }
-                if (edit == i) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (i > 0) Chip("上移") { reorder(i - 1) }
-                        if (i < rows.lastIndex) Chip("下移") { reorder(i + 1) }
-                        if (move.completed == 0) {
-                            Chip("替换") { picker = i }
-                            Chip("移除") { rows = rows.filterIndexed { idx, _ -> idx != i }; edit = -1 }
-                        } else if (move.completed < move.sets.size) {
-                            Chip("只保留已完成组") { change(move.copy(sets = move.sets.filter { it.done })) }
+                fun change(m: Move) { rows = rows.changing(i, m) }
+                fun reorder(to: Int) {
+                    rows = rows.toMutableList().apply { add(to, removeAt(i)) }
+                    edit = to
+                    expanded = true
+                    locate = to
+                }
+                Column(Modifier.bringIntoViewRequester(requester), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Line(Modifier.fillMaxWidth().clickable { edit = if (edit == i) -1 else i }) {
+                        Num("${i + 1}", color = Muted, size = 13)
+                        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                            Label(move.name, bold = true, size = 14)
+                            Label(move.muscleLabel, size = 12, color = Muted)
+                            if (compactForm()) Label(move.targets(), size = 12, color = Muted)
                         }
+                        move.circuit?.let { Label("循环${cycleLabel(it)}", Modifier.clip(CircleShape).background(Tint)
+                            .padding(horizontal = 6.dp, vertical = 3.dp), size = 11) }
+                        if (!compactForm()) Label(move.targets().removePrefix("目标 "),
+                            Modifier.widthIn(max = 135.dp), size = 12)
                     }
-                    if (!move.cardio) {
-                        Label("循环组 · 同号动作依次轮换", color = Muted, size = 13)
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Chip("不参与", move.circuit == null) { change(move.copy(circuit = null)) }
-                            (1..9).forEach { n ->
-                                Chip(cycleLabel(n), move.circuit == n) { change(move.copy(circuit = n)) }
+                    if (edit == i) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (i > 0) Chip("上移") { reorder(i - 1) }
+                            if (i < rows.lastIndex) Chip("下移") { reorder(i + 1) }
+                            if (move.completed == 0) {
+                                Chip("替换") { picker = i }
+                                Chip("移除") { rows = rows.filterIndexed { idx, _ -> idx != i }; edit = -1 }
+                            } else if (move.completed < move.sets.size) {
+                                Chip("只保留已完成组") { change(move.copy(sets = move.sets.filter { it.done })) }
                             }
                         }
+                        if (!move.cardio) {
+                            Label("循环组 · 同号动作依次轮换", color = Muted, size = 13)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Chip("不参与", move.circuit == null) { change(move.copy(circuit = null)) }
+                                (1..9).forEach { n ->
+                                    Chip(cycleLabel(n), move.circuit == n) { change(move.copy(circuit = n)) }
+                                }
+                            }
+                        }
+                        TargetSets(move, live, ::change)
                     }
-                    TargetSets(move, live, ::change)
                 }
             }
         }
-    }
-    if (rows.size > 3) Chip(if (expanded) "收起" else "展开其余 ${rows.size - 3} 个动作") {
-        expanded = !expanded
-        if (!expanded && edit >= 3) edit = -1
+        if (rows.size > 3) Chip(if (expanded) "收起" else "展开全部 ${rows.size} 个动作", modifier = Modifier.fillMaxWidth()) {
+            expanded = !expanded
+            if (!expanded && edit >= 3) edit = -1
+        }
     }
     if (error.isNotEmpty()) Label(error, color = Danger)
-    PageAction(if (saving) "保存中…" else if (live) "应用到本次" else "保存计划",
+    PageAction(if (saving) "保存中…" else if (live) "应用到本次" else if (delete != null) "保存修改" else "保存计划",
         !saving && rows.isNotEmpty() && name.isNotBlank()) {
         if (!saving) {
             saving = true
