@@ -24,6 +24,12 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -270,13 +276,17 @@ private fun SessionClock(model: LiveDraft) {
         }
     }
     val w = model.work
-    Line(Modifier.clip(CircleShape).clickable(enabled = !model.dirty && !model.processing) {
+    Line(Modifier.glassFrame(CircleShape).clickable(enabled = !model.dirty && !model.processing) {
         model.togglePause()
-    }.background(Surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
+    }.padding(horizontal = 12.dp, vertical = 10.dp)) {
         Box(Modifier.size(8.dp).background(if (w.paused) Muted else Accent, CircleShape))
         Label(if (w.paused) "已暂停" else "训练中", size = 13, bold = true)
         Num(workoutClock(w.seconds(now)), size = 19)
-        Label(if (w.paused) "继续" else "暂停", size = 13, color = if (w.paused) Accent else Ink)
+        Box(Modifier.size(32.dp).background(Tint, CircleShape), contentAlignment = Alignment.Center) {
+            Label(if (w.paused) "继续" else "Ⅱ", Modifier.semantics {
+                contentDescription = if (w.paused) "继续计时" else "暂停计时"
+            }, size = if (w.paused) 12 else 15, bold = true)
+        }
     }
 }
 
@@ -306,7 +316,7 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
     val next = w.next(index)
     val chips = rememberLazyListState()
     LaunchedEffect(index) { chips.animateScrollToItem(index) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp),
+    Column(Modifier.fillMaxSize().padding(horizontal = PageGutter, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val compact = compactForm()
         @Composable fun calories(modifier: Modifier) {
@@ -320,7 +330,19 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
         } else Line {
             SessionClock(model)
             Spacer(Modifier.weight(1f))
-            calories(Modifier.width(118.dp))
+            if (w.paused) calories(Modifier.width(118.dp))
+            else {
+                Label("消耗", size = 12, color = Muted)
+                BasicTextField(w.kcal, { if (!model.locked) model.edit(model.work.copy(kcal = it.filter(Char::isDigit).take(5))) },
+                    Modifier.width(61.dp).glassFrame(FormRound).padding(vertical = 8.dp).semantics { contentDescription = "消耗大卡" },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    textStyle = TextStyle(color = Ink, fontSize = 15.sp, fontFamily = Digits, textAlign = TextAlign.Center),
+                    decorationBox = { input -> Box(contentAlignment = Alignment.Center) {
+                        if (w.kcal.isEmpty()) Label("—", size = 13, color = Muted)
+                        input()
+                    } })
+                Label("大卡", size = 12, color = Muted)
+            }
         }
         if (model.issue.isNotBlank()) Line {
             Label(model.issue, Modifier.weight(1f), size = 13, color = Danger)
@@ -361,19 +383,19 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
                         model.complete(n, record) {
                             feedback.performHapticFeedback(if (record) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove)
                         }
-                    }, onUndo = model::undo)
+                    }, onUndo = model::undo,
+                    editPlan = { if (!model.dirty) app.go("plan-edit", arg = "live") })
                 if (editable) Line(Modifier.horizontalScroll(rememberScrollState())) {
                     Chip("＋ 动作") { add = true }
-                    Chip("编辑本次") { if (!model.dirty) app.go("plan-edit", arg = "live") }
                     Chip("最小化") { if (!model.dirty) app.back() }
                 }
-                Label("长按组次可删除这一组，或取消完成", size = 12, color = Muted)
+                Label("长按组次可删除这一组，或取消完成", Modifier.align(Alignment.CenterHorizontally), size = 12, color = Muted)
             }
         }
         Glass {
             Line {
                 Column(Modifier.weight(1f)) {
-                    Label("本次 ${w.doneCount} 组", size = 12, color = Muted)
+                    Label("本次 ${w.doneCount} 组 · 总量", size = 12, color = Muted)
                     Num(when {
                         w.blocks.any { !it.cardio } -> "${volumeText(w.volume)} kg"
                         w.blocks.any { it.stairs } -> "${w.floors} 层"
@@ -409,7 +431,8 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
 @Composable
 internal fun SessionMoveCard(
     app: FitApp, move: Move, active: Int, records: Set<Int>, flash: Int?, editable: Boolean, saved: Boolean,
-    onChange: (Move) -> Unit, onComplete: (Int) -> Unit, onUndo: (Int) -> Unit
+    onChange: (Move) -> Unit, onComplete: (Int) -> Unit, onUndo: (Int) -> Unit,
+    editPlan: (() -> Unit)? = null
 ) {
     var action by remember { mutableIntStateOf(-1) }
     var undo by remember { mutableIntStateOf(-1) }
@@ -427,8 +450,8 @@ internal fun SessionMoveCard(
             Label(move.muscleLabel, size = 13, color = Muted)
             if (move.id != null && saved) Chip("要领") { app.go("exercise-detail", move.id) }
         }
-        if (move.goal.isNotBlank()) Label(move.goal, size = 13, color = Muted)
-        Label("上次  ${last.ifBlank { "—" }}", size = 13, color = Muted)
+        Label(listOf("上次  ${last.ifBlank { "—" }}", move.goal).filter { it.isNotBlank() }.joinToString("    "),
+            size = 13, color = Muted)
         move.sets.forEachIndexed { i, lift ->
             val selected = active == i
             val tint by animateColorAsState(if (selected || flash == i) Wash else Wash.copy(alpha = 0f),
@@ -437,7 +460,7 @@ internal fun SessionMoveCard(
             Line(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tint)
                 .combinedClickable(enabled = editable, onClick = { if (!selected) action = i },
                     onLongClick = { action = i }, onLongClickLabel = "本组操作")
-                .padding(horizontal = 6.dp, vertical = 8.dp)) {
+                .padding(horizontal = 12.dp, vertical = if (selected) 12.dp else 8.dp)) {
                 Num("${i + 1}", size = 14, color = Muted)
                 if (selected && !editable) {
                     Label(lift.display(move.stairs), Modifier.weight(1f), bold = true)
@@ -456,9 +479,9 @@ internal fun SessionMoveCard(
                         }
                     } else if (move.stairs) Field(lift.floors, { change(lift.copy(floors = it)) }, "层", Modifier.weight(1f), true)
                     else {
-                        Field(lift.weight, { change(lift.copy(weight = it)) }, "kg", Modifier.weight(1f), true)
+                        SetInput(lift.weight, "重量", Modifier.weight(1.3f)) { change(lift.copy(weight = it)) }
                         Label("kg ×", size = 12, color = Deep)
-                        Field(lift.reps, { change(lift.copy(reps = it)) }, "次", Modifier.weight(1f), true)
+                        SetInput(lift.reps, "次数", Modifier.weight(1f)) { change(lift.copy(reps = it)) }
                         Label("次", size = 12, color = Deep)
                     }
                     Box(Modifier.size(48.dp).clip(CircleShape).background(Ember)
@@ -474,8 +497,11 @@ internal fun SessionMoveCard(
                 }
             }
         }
-        if (editable) Chip("＋ 添加一组") {
-            onChange(move.copy(sets = move.sets + move.sets.last().reset()))
+        if (editable) Line {
+            Chip("＋ 加一组", modifier = Modifier.weight(1f)) {
+                onChange(move.copy(sets = move.sets + move.sets.last().reset()))
+            }
+            if (editPlan != null) Chip("编辑本次计划", modifier = Modifier.weight(1f), onClick = editPlan)
         }
     }
     if (action in move.sets.indices) {
@@ -493,4 +519,18 @@ internal fun SessionMoveCard(
         onChange(move.copy(sets = move.sets.filterIndexed { i, _ -> i != remove }))
         remove = -1
     }
+}
+
+@Composable
+private fun SetInput(value: String, hint: String, modifier: Modifier, change: (String) -> Unit) {
+    BasicTextField(value, change, modifier.heightIn(min = 46.dp).background(Surface, FormRound)
+        .border(1.dp, Protein, FormRound).semantics { contentDescription = hint }.padding(horizontal = 4.dp),
+        singleLine = true, cursorBrush = SolidColor(Accent),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        textStyle = TextStyle(color = Ink, fontSize = 20.sp, fontFamily = Digits,
+            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+        decorationBox = { input -> Box(contentAlignment = Alignment.Center) {
+            if (value.isEmpty()) Label("—", size = 14, color = Muted)
+            input()
+        } })
 }
