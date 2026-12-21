@@ -164,6 +164,55 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun mixedPhotoQueueRetainsTargetsAcrossFailureAndRetry() = fixture {
+        val valid = File.createTempFile("fixture", ".jpg", app.context.cacheDir)
+        val broken = File.createTempFile("retry", ".jpg", app.context.cacheDir)
+        try {
+            val bitmap = Bitmap.createBitmap(96, 72, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.MAGENTA)
+            valid.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it)) }
+            bitmap.recycle()
+            val completed = mutableListOf<String>()
+            var removed = 0
+            main {
+                val photo = Uri.fromFile(valid)
+                val invalid = Uri.fromFile(broken)
+                upload("/diary/photos", invalid, "重试样本", group = "retry") { completed.add("retry") }
+                upload("/diary/photos", photo, "正常日记", group = "diary") { completed.add("diary") }
+                upload("/diet/photos?date=$day&meal=breakfast", photo, "早餐照片", group = "meal") {
+                    completed.add("meal")
+                }
+                upload("/diary/photos", photo, "取消样本", group = "cancel", onRemove = { removed++ }) {
+                    completed.add("cancel")
+                }
+                cancelUploads("cancel")
+                check(removed == 1 && !queued("cancel"))
+                go("diary")
+            }
+            ui.waitUntil(30000) { app.uploads.size == 3 && app.uploads.all { it.job == null } }
+            main {
+                check(completed.sorted() == listOf("diary", "meal"))
+                check(queued("retry") && !queued("diary") && !queued("meal"))
+                check(uploads.single { it.failure.isNotBlank() }.group == "retry")
+            }
+            ui.onNodeWithText("1 项待处理").performClick()
+            valid.copyTo(broken, overwrite = true)
+            ui.onNodeWithText("重试").performClick()
+            ui.waitUntil(30000) { app.uploads.isEmpty() }
+            main {
+                check(completed.last() == "retry" && completed.size == 3 && removed == 1)
+                val diary = (get("/diary/photos?offset=0&limit=10") as Arr).objects()
+                val meals = (get("/diet/photos?offset=0&limit=10") as Arr).objects()
+                check(diary.size == 2 && meals.single().str("meal") == "breakfast")
+                for (row in diary) delete("/diary/photos/${row.getLong("id")}")
+                delete("/diet/photos/${meals.single().getLong("id")}")
+            }
+        } finally {
+            valid.delete()
+            broken.delete()
+        }
+    }
+
     @Test fun uploadAndReadProtectedOriginal()=fixture {
         val photo=File.createTempFile("sample",".jpg",app.context.cacheDir)
         try {
