@@ -650,6 +650,42 @@ class LocalRoundTripTest {
         ui.onNodeWithText("全年训练").assertDoesNotExist()
     }
 
+    @Test fun lostResponseAfterCommitCanBeMatchedWithoutReposting() = fixture {
+        val record = main {
+            val ex = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }
+            val now = System.currentTimeMillis()
+            val move = Move.exercise(ex).copy(sets = listOf(Lift("20", "5", done = true, at = now, seconds = 30)))
+            val work = Workout("回包丢失", now - 60000, listOf(move))
+            val state = changeTraining(starting = true) { it.start(work, now, null) }
+            // Let the isolated server commit, then drop the result at the submission boundary.
+            val failure = runCatching {
+                submitWorkout(state, now, null,
+                    write = { version, frozen -> changeTraining(version) { frozen } },
+                    create = { body ->
+                        check((post("/workouts", body) as Obj).getLong("id") > 0)
+                        throw RequestKind.WRITE.failure(java.io.IOException("discarded response"))
+                    })
+            }.exceptionOrNull()
+            check(failure is ApiError && failure.code == -1)
+            check(openTraining().pending != null)
+            val saved = (get("/workouts?offset=0&limit=20") as Arr).objects().single()
+            check(saved.str("title") == "回包丢失")
+            go("session")
+            saved.getLong("id")
+        }
+        waitForLabel("是这条记录")
+        ui.onNodeWithText("是这条记录").performScrollTo().performClick()
+        waitForLabel("确认已保存？")
+        ui.onNodeWithText("确认").performClick()
+        ui.waitUntil(15000) { app.stack.last().route == "summary" }
+        waitForLabel("回包丢失")
+        main {
+            val settled = readWorkout()
+            check(settled.result == record && settled.active == null && settled.pending == null)
+            check((get("/workouts?offset=0&limit=20") as Arr).objects().single().getLong("id") == record)
+        }
+    }
+
     @Test fun mixedPhotoQueueRetainsTargetsAcrossFailureAndRetry() = fixture {
         val valid = File.createTempFile("fixture", ".jpg", app.context.cacheDir)
         val broken = File.createTempFile("retry", ".jpg", app.context.cacheDir)
