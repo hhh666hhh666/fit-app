@@ -164,6 +164,67 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun weeklyPlanRestAndClearFollowTodayWithoutStartingTraining() = fixture {
+        val weekday = main {
+            val exercise = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }
+            val move = Move.exercise(exercise).copy(sets = listOf(Lift("20", "5")))
+            post("/plans", planRequest("今日模板", listOf(move)))
+            go("week")
+            "周" + "一二三四五六日"[day.dayOfWeek.value - 1]
+        }
+        fun select(option: String, expected: String, recommendation: String) {
+            waitForLabel(weekday)
+            ui.onNodeWithText(weekday).performScrollTo().performClick()
+            waitForLabel("清空安排")
+            ui.onAllNodesWithText(option).onLast().performClick()
+            ui.waitUntil(15000) { ui.onAllNodesWithText("清空安排").fetchSemanticsNodes().isEmpty() }
+            main { back(); go("week") }
+            waitForLabel(weekday)
+            ui.onNodeWithText(weekday).assert(hasText(expected))
+            main {
+                val days = (get("/schedule") as Arr).objects()
+                val plans = (get("/plans") as Arr).objects()
+                check(todayPlan(day, days, plans) == "$weekday · $recommendation")
+                check(readWorkout().active == null)
+            }
+        }
+        select("今日模板", "今日模板", "今天 · 今日模板")
+        select("休息", "休息", "今天休息")
+        select("清空安排", "未安排", "今天没有安排")
+    }
+
+    @Test fun reversedPhotoCallbacksFollowTheEditedDraftAndStayDiscarded() = fixture {
+        val original = main {
+            val existing = post("/diary", json("title" to "另一篇", "content" to "原文",
+                "writtenAt" to LocalDateTime.now().minusMinutes(1).format(minuteFormat))) as Obj
+            val first = draftFor(app, 0L)
+            first.edit(androidx.compose.ui.text.input.TextFieldValue("正文"))
+            val marks = List(4) { first.positions.track(2) }
+            first.edit(androidx.compose.ui.text.input.TextFieldValue("新增正文"))
+            val second = draftFor(app, existing.getLong("id"))
+            for (index in 2 downTo 0) first.insert(marks[index], photoMarkdown("diary", index + 1L))
+            check(first.value.text.lines().filter { it.startsWith("![") } ==
+                (1L..3L).map { photoMarkdown("diary", it) })
+            check(first.value.text.startsWith("新增正文\n") && second.value.text == "原文" && !second.dirty)
+            check(draftFor(app, 0L) === first)
+            first.at = LocalDateTime.now().plusDays(1)
+            first.save()
+            check(!first.saving && first.current)
+            first.at = LocalDateTime.now().minusMinutes(1)
+            first.title = "长".repeat(51)
+            first.save()
+            check(!first.saving && first.current)
+            first.discard()
+            first to marks.last()
+        }
+        ui.waitUntil(15000) { !original.first.current }
+        main {
+            original.first.insert(original.second, photoMarkdown("diary", 4L))
+            check(load(draftKey(0L)) == null)
+            check(draftFor(app, 0L).value.text.isEmpty())
+        }
+    }
+
     @Test fun mixedPhotoQueueRetainsTargetsAcrossFailureAndRetry() = fixture {
         val valid = File.createTempFile("fixture", ".jpg", app.context.cacheDir)
         val broken = File.createTempFile("retry", ".jpg", app.context.cacheDir)
