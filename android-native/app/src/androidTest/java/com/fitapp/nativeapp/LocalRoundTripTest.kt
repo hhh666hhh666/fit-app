@@ -324,11 +324,12 @@ class LocalRoundTripTest {
         waitForLabel("食物名称")
         ui.onNode(hasSetTextAction() and hasText("食物名称")).performTextReplacement("热量校验")
         ui.onNode(hasSetTextAction() and hasText("别名，逗号分隔 · 最多 10 个")).performTextReplacement("样本甲,样本乙")
-        ui.onNodeWithText("生重").performClick().assertIsSelected()
-        ui.onNodeWithText("熟重").performClick().assertIsSelected()
-        for ((index, value) in listOf("901", "5", "2", "3", "0").withIndex()) {
+        for (state in listOf("生重", "熟重")) {
+            ui.onNodeWithText(state).performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
+        }
+        for (value in listOf("901", "5", "2", "3", "0")) {
             ui.onAllNodes(hasSetTextAction() and hasText("—")).onFirst().performScrollTo().performTextReplacement(value)
-            if (index == 0) ui.onNode(hasSetTextAction() and hasText(value)).assertExists()
+            ui.onNode(hasSetTextAction() and hasText(value)).assertExists()
         }
         ui.onNodeWithText("保存").performClick()
         waitForLabel("确认每百克热量")
