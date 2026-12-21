@@ -617,6 +617,52 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun overviewShowsLatestWeightDailyMinimaAndFirstSetRecord() = fixture {
+        main {
+            tab("log")
+            setPref("weightUnit", "kg")
+            setPref("homeStyle", "overview")
+            val today = day
+            suspend fun weigh(daysAgo: Long, hour: Int, kg: String) {
+                val time = today.minusDays(daysAgo).atTime(hour, 0)
+                post("/body", measurement(mapOf("weight" to kg), false, time))
+            }
+            weigh(13, 0, "71")
+            weigh(7, 0, "73")
+            weigh(6, 0, "70")
+            weigh(0, 0, "69")
+            weigh(0, 1, "70")
+            val body = get("/body") as Obj
+            check(body.obj("latest").getDouble("weight") == 70.0)
+            val trend = overviewMass(today, body.arr("weightSeries").objects())
+            check(trend.points.last() == WeighIn(13, 69.0) && trend.change == -2.5)
+
+            val exercise = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }
+            val now = System.currentTimeMillis()
+            val move = Move.exercise(exercise).copy(sets = listOf(
+                Lift("30", "6", done = true, at = now - 30000, seconds = 30),
+                Lift("20", "5", done = true, at = now, seconds = 30)
+            ))
+            val workout = Workout("双组纪录", now - 60000, listOf(move))
+            val state = changeTraining(starting = true) { it.start(workout, now, null) }
+            val id = checkNotNull(finishTraining(state.version, now))
+            val sets = (get("/workouts/$id") as Obj).arr("blocks").objects().single().arr("sets").objects()
+            check(sets.map { it.getBoolean("pr") } == listOf(true, false))
+            refresh()
+            tab("home")
+        }
+        waitForLabel("周均 ↓ 2.50 kg")
+        ui.onNodeWithText("70.00").assertIsDisplayed()
+        waitForLabel("上次训练 · 双组纪录")
+        ui.onNodeWithContentDescription("本次刷新个人纪录").assertExists()
+        ui.onNodeWithText("20 kg × 5").assertExists()
+        main { setPref("homeStyle", "classic") }
+        waitForLabel("本月")
+        waitForLabel("上次训练 · 双组纪录")
+        ui.onNodeWithText("最新体重").assertDoesNotExist()
+        ui.onNodeWithContentDescription("本次刷新个人纪录").assertDoesNotExist()
+    }
+
     @Test fun invalidImageThresholdKeepsServerSettingsAndLocalStyleSeparate() = fixture {
         val original = main {
             setPref("homeStyle", "overview")
