@@ -503,6 +503,74 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun recognitionProgressReplacesPercentAndRetryRequiresConfirmation() = fixture {
+        // Drive only the panel. This fixture never sends a recognition request.
+        var removed = false
+        val task = Upload("", Uri.EMPTY, "识别样本", emptyMap(), "scan", true, "",
+            { removed = true }, { error("不应发出请求") })
+        main {
+            task.state = "上传中"
+            task.percent = 45
+            uploads.add(task)
+        }
+        waitForLabel("上传 0/1 · 45%")
+        ui.onNodeWithText("上传 0/1 · 45%").performClick()
+        waitForLabel("识别样本 · 上传中 45%")
+        main {
+            task.percent = 99
+            task.state = "识别中"
+        }
+        waitForLabel("正在识别")
+        ui.onNodeWithText("识别样本 · 识别中").assertIsDisplayed()
+        ui.onNodeWithText("识别样本 · 识别中 99%").assertDoesNotExist()
+        ui.onNodeWithText("正在识别").performClick()
+        ui.onNodeWithText("识别样本 · 识别中").assertDoesNotExist()
+        main { task.failure = "模拟服务失败" }
+        waitForLabel("1 项待处理")
+        ui.onNodeWithText("1 项待处理").performClick()
+        ui.onNodeWithText("重试").performClick()
+        waitForLabel("重新上传？")
+        ui.onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
+        waitForLabel("模拟服务失败")
+        ui.onNodeWithContentDescription("移除任务").performClick()
+        main { check(removed && uploads.isEmpty()) }
+    }
+
+    @Test fun bodyPaginationAndBatchCancelKeepTheEditedWeight() = fixture {
+        main {
+            setPref("weightUnit", "kg")
+            val now = LocalDateTime.now().minusMinutes(1)
+            for (i in 0..20) {
+                post("/body", measurement(mapOf("weight" to if (i == 0) "70" else "71",
+                    "note" to "合成测量-$i"), false, now.minusDays(i.toLong())))
+            }
+            go("body")
+        }
+        waitForLabel("合成测量-0")
+        ui.onNodeWithText("合成测量-0").performScrollTo().performClick()
+        waitForLabel("编辑记录")
+        ui.onNode(hasSetTextAction() and hasText("70.00")).performTextReplacement("69")
+        ui.onNodeWithText("保存").performScrollTo().performClick()
+        waitForLabel("69.00 kg")
+        ui.onNodeWithText("切换至斤").performScrollTo().performClick()
+        waitForLabel("138.0 斤")
+        ui.onNodeWithText("管理").performClick()
+        ui.onNodeWithText("全选本页").performScrollTo().performClick()
+        ui.onNodeWithText("删除 20 项").performScrollTo().performClick()
+        waitForLabel("删除 20 条测量记录？")
+        ui.onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
+        ui.onNodeWithText("下一页").performScrollTo().performClick()
+        waitForLabel("合成测量-20")
+        ui.onNodeWithText("删除 20 项").assertDoesNotExist()
+        ui.onNodeWithText("上一页").performScrollTo().performClick()
+        waitForLabel("合成测量-0")
+        ui.onNodeWithText("取消").performClick()
+        main {
+            check((get("/body/records?limit=21&offset=0") as Arr).length() == 21)
+            check((get("/body") as Obj).obj("latest").getDouble("weight") == 69.0)
+        }
+    }
+
     @Test fun mixedPhotoQueueRetainsTargetsAcrossFailureAndRetry() = fixture {
         val valid = File.createTempFile("fixture", ".jpg", app.context.cacheDir)
         val broken = File.createTempFile("retry", ".jpg", app.context.cacheDir)
