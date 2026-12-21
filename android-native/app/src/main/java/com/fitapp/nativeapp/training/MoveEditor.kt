@@ -18,7 +18,6 @@ import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.saveable.Saver
-import kotlinx.coroutines.delay
 
 internal val moveSaver = Saver<List<Move>, String>(
     save = { moves -> Arr(moves.map {
@@ -145,7 +144,11 @@ internal fun PlanForm(
             key(move.id, i) {
                 val requester = remember { BringIntoViewRequester() }
                 LaunchedEffect(locate) {
-                    if (locate == i) { delay(120); requester.bringIntoView(); locate = -1 }
+                    if (locate == i && edit == i) {
+                        withFrameNanos { }
+                        requester.bringIntoView()
+                        locate = -1
+                    }
                 }
                 fun change(m: Move) { rows = rows.changing(i, m) }
                 fun reorder(to: Int) {
@@ -154,8 +157,11 @@ internal fun PlanForm(
                     expanded = true
                     locate = to
                 }
-                Column(Modifier.bringIntoViewRequester(requester), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Line(Modifier.fillMaxWidth().clickable { edit = if (edit == i) -1 else i }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Line(Modifier.fillMaxWidth().clickable {
+                        edit = if (edit == i) -1 else i
+                        locate = edit
+                    }) {
                         Num("${i + 1}", color = Muted, size = 13)
                         Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
                             Label(move.name, bold = true, size = 14)
@@ -168,7 +174,8 @@ internal fun PlanForm(
                             Modifier.widthIn(max = 135.dp), size = 12)
                     }
                     if (edit == i) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.bringIntoViewRequester(requester).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (i > 0) Chip("上移") { reorder(i - 1) }
                             if (i < rows.lastIndex) Chip("下移") { reorder(i + 1) }
                             if (move.completed == 0) {

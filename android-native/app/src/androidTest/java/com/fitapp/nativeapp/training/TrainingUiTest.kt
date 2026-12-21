@@ -75,8 +75,10 @@ class TrainingUiTest {
         compose.onNodeWithText("深蹲").assertDoesNotExist()
         compose.onNodeWithText("展开全部 4 个动作").performScrollTo().performClick()
         compose.onNodeWithText("深蹲").performScrollTo().performClick()
-        compose.onNodeWithText("上移").performClick()
-        compose.onNodeWithText("A").performClick()
+        compose.onNodeWithText("上移").assertIsDisplayed().performClick()
+        compose.onNodeWithText("下移").assertExists()
+        compose.onNodeWithText("A").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("A").assertIsSelected()
         field("20").performTextReplacement("32.5")
         compose.onNodeWithText("保存计划").performScrollTo().performClick()
         compose.runOnIdle {
