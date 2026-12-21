@@ -571,6 +571,85 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun archivedExerciseRetainsItsNameAfterEditingTheWorkout() = fixture {
+        val name = "合成历史动作"
+        val id = main {
+            val exercise = post("/exercises", json("name" to name, "muscle" to "chest")) as Obj
+            val now = System.currentTimeMillis()
+            val move = Move.exercise(exercise).copy(sets = listOf(Lift("20", "5", done = true, at = now, seconds = 30)))
+            val session = Workout("原训练", now - 60000, listOf(move))
+            val state = changeTraining(starting = true) { it.start(session, now, null) }
+            val record = checkNotNull(finishTraining(state.version, now))
+            go("exercise-detail", exercise.getLong("id"))
+            record
+        }
+        waitForLabel("自定义动作没有动图和要领。")
+        main {
+            val exercise = stack.last().id
+            back()
+            post("/exercises/batch-delete", json("ids" to listOf(exercise)))
+            go("detail", id)
+        }
+        waitForLabel(name)
+        ui.onNodeWithText("编辑").performClick()
+        waitForLabel("保存修改")
+        ui.onNode(hasSetTextAction() and hasText("原训练")).performTextReplacement("历史回读")
+        ui.onNode(hasSetTextAction() and hasText("5")).performTextReplacement("6")
+        ui.onNodeWithText("保存修改").assertIsDisplayed().performClick()
+        waitForLabel("历史回读")
+        main { go("log") }
+        waitForLabel("历史回读")
+        ui.onNodeWithText("历史回读").performScrollTo().performClick()
+        waitForLabel(name)
+        main {
+            val saved = get("/workouts/$id") as Obj
+            check(saved.getDouble("totalVolume") == 120.0)
+            val month = java.time.YearMonth.from(day)
+            val stats = get("/workouts/month-summary?month=$month") as Obj
+            check(stats.getInt("count") == 1 && stats.getDouble("totalVolume") == 120.0)
+        }
+    }
+
+    @Test fun invalidImageThresholdKeepsServerSettingsAndLocalStyleSeparate() = fixture {
+        val original = main {
+            setPref("homeStyle", "overview")
+            go("settings")
+            actionSettings()
+        }
+        waitForLabel("经典简洁")
+        ui.onNodeWithText("经典简洁").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("低").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithContentDescription("原图上限，单位 MB").performScrollTo().performTextReplacement("51")
+        ui.onNodeWithText("保存").performClick()
+        ui.waitForIdle()
+        ui.onNode(hasSetTextAction() and hasText("51")).assertExists()
+        main {
+            check(pref("homeStyle") == "classic")
+            val current = actionSettings()
+            check(current.str("photoQuality") == original.str("photoQuality"))
+            check(current.str("smallPhotoMb") == original.str("smallPhotoMb"))
+            back()
+        }
+        ui.waitForIdle()
+        main { go("settings") }
+        waitForLabel("经典简洁")
+        ui.onNodeWithText("经典简洁").assertIsSelected()
+        ui.onNodeWithText("高").assertIsSelected()
+        ui.onNode(hasSetTextAction() and hasText("51")).assertDoesNotExist()
+    }
+
+    @Test fun switchingStatsQuicklyKeepsTheLastSelectedPeriod() = fixture {
+        main { go("stats") }
+        waitForLabel("本周训练")
+        ui.onNodeWithText("本月").performClick()
+        ui.onNodeWithText("全年").performClick()
+        waitForLabel("全年训练")
+        ui.onNodeWithText("本月训练").assertDoesNotExist()
+        ui.onNodeWithText("本月").performClick()
+        waitForLabel("本月训练")
+        ui.onNodeWithText("全年训练").assertDoesNotExist()
+    }
+
     @Test fun mixedPhotoQueueRetainsTargetsAcrossFailureAndRetry() = fixture {
         val valid = File.createTempFile("fixture", ".jpg", app.context.cacheDir)
         val broken = File.createTempFile("retry", ".jpg", app.context.cacheDir)
