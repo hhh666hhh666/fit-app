@@ -98,13 +98,16 @@ private fun Header(app:FitApp,day:LocalDate,hint:String) {
 
 @Composable
 private fun ClassicCounts(stats:Obj?,modifier:Modifier) {
-    Row(modifier.fillMaxWidth(),Arrangement.spacedBy(14.dp)) {
+    val compact = compactForm()
+    Row(modifier.fillMaxWidth(),Arrangement.spacedBy(10.dp)) {
         for((label,key) in listOf("本周" to "weekCount","本月" to "count")) {
-            Row(Modifier.weight(1f).glassFrame().padding(vertical=19.dp),
-                Arrangement.spacedBy(6.dp,Alignment.CenterHorizontally),Alignment.CenterVertically) {
-                Label(label,size=13,color=Muted)
-                Num(stats.countLabel(key))
-                Label("次",size=13,color=Muted)
+            val count = stats.countLabel(key)
+            val small = compact || count.length > 3
+            Row(Modifier.weight(1f).glassFrame().padding(horizontal = if (small) 8.dp else 17.dp, vertical = 17.dp),
+                Arrangement.spacedBy(if (small) 4.dp else 6.dp)) {
+                Label(label, Modifier.alignByBaseline(), size = 13, color = Muted)
+                Num(count, Modifier.alignByBaseline(), size = if (small) 20 else 27)
+                Label("次", Modifier.alignByBaseline(), size = 13, color = Muted)
             }
         }
     }
@@ -122,9 +125,9 @@ internal fun LastSession(
     } else Modifier
     val date=last.str("createdAt").toMinute().toLocalDate()
     Layout(modifier=Modifier.fillMaxWidth().glassFrame().then(change).animateContentSize()
-        .padding(horizontal=18.dp,vertical=padding),
+        .padding(horizontal=if (overview) 18.dp else 20.dp, vertical=padding),
         content={
-            Line(Modifier.fillMaxWidth().padding(bottom=5.dp)) {
+            Line(Modifier.fillMaxWidth().padding(top = if (overview) 0.dp else 2.dp, bottom = if (overview) 5.dp else 3.dp)) {
                 Label("上次训练 · ${last.str("title")}",Modifier.weight(1f),16,bold=true)
                 Label(date.calendarLabel(),size=12,color=Muted)
             }
