@@ -339,6 +339,35 @@ class LocalRoundTripTest {
         main { check((get("/foods/count") as Obj).optInt("mine", -1) == 0) }
     }
 
+    @Test fun agentAccessIsShownOnceAndRevokedOnTheDisposableAccount() = fixture {
+        main { go("agent") }
+        waitForLabel("还没有令牌")
+        waitForLabel("接口文档")
+        ui.onNodeWithText("接口文档").performScrollTo().assertIsDisplayed()
+        try {
+            ui.onNodeWithText("生成令牌").performScrollTo().performClick()
+            waitForLabel("生成令牌？")
+            ui.onNodeWithText("确认").performClick()
+            // Check controls only. Never copy, log or capture the generated credential.
+            waitForLabel("复制令牌")
+            waitForLabel("已生成，尚未使用")
+            main { back() }
+            ui.waitUntil(15000) { ui.onAllNodesWithText("外部 agent").fetchSemanticsNodes().isEmpty() }
+            main { go("agent") }
+            waitForLabel("吊销")
+            ui.onNodeWithText("复制令牌").assertDoesNotExist()
+            ui.onNodeWithText("吊销").performScrollTo().performClick()
+            waitForLabel("吊销令牌？")
+            ui.onNodeWithText("确认").performClick()
+            waitForLabel("还没有令牌")
+            main { check(!(get("/agent/token") as Obj).optBoolean("exists", true)) }
+        } finally {
+            main {
+                if ((get("/agent/token") as Obj).optBoolean("exists")) delete("/agent/token")
+            }
+        }
+    }
+
     @Test fun mixedPhotoQueueRetainsTargetsAcrossFailureAndRetry() = fixture {
         val valid = File.createTempFile("fixture", ".jpg", app.context.cacheDir)
         val broken = File.createTempFile("retry", ".jpg", app.context.cacheDir)
