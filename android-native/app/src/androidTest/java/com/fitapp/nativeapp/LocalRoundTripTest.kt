@@ -400,7 +400,15 @@ class LocalRoundTripTest {
         ui.onNodeWithText("要领").performScrollTo().performClick()
         ui.waitUntil(15000) { app.stack.last().route == "exercise-detail" }
         main { back() }
-        waitForLabel("要领")
+        waitForLabel("编辑本次计划")
+        ui.onNodeWithText("编辑本次计划").performScrollTo().performClick()
+        waitForLabel("＋ 添加动作")
+        ui.onNodeWithText("＋ 添加动作").performScrollTo().performClick()
+        waitForLabel("选择动作")
+        ui.onAllNodesWithContentDescription("关闭").onLast().performClick()
+        ui.waitUntil(10000) { ui.onAllNodesWithText("选择动作").fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithContentDescription("返回").performClick()
+        waitForLabel("加一组")
         main {
             val after = requireNotNull(readWorkout().active)
             check(after.startedAt == started && after.block.sets.single().weight == "22.5")

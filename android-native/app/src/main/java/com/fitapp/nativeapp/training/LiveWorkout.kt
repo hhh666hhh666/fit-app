@@ -33,6 +33,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -295,7 +300,6 @@ private fun SessionClock(model: LiveDraft) {
 
 @Composable
 private fun ActiveSession(app: FitApp, model: LiveDraft) {
-    var add by remember { mutableStateOf(false) }
     var ending by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     val w = model.work
@@ -389,36 +393,12 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
                         }
                     }, onUndo = model::undo,
                     editPlan = { if (!model.dirty) app.go("plan-edit", arg = "live") })
-                if (editable) Line(Modifier.horizontalScroll(rememberScrollState())) {
-                    Chip("＋ 动作") { add = true }
-                    Chip("最小化") { if (!model.dirty) app.back() }
-                }
                 Label("长按组次可删除这一组，或取消完成", Modifier.align(Alignment.CenterHorizontally), size = 12, color = Muted)
             }
         }
-        if (!keyboard) Glass {
-            Line {
-                Column(Modifier.weight(1f)) {
-                    Label("本次 ${w.doneCount} 组 · 总量", size = 12, color = Muted)
-                    Num(when {
-                        w.blocks.any { !it.cardio } -> "${volumeText(w.volume)} kg"
-                        w.blocks.any { it.stairs } -> "${w.floors} 层"
-                        else -> "—"
-                    }, size = 20)
-                }
-                val enabled = !model.dirty && !model.locked && !model.processing
-                Box(Modifier.clip(CircleShape).background(Tint)
-                    .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button) { ending = true }
-                    .padding(horizontal = 24.dp, vertical = 16.dp)) {
-                    Label("结束训练", bold = true, color = if (enabled) Ink else Muted)
-                }
-            }
+        if (!keyboard) SessionDock(w, compact, !model.dirty && !model.locked && !model.processing) {
+            ending = true
         }
-    }
-    if (add) ExercisePicker(app, { add = false }) { move ->
-        add = false
-        if (w.blocks.any { it.id == move.id }) app.toast("该动作已在本次训练中")
-        else model.edit(w.copy(current = w.blocks.size, blocks = w.blocks + move))
     }
     if (ending) {
         val remaining = w.blocks.sumOf { it.sets.size } - w.doneCount
@@ -430,6 +410,38 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
     }
     if (discard) Confirm("放弃未保存的输入？", "离开后只能恢复到上一次已保存的状态。",
         { discard = false }) { app.back() }
+}
+
+@Composable
+private fun SessionDock(w: Workout, compact: Boolean, enabled: Boolean, finish: () -> Unit) {
+    val strength = w.blocks.any { !it.cardio }
+    val stairs = !strength && w.blocks.any { it.stairs }
+    val value = when {
+        strength -> volumeText(w.volume)
+        stairs -> w.floors.toString()
+        else -> "—"
+    }
+    val unit = when {
+        strength -> "kg"
+        stairs -> "层"
+        else -> ""
+    }
+    Line(Modifier.fillMaxWidth().glassFrame(if (compact) FitRound else CircleShape, FloatFrost)
+        .padding(start = if (compact) 14.dp else 24.dp, end = 9.dp, top = 9.dp, bottom = 9.dp)) {
+        Column(Modifier.weight(1f)) {
+            Label("本次 ${w.doneCount} 组 · ${if (stairs) "总层数" else "总重"}", size = 12, color = Muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Num(value, Modifier.alignByBaseline(), size = if (compact || value.length > 7) 20 else 26)
+                if (unit.isNotEmpty()) Label(unit, Modifier.alignByBaseline(), size = 13, color = Muted)
+            }
+        }
+        Box(Modifier.heightIn(min = ButtonHeight).clip(CircleShape).background(Tint)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = finish)
+            .padding(horizontal = if (compact) 14.dp else 27.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center) {
+            Label("结束训练", bold = true, color = if (enabled) Ink else Muted)
+        }
+    }
 }
 
 @Composable
@@ -456,10 +468,21 @@ internal fun SessionMoveCard(
                 Label(move.muscleLabel, Modifier.background(Tint, CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
                     size = 12, color = Muted)
             }
-            if (move.id != null && saved) Chip("要领") { app.go("exercise-detail", move.id) }
+            if (move.id != null && saved) Row(
+                Modifier.clip(FormRound).clickable { app.go("exercise-detail", move.id) }
+                    .heightIn(min = 34.dp).padding(horizontal = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Label("要领", size = 13)
+                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = Ink)
+            }
         }
-        Label(listOf("上次  ${last.ifBlank { "—" }}", move.goal).filter { it.isNotBlank() }.joinToString("    "),
-            Modifier.padding(start = 3.dp, top = 5.dp, bottom = 8.dp), size = 13, color = Muted)
+        Row(Modifier.padding(start = 3.dp, top = 5.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Label("上次", size = 13, color = Muted)
+            Label(last.ifBlank { "—" }, size = 13, bold = true)
+            if (move.goal.isNotBlank()) Label(move.goal, size = 13, color = Muted)
+        }
         move.sets.forEachIndexed { i, lift ->
             val selected = active == i
             val tint by animateColorAsState(if (selected || flash == i) Wash else Wash.copy(alpha = 0f),
@@ -507,10 +530,21 @@ internal fun SessionMoveCard(
             }
         }
         if (editable) Line {
-            Chip("＋ 加一组", modifier = Modifier.weight(1f)) {
+            @Composable fun actionButton(text: String, edit: Boolean, click: () -> Unit) {
+                Row(Modifier.weight(1f).heightIn(min = 46.dp).clip(FormRound).background(Tint)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = click)
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (!compactForm()) Icon(if (edit) Icons.Rounded.Tune else Icons.Rounded.Add,
+                        null, Modifier.size(17.dp), tint = Ink)
+                    Label(text, size = 14)
+                }
+            }
+            actionButton("加一组", false) {
                 onChange(move.copy(sets = move.sets + move.sets.last().reset()))
             }
-            if (editPlan != null) Chip("编辑本次计划", modifier = Modifier.weight(1f), onClick = editPlan)
+            if (editPlan != null) actionButton("编辑本次计划", true, editPlan)
         }
     }
     if (action in move.sets.indices) {

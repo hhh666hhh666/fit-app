@@ -64,6 +64,12 @@ class TrainingUiTest {
         compose.onNodeWithText("确认").performClick()
         compose.runOnIdle { assertEquals(0, session.doneCount) }
         compose.onNodeWithContentDescription("完成第 1 组").assertExists()
+        compose.onNodeWithText("加一组").performScrollTo().performClick()
+        compose.runOnIdle {
+            val sets = session.block.sets
+            assertEquals(3, sets.size)
+            assertEquals(sets[1].reset(), sets[2])
+        }
     }
 
     @Test fun templateExpandsAfterThreeAndReordersWithoutChangingSource() {
