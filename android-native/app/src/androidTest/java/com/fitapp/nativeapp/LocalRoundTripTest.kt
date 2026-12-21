@@ -432,6 +432,77 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun restoringAnAbandonedWorkoutCannotReplaceTheCurrentSession() = fixture {
+        val label = main {
+            val ex = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }
+            val moves = listOf(Move.exercise(ex).copy(sets = listOf(Lift("20", "5"))))
+            val time = System.currentTimeMillis() - 60000
+            val first = changeTraining(starting = true) { it.start(Workout("回收样本", time, moves), time, null) }
+            changeTraining(first.version, starting = true) {
+                it.start(Workout("不能覆盖", time + 30000, moves), time + 30000, time)
+            }
+            flushWorkouts(app)
+            val item = (get("/trash?types=session&limit=10&offset=0") as Arr).objects().single()
+            go("trash")
+            "没结束的训练 · " + item.getString("title")
+        }
+        waitForLabel(label)
+        ui.onNodeWithText(label).performScrollTo().performClick()
+        waitForLabel("恢复")
+        ui.onNodeWithText("恢复").performClick()
+        waitForLabel("确认")
+        ui.onNodeWithText("确认").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("确认").fetchSemanticsNodes().isEmpty() &&
+            ui.onAllNodesWithText("已选 1").fetchSemanticsNodes().isEmpty() }
+        waitForLabel(label)
+        main {
+            check(readWorkout().active?.title == "不能覆盖")
+            check((get("/trash?types=session&limit=10&offset=0") as Arr).length() == 1)
+        }
+    }
+
+    @Test fun avatarRecropCanCancelThenCommitAndRefreshTheUnchangedUrl() = fixture {
+        val file = File.createTempFile("avatar", ".jpg", app.context.cacheDir)
+        try {
+            val bitmap = Bitmap.createBitmap(384, 384, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.BLUE)
+            android.graphics.Canvas(bitmap).drawCircle(192f, 192f, 80f,
+                android.graphics.Paint().apply { color = android.graphics.Color.YELLOW })
+            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            bitmap.recycle()
+            var uploaded = false
+            main { upload("/account/avatars", Uri.fromFile(file), "头像", group = "avatar") { uploaded = true } }
+            ui.waitUntil(30000) { uploaded || app.uploads.any { it.failure.isNotEmpty() } }
+            val path = main {
+                check(uploaded)
+                val id = (get("/account") as Obj).getLong("avatarId")
+                go("account")
+                "/account/avatars/$id/image?kind=crop"
+            }
+            waitForLabel("重新裁剪")
+            val before = main {
+                val original = picture(path.replace("kind=crop", "kind=original"))
+                check(dimensions { original.inputStream() }.mime == "image/jpeg")
+                pref("avatarVersion") to picture(versionedAvatarPath(path, pref("avatarVersion"))).readBytes()
+            }
+            ui.onNodeWithText("重新裁剪").performScrollTo().assertIsDisplayed().performClick()
+            capture("avatar-recrop")
+            waitForLabel("使用图片")
+            ui.onAllNodesWithContentDescription("关闭").onLast().performClick()
+            ui.waitUntil(15000) { ui.onAllNodesWithText("裁剪图片").fetchSemanticsNodes().isEmpty() }
+            main { check(pref("avatarVersion") == before.first) }
+            ui.onNodeWithText("重新裁剪").performClick()
+            waitForLabel("使用图片")
+            ui.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetProgress)).performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(2f) }
+            ui.onNodeWithText("使用图片").performScrollTo().performClick()
+            ui.waitUntil(15000) { app.pref("avatarVersion") != before.first }
+            main { check(!picture(versionedAvatarPath(path, pref("avatarVersion"))).readBytes().contentEquals(before.second)) }
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun mixedPhotoQueueRetainsTargetsAcrossFailureAndRetry() = fixture {
         val valid = File.createTempFile("fixture", ".jpg", app.context.cacheDir)
         val broken = File.createTempFile("retry", ".jpg", app.context.cacheDir)
