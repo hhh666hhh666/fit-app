@@ -625,6 +625,55 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun circuitThenSeparateStairsAndCardioHaveIndependentSummaries() = fixture {
+        val exercises = main { (get("/exercises") as Arr).objects().map(Move::exercise) }
+        val strength = exercises.filterNot { it.cardio }.take(2)
+        val floors = exercises.first { it.stairs }
+        val cardio = exercises.first { it.cardio && !it.stairs }
+        fun finish(workout: Workout, time: Long): Obj = main {
+            val state = changeTraining(starting = true) { it.start(workout, time, null) }
+            val id = checkNotNull(finishTraining(state.version, time))
+            go("summary", id)
+            get("/workouts/$id") as Obj
+        }
+        val now = System.currentTimeMillis()
+        var circuit = Workout("交替五组", now - 150000, strength.mapIndexed { i, move ->
+            move.copy(circuit = 1, sets = List(3 - i) { Lift("20", "5") })
+        })
+        for ((i, pair) in listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1, 0 to 2).withIndex()) {
+            check(circuit.next() == pair && circuit.current == pair.first)
+            circuit = circuit.complete(pair.second, now - (4 - i) * 30000L)
+        }
+        check(circuit.next() == null)
+        val result = finish(circuit, now)
+        check(result.getDouble("totalVolume") == 500.0)
+        check(result.arr("blocks").objects().map { it.arr("sets").length() } == listOf(3, 2))
+        waitForLabel("交替五组")
+        waitForLabel("总容量")
+        ui.onNodeWithText("500").assertExists()
+        val climb = Workout("十层回读", now - 50000,
+            listOf(floors.copy(sets = listOf(Lift(floors = "10")))), kcal = "0").complete(0, now)
+        val stairs = finish(climb, now)
+        check(stairs.getInt("calories") == 0)
+        check(stairs.arr("blocks").objects().single().arr("sets").objects().single().getInt("floors") == 10)
+        waitForLabel("十层回读")
+        waitForLabel("总层数")
+        waitForLabel("10 层")
+        waitForLabel("本次消耗  0 大卡")
+        val pure = Workout("纯有氧回读", now - 30000,
+            listOf(cardio.copy(sets = listOf(Lift("0", "1"))))).complete(0, now)
+        val aerobic = finish(pure, now)
+        check(aerobic.isNull("calories"))
+        waitForLabel("纯有氧回读")
+        waitForLabel("成绩")
+        ui.onAllNodesWithText("—").onFirst().assertExists()
+        ui.onNodeWithText("本次消耗", substring = true).assertDoesNotExist()
+        main {
+            val month = get("/workouts/month-summary") as Obj
+            check(month.getInt("count") == 3 && month.getDouble("totalVolume") == 500.0)
+        }
+    }
+
     @Test fun overviewShowsLatestWeightDailyMinimaAndFirstSetRecord() = fixture {
         main {
             tab("log")
