@@ -18,6 +18,9 @@ internal fun workoutDate(raw: String) = raw.replace('T', ' ').take(16)
 internal fun volumeText(amount: Double) = String.format(Locale.US, "%,.0f", amount)
 internal fun cycleLabel(number: Int?) = number?.let { ('A' + it - 1).toString() }.orEmpty()
 
+// Normalize server numbers only. A draft may intentionally end in a decimal point or zero.
+private fun String.apiWeight() = if (matches(Regex("""\d+\.0+"""))) substringBefore('.') else this
+
 internal data class Lift(
     val weight: String = "", val reps: String = "", val floors: String = "",
     val done: Boolean = false, val at: Long? = null, val seconds: Int? = null, val pr: Boolean = false,
@@ -70,7 +73,7 @@ internal data class Lift(
     companion object {
         fun read(o: Obj) = Lift(o.str("w"), o.str("r"), o.str("f"), o.getBoolean("done"),
             o.str("doneAt").toLongOrNull(), o.str("dur").toIntOrNull())
-        fun fromApi(o: Obj, done: Boolean = false) = Lift(o.str("weight"), o.str("reps"),
+        fun fromApi(o: Obj, done: Boolean = false) = Lift(o.str("weight").apiWeight(), o.str("reps"),
             o.str("floors"), done, seconds = o.str("durationSec").toIntOrNull(), pr = o.optBoolean("pr"))
     }
 }
@@ -120,7 +123,7 @@ internal data class Move(
             o.str("circuitNo").toIntOrNull(),
             o.arr("sets").objects().map {
                 Lift.fromApi(it).copy(
-                    weight = it.str("weight", o.str("targetWeight")),
+                    weight = it.str("weight", o.str("targetWeight")).apiWeight(),
                     reps = it.str("reps", o.str("targetReps"))
                 )
             },

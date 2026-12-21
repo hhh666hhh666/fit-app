@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TrainingHistoryTest {
+    @Test fun integralApiWeightsOmitDecimalsWithoutRewritingEdits() {
+        assertEquals("20 kg × 5", Lift.fromApi(json("weight" to 20.0, "reps" to 5)).display(false))
+        assertEquals("22.75", Lift.fromApi(json("weight" to 22.75)).weight)
+        assertEquals("", Lift.fromApi(Obj()).weight)
+        val plan = Move.plan(json("exerciseId" to 1, "name" to "卧推", "targetWeight" to "20.00",
+            "sets" to Arr().put(Obj()).put(json("weight" to "17.5"))))
+        assertEquals(listOf("20", "17.5"), plan.sets.map { it.weight })
+        for (raw in listOf("20.", "20.0", "0.00")) {
+            assertEquals(raw, Lift.read(Lift(raw).snapshot()).weight)
+        }
+    }
+
     @Test fun displayedMinutesRoundAtHalfAMinuteWithoutChangingTheClock() {
         for ((seconds, expected) in listOf(0 to 0, 29 to 0, 30 to 1, 89 to 1, 90 to 2,
             215 to 4, 3569 to 59, 3570 to 60, 3600 to 60, 3630 to 61)) {
