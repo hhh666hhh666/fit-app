@@ -31,6 +31,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
@@ -427,7 +430,7 @@ private fun SessionDock(w: Workout, compact: Boolean, enabled: Boolean, finish: 
         else -> ""
     }
     Line(Modifier.fillMaxWidth().glassFrame(if (compact) FitRound else CircleShape, FloatFrost)
-        .padding(start = if (compact) 14.dp else 24.dp, end = 9.dp, top = 9.dp, bottom = 9.dp)) {
+        .padding(start = if (compact) 14.dp else 22.dp, end = if (compact) 9.dp else 6.dp, top = 9.dp, bottom = 9.dp)) {
         Column(Modifier.weight(1f)) {
             Label("本次 ${w.doneCount} 组 · ${if (stairs) "总层数" else "总重"}", size = 12, color = Muted)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -477,12 +480,14 @@ internal fun SessionMoveCard(
                 Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = Ink)
             }
         }
-        Row(Modifier.padding(start = 3.dp, top = 5.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Label("上次", size = 13, color = Muted)
-            Label(last.ifBlank { "—" }, size = 13, bold = true)
-            if (move.goal.isNotBlank()) Label(move.goal, size = 13, color = Muted)
-        }
+        Text(buildAnnotatedString {
+            append("上次  ")
+            withStyle(SpanStyle(color = Ink, fontWeight = FontWeight.Bold)) {
+                append(last.ifBlank { "—" })
+            }
+            if (move.goal.isNotBlank()) append("    ${move.goal}")
+        }, Modifier.padding(start = 3.dp, top = 5.dp, bottom = 8.dp),
+            color = Muted, fontSize = 13.sp, lineHeight = 17.68.sp)
         move.sets.forEachIndexed { i, lift ->
             val selected = active == i
             val tint by animateColorAsState(if (selected || flash == i) Wash else Wash.copy(alpha = 0f),
@@ -537,7 +542,7 @@ internal fun SessionMoveCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (!compactForm()) Icon(if (edit) Icons.Rounded.Tune else Icons.Rounded.Add,
-                        null, Modifier.size(17.dp), tint = Ink)
+                        null, Modifier.size(if (edit) 17.dp else 21.dp), tint = Ink)
                     Label(text, size = 14)
                 }
             }
