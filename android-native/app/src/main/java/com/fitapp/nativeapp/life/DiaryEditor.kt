@@ -112,7 +112,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
         }
         if(edit && !busy) Glass {
             BasicTextField(d.title, { if (it.length <= 50) { d.title = it; d.changed() } else app.toast("标题最多 50 字") },
-                Modifier.fillMaxWidth().padding(vertical = 5.dp), singleLine = true,
+                Modifier.fillMaxWidth().padding(top = if (typing) 0.dp else 7.dp, bottom = if (typing) 10.dp else 11.dp), singleLine = true,
                 textStyle = TextStyle(color = Ink, fontSize = 20.sp), cursorBrush = SolidColor(Accent),
                 decorationBox = { input ->
                     Box {
@@ -120,7 +120,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
                         input()
                     }
                 })
-            BasicTextField(d.value, { d.edit(it) }, Modifier.fillMaxWidth().heightIn(if (typing) 292.dp else 300.dp, 440.dp),
+            BasicTextField(d.value, { d.edit(it) }, Modifier.fillMaxWidth().heightIn(292.dp, 440.dp),
                 textStyle = TextStyle(color = Ink, fontSize = 17.sp, lineHeight = 27.sp),
                 cursorBrush = SolidColor(Accent), decorationBox = { input ->
                     Box {
