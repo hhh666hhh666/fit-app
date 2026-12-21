@@ -48,6 +48,7 @@ fun Home(app:FitApp) {
     Refreshable(app) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val tight=overview && (maxHeight<675.dp || maxWidth<360.dp)
+            val roomyClassic = !overview && maxHeight >= 675.dp && maxWidth >= 360.dp
             val gap=if (overview) 6.dp else 14.dp
             val top=if (overview) 1.dp else 20.dp
             val padding=when { tight -> 8.dp; overview -> 12.dp; else -> 16.dp }
@@ -60,7 +61,7 @@ fun Home(app:FitApp) {
                     Arrangement.spacedBy(gap)) {
                     Header(app,day,todayPlan(day,days,plans))
                     CountBar(app)
-                    TodayDiet(app,day,diet,padding,tight)
+                    TodayDiet(app,day,diet,padding,tight,classic = roomyClassic)
                     if(overview) Overview(app,day,stats,week,body)
                     state.Feedback()
                 }
@@ -99,7 +100,7 @@ private fun Header(app:FitApp,day:LocalDate,hint:String) {
 private fun ClassicCounts(stats:Obj?,modifier:Modifier) {
     Row(modifier.fillMaxWidth(),Arrangement.spacedBy(14.dp)) {
         for((label,key) in listOf("本周" to "weekCount","本月" to "count")) {
-            Row(Modifier.weight(1f).glassFrame().padding(vertical=11.dp),
+            Row(Modifier.weight(1f).glassFrame().padding(vertical=19.dp),
                 Arrangement.spacedBy(6.dp,Alignment.CenterHorizontally),Alignment.CenterVertically) {
                 Label(label,size=13,color=Muted)
                 Num(stats.countLabel(key))
@@ -131,7 +132,7 @@ internal fun LastSession(
             for((index,row) in rows.withIndex()) {
                 Column(Modifier.fillMaxWidth()) {
                     if(index>0) HorizontalDivider(color=LineColor)
-                    Line(Modifier.padding(vertical=if(tight)4.dp else if(overview)6.dp else 9.dp)) {
+                    Line(Modifier.padding(vertical=if(tight)4.dp else if(overview)6.dp else 11.dp)) {
                         Row(Modifier.weight(1f), verticalAlignment=Alignment.CenterVertically,
                             horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             Label(row.name,Modifier.weight(1f, fill=false),15)
