@@ -590,8 +590,13 @@ class LocalRoundTripTest {
             post("/exercises/batch-delete", json("ids" to listOf(exercise)))
             go("log")
         }
-        waitForLabel("原训练")
-        ui.onNodeWithText("原训练").performScrollTo().performClick()
+        fun openOnlyRecord(title: String) {
+            // 汇总和列表独立返回。等首条记录上方的汇总完成布局，再点首屏行。
+            waitForLabel("本月训练")
+            waitForLabel(title)
+            ui.onNodeWithText(title).assertIsDisplayed().performClick()
+        }
+        openOnlyRecord("原训练")
         waitForLabel(name)
         ui.onNodeWithText("编辑").performClick()
         waitForLabel("保存修改")
@@ -601,8 +606,7 @@ class LocalRoundTripTest {
         waitForLabel("历史回读")
         ui.onNodeWithContentDescription("返回").assertIsDisplayed().performClick()
         waitForLabel("训练日志")
-        waitForLabel("历史回读")
-        ui.onNodeWithText("历史回读").performScrollTo().performClick()
+        openOnlyRecord("历史回读")
         waitForLabel(name)
         main {
             val saved = get("/workouts/$id") as Obj
