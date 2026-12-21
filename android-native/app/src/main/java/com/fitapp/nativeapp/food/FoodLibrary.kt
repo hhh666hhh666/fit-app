@@ -149,7 +149,7 @@ internal fun FoodDetail(app: FitApp, id: Long) {
     var updating by remember { mutableStateOf(false) }
     Page(app, "食物详情", actions = {
         favorite?.let { starred ->
-            androidx.compose.material3.IconButton(modifier = Modifier.size(54.dp), enabled = !updating, onClick = {
+            androidx.compose.material3.IconButton(modifier = Modifier.size(54.dp).padding(5.dp).glassFrame(CircleShape), enabled = !updating, onClick = {
                 if (!updating) {
                     updating = true
                     app.run {
@@ -177,6 +177,8 @@ internal fun FoodDetail(app: FitApp, id: Long) {
                 LaunchedEffect(food) { favorite = food.optBoolean("favorite") }
                 Label(food.str("name"), size = 21, bold = true)
                 Label(if (preset) "来源：系统预置（只读）" else "来源：自定义", size = 13, color = Muted)
+                if (food.str("category").isNotBlank()) Label(food.str("category"), size = 13, color = Muted)
+                if (food.str("name").endsWith('*')) Label("营养数据来自公开资料补全，供参考", size = 13, color = Muted)
                 Label(if (grams == null) "请选择有效份量" else "以下数值为每 ${grams.foodNumber()}$unit",
                     size = 13, color = Muted)
                 if (food.str("imageKey").isNotBlank()) {
@@ -185,8 +187,41 @@ internal fun FoodDetail(app: FitApp, id: Long) {
                 }
                 val aliases = food.arr("aliases").texts()
                 if (aliases.isNotEmpty()) Label("别名 · ${aliases.joinToString("、")}",color=Muted)
-                if (food.str("category").isNotBlank()) Label(food.str("category"))
                 if (archived) Label("预置已下架，可以复制一份留用或移除。",color=Muted)
+            }
+            @Composable fun values(fields: Map<String, String>) {
+                fields.forEach { (key, title) ->
+                    if (key != fields.keys.first()) FoodRule()
+                    Line(Modifier.padding(vertical = 4.dp)) {
+                        Label(title, Modifier.weight(1f), size = 14, color = Muted)
+                        Num(if (ratio == null || food.isNull(key)) "—"
+                            else (ratio * food.getDouble(key)).foodNumber(), size = 16)
+                    }
+                }
+            }
+            Glass {
+                Label("主要营养", bold = true)
+                values(linkedMapOf("kcal" to "热量（大卡）", "protein" to "蛋白质（g）",
+                    "fat" to "脂肪（g）", "carb" to "碳水化合物（g）", "sodium" to "钠（mg）"))
+            }
+            if (!food.isNull("gi")) Glass {
+                Label("升糖指数（GI）", bold = true)
+                Line(Modifier.padding(vertical = 6.dp)) {
+                    Label("葡萄糖＝100 基准", Modifier.weight(1f), size = 14, color = Muted)
+                    Num(food.amount("gi"), size = 16)
+                }
+            }
+            nutrientGroups.forEach { (group, fields) ->
+                val present = fields.filterKeys { !food.isNull(it) }
+                if (present.isNotEmpty()) Glass {
+                    Label(group, bold = true)
+                    values(present)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                if (!preset) Chip("编辑") { app.go("food-edit",id) }
+                else Chip("复制为自定义") { app.go("food-edit",id,"copy") }
+                if (!preset || archived) Chip("删除") { deleting = true }
             }
             Glass {
                 Label("营养换算",bold=true)
@@ -198,37 +233,6 @@ internal fun FoodDetail(app: FitApp, id: Long) {
                     }
                 }
                 if (grams != null) Label("共 ${grams.foodNumber()}$unit",color=Muted)
-            }
-            @Composable fun values(fields: Map<String, String>) {
-                fields.forEach { (key, title) ->
-                    Line {
-                        Label(title, Modifier.weight(1f))
-                        Num(if (ratio == null || food.isNull(key)) "—"
-                            else (ratio * food.getDouble(key)).foodNumber(), size = 16)
-                    }
-                }
-            }
-            Glass {
-                Label("主要营养", bold = true)
-                values(nutrientLabels)
-            }
-            Glass {
-                Line {
-                    Label("血糖生成指数 GI", Modifier.weight(1f), bold = true)
-                    Num(if (food.isNull("gi")) "—" else food.amount("gi"), size = 16)
-                }
-            }
-            nutrientGroups.forEach { (group, fields) ->
-                val present = fields.filterKeys { !food.isNull(it) }
-                if (present.isNotEmpty()) Glass {
-                    Label(group, bold = true)
-                    values(present)
-                }
-            }
-            Line {
-                if (!preset) Chip("编辑") { app.go("food-edit",id) }
-                else Chip("复制为自定义") { app.go("food-edit",id,"copy") }
-                if (!preset || archived) Chip("删除") { deleting = true }
             }
             if (deleting) Confirm("删除食物", "「${food.str("name")}」将移入回收站，历史餐次仍保留。",
                 { deleting=false }) {
