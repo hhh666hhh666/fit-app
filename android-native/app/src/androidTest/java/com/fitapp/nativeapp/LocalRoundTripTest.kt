@@ -588,8 +588,10 @@ class LocalRoundTripTest {
             val exercise = stack.last().id
             back()
             post("/exercises/batch-delete", json("ids" to listOf(exercise)))
-            go("detail", id)
+            go("log")
         }
+        waitForLabel("原训练")
+        ui.onNodeWithText("原训练").performScrollTo().performClick()
         waitForLabel(name)
         ui.onNodeWithText("编辑").performClick()
         waitForLabel("保存修改")
@@ -597,7 +599,8 @@ class LocalRoundTripTest {
         ui.onNode(hasSetTextAction() and hasText("5")).performTextReplacement("6")
         ui.onNodeWithText("保存修改").assertIsDisplayed().performClick()
         waitForLabel("历史回读")
-        main { go("log") }
+        ui.onNodeWithContentDescription("返回").assertIsDisplayed().performClick()
+        waitForLabel("训练日志")
         waitForLabel("历史回读")
         ui.onNodeWithText("历史回读").performScrollTo().performClick()
         waitForLabel(name)
