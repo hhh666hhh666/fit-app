@@ -181,14 +181,15 @@ internal fun FoodLine(
                 listOf(Triple("carb", "碳水", Carb), Triple("protein", "蛋白", Protein),
                     Triple("fat", "脂肪", Fat)).forEach { (key, title, tone) ->
                     val value = food.optDouble(key)
-                    withStyle(SpanStyle(color = tone)) { append("● ") }
-                    append("$title ${value.foodNumber(if (value >= 10) 0 else 1)}g  ")
+                    withStyle(SpanStyle(color = tone)) { append("•") }
+                    append("$title ${value.foodNumber(if (value >= 10) 0 else 1)}g")
+                    if (key != "fat") append("  ")
                 }
             }, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
             else Label(food.nutritionProfile(), size = 12, color = Muted)
         }
         Column(horizontalAlignment = Alignment.End) {
-            if (library) Label("${food.amount("kcal", 0)} 大卡", size = 13, bold = true)
+            if (library) Label("${food.amount("kcal", 0)} 大卡", size = 12, bold = true)
             else Num("${food.amount("kcal", 0)} 大卡", size = 14)
             if (onAdd != null) Chip("＋", true) { onAdd() }
         }

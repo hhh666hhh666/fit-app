@@ -196,9 +196,9 @@ internal fun FoodDetail(app: FitApp, id: Long) {
                 Label(food.str("name"), size = 21, bold = true)
                 Label(if (preset) "来源：系统预置（只读）" else "来源：自定义", size = 13, color = Muted)
                 if (food.str("category").isNotBlank()) Label(food.str("category"), size = 13, color = Muted)
-                if (food.str("name").endsWith('*')) Label("营养数据来自公开资料补全，供参考", size = 13, color = Muted)
                 Label(if (grams == null) "请选择有效份量" else "以下数值为每 ${grams.foodNumber()}$unit",
                     size = 13, color = Muted)
+                if (food.str("name").endsWith('*')) Label("营养数据来自公开资料补全，供参考", size = 13, color = Muted)
                 if (food.str("imageKey").isNotBlank()) {
                     Photo(app,"/foods/$id/image?kind=full&v=${Uri.encode(food.str("imageKey"))}",
                         Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)))
@@ -210,7 +210,7 @@ internal fun FoodDetail(app: FitApp, id: Long) {
             @Composable fun values(fields: Map<String, String>) {
                 fields.forEach { (key, title) ->
                     if (key != fields.keys.first()) FoodRule()
-                    Line(Modifier.padding(vertical = 4.dp)) {
+                    Line(Modifier.padding(vertical = 1.dp)) {
                         Label(title, Modifier.weight(1f), size = 14, color = Muted)
                         Num(if (ratio == null || food.isNull(key)) "—"
                             else (ratio * food.getDouble(key)).foodNumber(), size = 16)
