@@ -186,15 +186,37 @@ private class PageFooter {
 private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
 
 @Composable internal fun PageAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    PageBottom { Action(text, Modifier.fillMaxWidth(), enabled, onClick) }
+}
+
+@Composable
+internal fun PageBottom(content: @Composable () -> Unit) {
     val footer = LocalPageFooter.current
     if (footer == null) {
-        Action(text, Modifier.fillMaxWidth(), enabled, onClick)
+        content()
         return
     }
-    val current by rememberUpdatedState(onClick)
-    DisposableEffect(footer, text, enabled) {
-        footer.content = { Action(text, Modifier.fillMaxWidth(), enabled) { current() } }
-        onDispose { footer.content = null }
+    val current by rememberUpdatedState(content)
+    DisposableEffect(footer) {
+        val render: @Composable () -> Unit = { current() }
+        footer.content = render
+        onDispose { if (footer.content === render) footer.content = null }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SelectionControls(
+    count: Int, all: Boolean, toggle: () -> Unit, cancel: () -> Unit,
+    actions: @Composable () -> Unit
+) {
+    FlowRow(Modifier.fillMaxWidth().glassFrame(FitRound, FloatFrost).padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Label("已选 $count 项", Modifier.padding(vertical = 8.dp), size = 13, bold = true)
+        Chip(if (all) "取消全选" else "全选", onClick = toggle)
+        actions()
+        Chip("取消", onClick = cancel)
     }
 }
 

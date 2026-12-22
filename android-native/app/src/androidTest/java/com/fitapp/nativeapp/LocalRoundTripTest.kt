@@ -420,6 +420,42 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun libraryBulkSelectionOnlyTogglesEligibleMatches() = fixture {
+        main {
+            for (name in listOf("合成甲一", "合成甲二", "合成乙")) {
+                post("/exercises", json("name" to name, "muscle" to "chest"))
+            }
+            go("library")
+        }
+        waitForLabel("搜索动作（中英文都行）")
+        val search = ui.onNode(hasSetTextAction())
+        search.performTextReplacement("合成甲")
+        waitForLabel("合成甲一")
+        ui.onNodeWithText("合成甲一").performTouchInput { longClick() }
+        waitForLabel("已选 1 项")
+        ui.onNodeWithText("全选").performClick()
+        waitForLabel("已选 2 项")
+        search.performTextReplacement("合成乙")
+        ui.onNodeWithText("全选").performClick()
+        waitForLabel("已选 3 项")
+        ui.onNodeWithText("取消全选").performClick()
+        waitForLabel("已选 2 项")
+        ui.onNodeWithText("清空").performClick()
+        ui.onNodeWithText("全选").performClick()
+        waitForLabel("已选 3 项")
+        ui.onNodeWithText("删除").performClick()
+        waitForLabel("删除 3 个动作？")
+        ui.onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus() }
+        ui.onNodeWithText("已选 3 项").assertIsDisplayed()
+        ui.onNodeWithText("取消全选").assertIsDisplayed().performClick()
+        ui.waitForIdle()
+        check(ui.onAllNodesWithText("已选 3 项").fetchSemanticsNodes().isEmpty()) { "Selection still includes all three" }
+        ui.onNodeWithText("已选 0 项").assertIsDisplayed()
+        ui.onNodeWithText("取消").performClick()
+        main { check((get("/exercises") as Arr).objects().count { it.str("name").startsWith("合成") } == 3) }
+    }
+
     @Test fun exerciseLibrarySearchAndPickerCancellationDoNotChangeThePlan() = fixture {
         main {
             // A clean service need not have the optional bilingual catalogue installed.

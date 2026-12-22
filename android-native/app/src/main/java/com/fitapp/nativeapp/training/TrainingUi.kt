@@ -166,12 +166,17 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
     var muscle by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
     var limit by rememberSaveable { mutableIntStateOf(40) }
-    var selected by remember { mutableStateOf(emptySet<Long>()) }
+    var selected by remember(app.userId) { mutableStateOf(emptySet<Long>()) }
+    var selecting by remember(app.userId) { mutableStateOf(false) }
+    fun cancelSelection() {
+        selecting = false
+        selected = emptySet()
+    }
     var confirm by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var copy by remember { mutableStateOf<Obj?>(null) }
     var busy by remember { mutableStateOf(false) }
-    BackHandler(selected.isNotEmpty()) { selected = emptySet() }
+    BackHandler(selecting) { if (!busy) cancelSelection() }
     LibrarySearch(search, "搜索动作（中英文都行）") { search = it; limit = 40 }
     TrainingLoad(app, "exercises", { (app.get("/exercises") as Arr).objects() }) { all ->
         val counts = remember(all) { all.groupingBy { it.str("muscle") }.eachCount() }
@@ -187,11 +192,6 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
                     size = 13, color = if (active) Ink else Muted, bold = active)
             }
         }
-        if (selected.isNotEmpty()) Line {
-            Label("已选 ${selected.size} 项", Modifier.weight(1f))
-            Chip("删除") { confirm = true }
-            Chip("取消") { selected = emptySet() }
-        }
         if (pick != null) Chip("＋ 新建自定义动作") { adding = true }
         val matches = remember(all, muscle, search) {
             val q = search.trim()
@@ -200,12 +200,30 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
                     (e.str("name").contains(q, true) || e.str("nameEn").contains(q, true))
             }
         }
+        if (selecting) {
+            val scope = matches.filter { !it.optBoolean("preset") || it.optBoolean("archived") }
+                .mapTo(mutableSetOf()) { it.getLong("id") }
+            LaunchedEffect(all) {
+                val valid = all.filter { !it.optBoolean("preset") || it.optBoolean("archived") }
+                    .map { it.getLong("id") }.toSet()
+                if (!valid.containsAll(selected)) {
+                    selected = selected.intersect(valid)
+                    confirm = false
+                }
+            }
+            PageBottom {
+                SelectionControls(selected.size, scope.isNotEmpty() && selected.containsAll(scope),
+                    { if (!busy) selected = selected.toggleScope(scope) }, { if (!busy) cancelSelection() }) {
+                    if (selected.isNotEmpty() && !busy) Chip("删除") { confirm = true }
+                }
+            }
+        }
         Glass(verticalInset = 11.dp) {
             Line(Modifier.fillMaxWidth()) {
                 Label("${muscleNames[muscle] ?: "全部"} · ${matches.size} 个", size = 13, color = Muted)
                 Spacer(Modifier.weight(1f))
                 if (pick != null) Label("点选动作后返回", size = 12, color = Muted)
-                else if (selected.isEmpty()) Label("长按自定义或已下架的动作可批量删除", size = 11, color = Muted)
+                else if (!selecting) Label("长按自定义或已下架的动作可批量删除", size = 11, color = Muted)
             }
             if (matches.isEmpty()) Label("没有匹配的动作", color = Muted)
             matches.take(limit).forEachIndexed { index, e ->
@@ -213,13 +231,18 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
                 val id = e.getLong("id")
                 val archived = e.optBoolean("archived")
                 val editable = !e.optBoolean("preset") || archived
-                val toggle = { if (editable) selected = if (id in selected) selected - id else selected + id }
+                val toggle = {
+                    if (editable && !busy) {
+                        selecting = true
+                        selected = selected.toggleScope(setOf(id))
+                    }
+                }
                 Line(Modifier.clip(RoundedCornerShape(12.dp))
                     .background(if (id in selected) Wash else Surface.copy(alpha = 0f))
                     .combinedClickable(
                         onClick = {
                             when {
-                                selected.isNotEmpty() -> toggle()
+                                selecting -> toggle()
                                 pick != null -> pick(Move.exercise(e))
                                 else -> app.go("exercise-detail", id)
                             }
@@ -233,8 +256,8 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
                     if (pick != null) Label("＋", color = Accent, size = 21)
                     else if (editable) Chip(if (id in selected) "已选择" else if (archived) "已下架" else "自定义",
                         id in selected) { toggle() }
-                    if (pick == null && selected.isEmpty()) Label("›", size = 20, color = Muted)
-                    if (archived && pick == null && selected.isEmpty()) Chip("复制") { copy = e }
+                    if (pick == null && !selecting) Label("›", size = 20, color = Muted)
+                    if (archived && pick == null && !selecting) Chip("复制") { copy = e }
                 }
             }
             if (limit < matches.size) Chip("加载更多") { limit += 40 }
@@ -242,7 +265,7 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
     }
     if (adding || copy != null) CreateExercise(app, copy, { copy = null; adding = false }, pick)
     if (confirm) Confirm("删除 ${selected.size} 个动作？", "已完成的历史训练不受影响。已下架的预置只对自己隐藏。",
-        { confirm = false }) {
+        { confirm = false }, confirmText = "删除", destructive = true) {
         confirm = false
         if (!busy) {
             busy = true
@@ -250,7 +273,7 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
             app.run {
                 try {
                     app.post("/exercises/batch-delete", json("ids" to ids))
-                    selected = emptySet()
+                    cancelSelection()
                 } finally { busy = false }
             }
         }
