@@ -27,7 +27,10 @@ private fun trendLabel(value:Float,unit:String) =
     value.toString().toBigDecimal().stripTrailingZeros().toPlainString()+unit
 
 @Composable
-fun Trend(values:List<Float>,modifier:Modifier=Modifier,color:Color=Accent,labels:List<String> =emptyList(),unit:String="") {
+fun Trend(
+    values: List<Float>, modifier: Modifier = Modifier, color: Color = Accent,
+    labels: List<String> = emptyList(), unit: String = "", target: Float? = null, zeroBased: Boolean = false
+) {
     if(values.none { it.isFinite() }){ Label("暂无记录",modifier,color=Muted); return }
     var span by remember(values){mutableFloatStateOf(values.size.coerceAtMost(30).toFloat())}
     var end by remember(values){mutableFloatStateOf(values.size.toFloat())}
@@ -37,8 +40,10 @@ fun Trend(values:List<Float>,modifier:Modifier=Modifier,color:Color=Accent,label
     val left=right-count
     val window=values.subList(left,right)
     val points=window.indices.filter { window[it].isFinite() }
-    val low=points.minOfOrNull { window[it] } ?: 0f
-    val high=points.maxOfOrNull { window[it] } ?: low
+    val goal = target?.takeIf { it.isFinite() && it > 0 }
+    val low = if (zeroBased) 0f else points.minOfOrNull { window[it] } ?: 0f
+    val peak = points.maxOfOrNull { window[it] } ?: low
+    val high = if (zeroBased) kotlin.math.ceil(maxOf(peak, goal ?: 0f) * 1.15f).coerceAtLeast(1f) else peak
     val range=high-low
     fun selected() = cursor.coerceIn(left,right-1)
     fun point(i: Int, width: Float, height: Float) = Offset(
@@ -87,6 +92,12 @@ fun Trend(values:List<Float>,modifier:Modifier=Modifier,color:Color=Accent,label
                 repeat(lines) {
                     val y=if(lines==1) size.height/2 else size.height*it/(lines-1)
                     drawLine(LineColor,Offset(0f,y),Offset(size.width,y),1.dp.toPx())
+                }
+                if (goal != null && goal > low && goal < high) {
+                    val y = size.height * (1f - (goal - low) / range)
+                    val dash = 6.dp.toPx()
+                    drawLine(Muted, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
                 }
                 fun position(i: Int) = point(i, size.width, size.height)
                 val path=Path()

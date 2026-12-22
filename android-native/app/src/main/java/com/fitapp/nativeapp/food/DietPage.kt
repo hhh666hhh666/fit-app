@@ -36,6 +36,7 @@ internal fun DietPage(app: FitApp, arg: String) {
     var entry by rememberSaveable { mutableStateOf(arg.takeIf { it in mealNames || it == "water" }) }
     val date = picked?.let { LocalDate.parse(it) } ?: app.day
     val context = LocalContext.current
+    var targets by remember(app, date) { mutableStateOf<Obj?>(null) }
     Page(app, "饮食", actions = {
         Segments(listOf("记录","趋势"),if(trend)1 else 0) { trend=it==1 }
     }) {
@@ -57,15 +58,18 @@ internal fun DietPage(app: FitApp, arg: String) {
                     Chip("›") { picked = date.plusDays(1).takeIf { it != app.day }?.toString() }
                 }
             }
-            NutritionLoad(app, date, request = { app.get("/diet?date=$date") as Obj }) { day ->
+        }
+        // 切到趋势时保留当天目标。趋势单独加载，即使当天数据失败也能查看历史。
+        NutritionLoad(app, date, request = { app.get("/diet?date=$date") as Obj }) { day ->
+            SideEffect { targets = day.optJSONObject("targets") }
+            if (!trend) {
                 EnergyCard(app, day, date == app.day)
                 MealsCard(app, day, date == app.day) { entry = it }
                 Glass { WaterControls(app, date.toString(), day.obj("water")) }
                 Chip("食物库") { app.go("foods") }
             }
-        } else {
-            DietTrends(app)
         }
+        if (trend) DietTrends(app, targets)
     }
     entry?.let { meal ->
         val fixedDate = rememberSaveable(meal) { date.toString() }
@@ -292,16 +296,38 @@ private fun WaterControls(app: FitApp, date: String, water: Obj, show: Boolean =
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DietTrends(app: FitApp) {
+private fun DietTrends(app: FitApp, targets: Obj?) {
     val options = mapOf("kcal" to "热量", "protein" to "蛋白", "carb" to "碳水", "fat" to "脂肪", "water" to "饮水")
     var metric by rememberSaveable { mutableStateOf("kcal") }
     var expanded by remember { mutableStateOf(false) }
     NutritionLoad(app, app.day, request = { app.get("/diet/trend") as Obj }) { trend ->
         val points = remember(trend) { trend.arr("days").objects() }
         if (points.isEmpty()) Label("还没有饮食记录", color = Muted) else {
+            val unit = when (metric) {
+                "kcal" -> " 大卡"
+                "water" -> " ml"
+                else -> " g"
+            }
+            val goal = targets?.optDouble(metric)?.takeIf { it.isFinite() && it > 0 }
+            val compact = compactForm()
+            val title: @Composable RowScope.() -> Unit = {
+                val targetLabel = goal?.let { "目标 ${it.foodNumber(0)}$unit" }
+                Column(Modifier.weight(1f)) {
+                    Label("${options[metric]}趋势", bold = true)
+                    if (compact && targetLabel != null) Label(targetLabel, size = 13, color = Muted)
+                }
+                if (!compact && targetLabel != null) Label(targetLabel, size = 13, color = Muted)
+            }
             val chart: @Composable (Modifier) -> Unit = { modifier ->
-                FoodStrip { options.forEach { (k, name) -> Chip(name, k == metric) { metric = k } } }
+                FlowRow(
+                    Modifier.fillMaxWidth(), maxItemsInEachRow = if (compact) 3 else 5,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    options.forEach { (k, name) -> Chip(name, k == metric) { metric = k } }
+                }
                 val color = when (metric) {
                     "carb" -> Carb
                     "protein" -> Protein
@@ -309,24 +335,23 @@ private fun DietTrends(app: FitApp) {
                     "water" -> Water
                     else -> Accent
                 }
-                val unit = when (metric) {
-                    "kcal" -> " 大卡"
-                    "water" -> " ml"
-                    else -> " g"
-                }
-                Trend(points.map { it.optDouble(metric).toFloat() }, modifier, color, points.map { it.str("date") }, unit)
+                Trend(points.map { it.optDouble(metric).toFloat() }, modifier, color,
+                    points.map { it.str("date") }, unit, target = goal?.toFloat(), zeroBased = true)
                 Label("点按看数值 · 双指缩放或平移", color = Muted, size = 13)
             }
             Glass {
                 Line {
-                    Label("${options[metric]}趋势", Modifier.weight(1f), bold = true)
+                    title()
                     Chip("全屏") { expanded = true }
                 }
                 chart(Modifier.fillMaxWidth().height(200.dp))
             }
             if (expanded) Dialog({ expanded = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                 Column(Modifier.fillMaxSize().background(Surface).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Chip("关闭") { expanded = false }
+                    Line {
+                        title()
+                        Chip("关闭") { expanded = false }
+                    }
                     chart(Modifier.fillMaxWidth().weight(1f))
                 }
             }

@@ -499,6 +499,35 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun dietTrendKeepsTheGoalSeparateFromActualIntake() = fixture {
+        main {
+            put("/settings", settingsPayload(actionSettings(), "high", true, "2",
+                mapOf("targetKcal" to "1850", "targetProtein" to "125", "targetWater" to "2100")))
+            go("diet")
+        }
+        waitForLabel("目标")
+        ui.onNodeWithText("趋势").performClick()
+        waitForLabel("目标 1850 大卡")
+        ui.onNodeWithText("目标 1850 大卡").assertIsDisplayed()
+        capture("trend-target")
+        ui.onNodeWithText("蛋白").performScrollTo().performClick()
+        waitForLabel("目标 125 g")
+        ui.onNodeWithText("脂肪").performScrollTo().performClick()
+        waitForLabel("脂肪趋势")
+        ui.onNodeWithText("目标 ", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("饮水").performScrollTo().performClick()
+        waitForLabel("目标 2100 ml")
+        ui.onNodeWithText("全屏").performClick()
+        ui.onNode(hasText("目标 2100 ml") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        ui.onNode(hasText("饮水") and hasAnyAncestor(isDialog())).assertIsSelected().assertIsDisplayed()
+        capture("trend-water")
+        ui.onNode(hasText("热量") and hasAnyAncestor(isDialog())).performClick()
+        ui.onNode(hasText("目标 1850 大卡") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        ui.onNodeWithText("关闭").performClick()
+        ui.onNodeWithText("目标 1850 大卡").assertIsDisplayed()
+        main { check((get("/diet/trend") as Obj).arr("days").objects().all { it.optDouble("kcal") == 0.0 }) }
+    }
+
     @Test fun savedComboMealStaysFrozenAndUndoingWaterAffectsOnlyItsDay() = fixture {
         main {
             val fields = mapOf("name" to "组合原料", "unit" to "g", "kcal" to "120",
