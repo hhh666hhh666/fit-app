@@ -4,6 +4,12 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.ui.DefaultTimeBar
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.TimeBar
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -191,6 +197,79 @@ class ComponentTest {
         val title = ui.onNodeWithText("训练日志").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val month = ui.onNodeWithText("‹  2026年12月  ›").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         Assert.assertTrue(title.bottom <= month.top)
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    @Test fun motionTimelineAcceptsBothDirectionsBelowViewerActions() {
+        lateinit var view: PlayerView
+        val actions = mutableListOf<String>()
+        val starts = mutableListOf<Long>()
+        val stops = mutableListOf<Long>()
+        val moves = mutableListOf<Long>()
+        ui.setContent {
+            Box(Modifier.fillMaxSize().testTag("player")) {
+                AlbumViewport(playback = true, controls = {
+                    Line(Modifier.testTag("actions")) {
+                        ViewerAction("详情") { actions.add("details") }
+                        ViewerAction("删除") { actions.add("delete") }
+                    }
+                }) {
+                    AndroidView(factory = {
+                        PlayerView(it).apply {
+                            view = this
+                            useController = true
+                            controllerShowTimeoutMs = 0
+                            setControllerAnimationEnabled(false)
+                        }
+                    }, modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+        ui.runOnIdle { view.showController() }
+        val bar = ui.runOnIdle { view.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress) }
+        ui.waitUntil(5000) { bar.isShown && bar.height > 0 && view.isControllerFullyVisible }
+        val rect = ui.runOnIdle {
+            // A real Media3 control with a local timeline. No decoder, account or gallery access.
+            bar.setDuration(10_000)
+            bar.isEnabled = true
+            bar.addListener(object : TimeBar.OnScrubListener {
+                override fun onScrubStart(timeBar: TimeBar, position: Long) { starts.add(position) }
+                override fun onScrubMove(timeBar: TimeBar, position: Long) { moves.add(position) }
+                override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+                    stops.add(if (canceled) -1 else position)
+                }
+            })
+            val origin = IntArray(2).also(view::getLocationInWindow)
+            val pos = IntArray(2).also(bar::getLocationInWindow)
+            val x = pos[0] - origin[0]
+            val y = pos[1] - origin[1]
+            android.graphics.Rect(x, y, x + bar.width, y + bar.height)
+        }
+        val player = ui.onNodeWithTag("player")
+        fun scrub(from: Float, to: Float) {
+            val before = moves.size
+            // Route through the parent so an overlapping Compose button can intercept the down event.
+            player.performTouchInput {
+                fun point(fraction: Float) = Offset(rect.left + rect.width() * fraction, rect.exactCenterY())
+                swipe(point(from), point(to), 400)
+            }
+            ui.runOnIdle { Assert.assertTrue("no scrub moves", moves.size > before) }
+        }
+        scrub(.04f, .96f)
+        scrub(.96f, .04f)
+        ui.runOnIdle {
+            Assert.assertEquals(2, starts.size)
+            Assert.assertEquals(2, stops.size)
+            Assert.assertTrue("forward $starts $stops", starts[0] in 0..500L && stops[0] in 9500L..10000L)
+            Assert.assertTrue("reverse $starts $stops", starts[1] in 9500L..10000L && stops[1] in 0..500L)
+            Assert.assertTrue(actions.isEmpty())
+        }
+        val bottom = ui.onNodeWithTag("actions").fetchSemanticsNode().boundsInRoot.bottom
+        val top = player.fetchSemanticsNode().boundsInRoot.top + rect.top
+        Assert.assertTrue("actions bottom $bottom, timeline top $top", bottom <= top)
+        ui.onNodeWithText("详情").performTouchInput { click() }
+        ui.onNodeWithText("删除").performTouchInput { click() }
+        ui.runOnIdle { Assert.assertEquals(listOf("details", "delete"), actions) }
     }
 
     @Test fun zoomedPhotoStaysInsideViewportAndResetsBeforeDismissal() {
