@@ -109,6 +109,37 @@ class ComponentTest {
         ui.onNodeWithText("暂无记录").assertIsDisplayed()
     }
 
+    @Test fun failedUploadsStopShowingProgressAndKeepRecoveryActions() {
+        val app=(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
+        ui.waitUntil(15000) { app.ready }
+        Assume.assumeTrue(app.userId==0L && app.uploads.isEmpty())
+        val task=Upload("/food-recognition",Uri.EMPTY,"营养表",emptyMap(),"test",true,"test",{},{}).apply {
+            state="识别中"
+            percent=99
+        }
+        try {
+            ui.runOnUiThread { app.uploads.add(task) }
+            ui.setContent { FitTheme { UploadPanel(app) } }
+            ui.onNodeWithText("正在识别").performClick()
+            ui.runOnIdle { task.failure="图片无法识别" }
+            ui.onNodeWithText("1 项待处理").assertIsDisplayed()
+            ui.onNodeWithText("营养表 · 识别中 99%").assertDoesNotExist()
+            ui.onNodeWithText("营养表 · 识别失败").assertIsDisplayed()
+            ui.onNodeWithText("图片无法识别").assertIsDisplayed()
+            ui.onNodeWithText("重试").assertHasClickAction()
+            ui.onNodeWithContentDescription("移除任务").assertHasClickAction()
+            ui.runOnIdle { task.state="上传中" }
+            ui.onNodeWithText("营养表 · 上传失败").assertIsDisplayed()
+            ui.runOnIdle {
+                task.uncertain=true
+                task.failure="网络异常，写入结果未确认，请先刷新核对"
+            }
+            ui.onNodeWithText("营养表 · 结果未确认").assertIsDisplayed()
+            ui.onNodeWithText("%",substring=true).assertDoesNotExist()
+            ui.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo)).assertCountEquals(0)
+        } finally { ui.runOnUiThread { app.uploads.remove(task) } }
+    }
+
     @Test fun themeAndScanStayConsistentInSheets() {
         val app=(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
         ui.waitUntil(15000) { app.ready }

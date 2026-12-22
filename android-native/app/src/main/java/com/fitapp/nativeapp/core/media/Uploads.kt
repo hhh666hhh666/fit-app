@@ -165,6 +165,14 @@ private object PanelPosition:PopupPositionProvider {
     if(app.sheetHosts.lastOrNull()===owner) UploadPanel(app)
 }
 
+private fun Upload.detail():String = when {
+    failure.isEmpty() -> if(scanning) state else "$state $percent%"
+    uncertain -> "结果未确认"
+    state=="识别中" -> "识别失败"
+    state=="保存中" -> "保存失败"
+    else -> "上传失败"
+}
+
 @Composable fun UploadPanel(app:FitApp) {
     val tasks=app.uploads
     if(tasks.isEmpty()) return
@@ -187,19 +195,19 @@ private object PanelPosition:PopupPositionProvider {
             Arrangement.spacedBy(6.dp)) {
             Label(title,Modifier.fillMaxWidth().clickable { open=!open }.padding(vertical=3.dp),14,
                 if(done || scanning) Teal else if(failed>0) Danger else Ink,true)
-            Meter(scanning,percent)
+            if(failed==0 || tasks.any { !it.success && it.failure.isEmpty() }) Meter(scanning,percent)
             if(open) Column(Modifier.heightIn(max=330.dp).verticalScroll(rememberScrollState())) {
                 tasks.forEach { t ->
                     Line {
-                        Label(t.label+" · "+t.state+if(t.scanning)"" else " ${t.percent}%",Modifier.weight(1f),13)
+                        Label(t.label+" · "+t.detail(),Modifier.weight(1f),13)
                         if(t.failure.isNotEmpty()) TextButton(onClick={
                             if(t.uncertain || t.ai) confirm=t else app.retry(t)
                         }) { Text("重试") }
                         if(!t.success && (t.failure.isNotEmpty() || t.state!="保存中"))
                             IconButton(onClick={app.discard(t)}) { Icon(Icons.Rounded.Close,"移除任务",tint=Muted) }
                     }
-                    if(t.failure.isNotBlank()) Label(t.failure,size=12,color=Danger)
-                    Meter(t.scanning,t.percent)
+                    if(t.failure.isNotEmpty()) Label(t.failure,size=12,color=Danger)
+                    else Meter(t.scanning,t.percent)
                 }
                 Label("取消仅停止本机任务，服务端可能已处理。",Modifier.padding(top=12.dp),12,Muted)
             }
