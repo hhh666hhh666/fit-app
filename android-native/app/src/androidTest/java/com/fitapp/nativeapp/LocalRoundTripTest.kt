@@ -478,10 +478,14 @@ class LocalRoundTripTest {
         }
         waitForLabel("要领")
         ui.onNodeWithText("要领").performScrollTo().performClick()
-        ui.waitUntil(15000) { app.stack.last().route == "exercise-detail" }
-        main { back() }
+        // 路由先于转场更新。等详情内容出现后再通过页面返回，避免点到退出中的训练页。
+        waitForLabel("练到哪里")
+        ui.onNodeWithText("动作详情").assertIsDisplayed()
+        ui.onNodeWithContentDescription("返回").assertIsDisplayed().performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("动作详情").fetchSemanticsNodes().isEmpty() }
         waitForLabel("编辑本次计划")
-        ui.onNodeWithText("编辑本次计划").performScrollTo().performClick()
+        ui.onNodeWithText("编辑本次计划").performScrollTo().assertIsDisplayed().performClick()
+        waitForLabel("编辑本次训练")
         waitForLabel("＋ 添加动作")
         ui.onNodeWithText("＋ 添加动作").performScrollTo().performClick()
         waitForLabel("选择动作")
