@@ -405,14 +405,18 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
     }
     if (ending) {
         val remaining = w.blocks.sumOf { it.sets.size } - w.doneCount
-        Confirm("结束本次训练？", when {
-            w.doneCount == 0 -> "尚未完成任何一组，本次不会生成训练记录。"
+        val early = w.doneCount > 0 && remaining > 0
+        Confirm(if (early) "提前结束训练？" else "结束本次训练？", when {
+            w.doneCount == 0 -> "还没有完成任何一组，本次不会有记录，填的消耗也不会计入。确定结束吗？"
             remaining > 0 -> "还有 $remaining 组未完成，只保存已完成的 ${w.doneCount} 组。"
             else -> "共完成 ${w.doneCount} 组，保存到训练日志。"
-        }, { ending = false }) { ending = false; model.close() }
+        }, { ending = false }, confirmText = "结束", dismissText = "继续") {
+            ending = false
+            model.close()
+        }
     }
     if (discard) Confirm("放弃未保存的输入？", "离开后只能恢复到上一次已保存的状态。",
-        { discard = false }) { app.back() }
+        { discard = false }, "放弃", true) { app.back() }
 }
 
 @Composable
@@ -565,7 +569,7 @@ internal fun SessionMoveCard(
     if (undo >= 0) Confirm("取消完成？", "本动作第 ${undo+1} 组和后续已完成组都将回到未完成。",
         { undo = -1 }) { onUndo(undo); undo = -1 }
     if (remove >= 0) Confirm("删除第 ${remove+1} 组？", "本次训练中将不再保留这组。",
-        { remove = -1 }) {
+        { remove = -1 }, "删除", true) {
         onChange(move.copy(sets = move.sets.filterIndexed { i, _ -> i != remove }))
         remove = -1
     }

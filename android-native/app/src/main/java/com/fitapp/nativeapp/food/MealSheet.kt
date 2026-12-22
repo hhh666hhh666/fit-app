@@ -249,7 +249,7 @@ internal fun MealCandidates(app: FitApp, recognize: (() -> Unit)? = null, choose
         }
     }
     hiding?.let { target ->
-        Confirm("移除临时食物", "只从最近候选中移除，不影响已记饮食。", { hiding=null }) {
+        Confirm("移除临时食物", "只从最近候选中移除，不影响已记饮食。", { hiding=null }, "移除", true) {
             app.run { app.post("/diet/picks/hide",target.nutritionCopy().put("name",target.str("name"))); hiding=null }
         }
     }
@@ -295,7 +295,7 @@ private fun MealEditor(app: FitApp, item: Obj, close: () -> Unit) {
             }
         }
         Chip("删除记录") { deleting=true }
-        if (deleting) Confirm("删除记录","这条饮食记录不会进入回收站。",{deleting=false}) {
+        if (deleting) Confirm("删除记录","这条饮食记录不会进入回收站。",{deleting=false}, "删除", true) {
             deleting=false
             app.run { app.delete(path); close() }
         }

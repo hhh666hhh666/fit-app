@@ -272,7 +272,7 @@ internal fun CountingPage(app: FitApp, arg: String) {
     if (mismatch) Confirm("正在数${mealNames[current?.meal]}", "同一时间只能数一场，继续已有的计数？",
         { app.back() }) { mismatch = false }
     val close = { dialog = "" }
-    if (dialog == "discard") Confirm("结束这次计数？", "本机计数将清除，已记入的饮食不受影响。", close) {
+    if (dialog == "discard") Confirm("结束这次计数？", "本机计数将清除，已记入的饮食不受影响。", close, "结束计数", true) {
         close()
         clear()
     }
@@ -299,11 +299,11 @@ internal fun CountingPage(app: FitApp, arg: String) {
                 close()
             }
         }
-        "reset" -> Confirm("把${current.foods[index].name}清零？", "保留单位和每份重量。", close) {
+        "reset" -> Confirm("把${current.foods[index].name}清零？", "保留单位和每份重量。", close, "清零", true) {
             change(current.replace(index, current.foods[index].copy(count = 0)), true)
             close()
         }
-        "remove" -> Confirm("移除${current.foods[index].name}？", "这一项的计数会清零。", close) {
+        "remove" -> Confirm("移除${current.foods[index].name}？", "这一项的计数会清零。", close, "移除", true) {
             change(current.copy(foods = current.foods.filterIndexed { i, _ -> i != index }), true)
             close()
         }

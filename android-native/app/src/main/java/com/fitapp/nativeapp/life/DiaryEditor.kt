@@ -145,7 +145,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
     if(decision.isNotEmpty()) {
         val discard=decision=="放弃草稿"
         Confirm(decision, if(discard) "放弃本机编辑并取消未完成的图片任务？已上传图片仍保留在相册。"
-            else "确认列表中没有这次修改？重复保存可能新建两篇日记。", { decision="" }) {
+            else "确认列表中没有这次修改？重复保存可能新建两篇日记。", { decision="" }, if (discard) "放弃" else "继续编辑", discard) {
             decision=""
             if(discard) d.discard() else { d.uncertain=false; d.changed(); edit=true }
         }

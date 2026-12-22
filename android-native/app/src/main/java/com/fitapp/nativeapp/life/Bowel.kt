@@ -211,7 +211,7 @@ private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit)
         }
         if(!busy) Chip("删除这条记录") { delete = true }
     }
-    if (delete) Confirm("移到回收站？", "30 天内可以恢复。", { delete = false }) {
+    if (delete) Confirm("移到回收站？", "30 天内可以恢复。", { delete = false }, "移到回收站", true) {
         delete = false
         busy=true
         app.run { try { app.delete(path); done() } finally { busy=false } }

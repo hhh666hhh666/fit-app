@@ -102,7 +102,7 @@ internal fun AccountPage(app: FitApp) {
             Label("注销账号", Modifier.clickable { sheet="注销账号" }.padding(vertical=12.dp), color=Danger, bold=true)
         }
     }
-    if (remove > 0L) Confirm("删除头像？","可从回收站恢复。",{remove=0}) {
+    if (remove > 0L) Confirm("删除头像？","可从回收站恢复。",{remove=0}, "删除", true) {
         val id=remove
         remove=0
         app.run { app.delete("/account/avatars/$id") }
@@ -118,7 +118,7 @@ internal fun AccountPage(app: FitApp) {
         sheet=""
         app.run { app.delete("/account/avatars/current") }
     }
-    if(sheet=="退出登录") Confirm("退出登录？","上传将停止。未提交的本机草稿保留至下次登录同一账号。",{sheet=""}) {
+    if(sheet=="退出登录") Confirm("退出登录？","上传将停止。未提交的本机草稿保留至下次登录同一账号。",{sheet=""}, "退出登录", true) {
         sheet=""
         app.logout()
     }
@@ -193,7 +193,7 @@ private fun AccountEdit(app:FitApp,kind:String,user:String,nickname:String,close
             app.toast("已更新")
         }
     }
-    if(confirm) Confirm("确认永久注销？",deletionNotice,{confirm=false}) {
+    if(confirm) Confirm("确认永久注销？",deletionNotice,{confirm=false}, "永久注销", true) {
         confirm=false
         if(deleting.compareAndSet(false,true)) app.run {
             try {

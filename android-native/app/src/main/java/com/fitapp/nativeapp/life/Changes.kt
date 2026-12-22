@@ -87,7 +87,7 @@ internal fun AgentPage(app:FitApp) {
     }
     if(action.isNotEmpty()) Confirm("${action}令牌？",
         if(action=="生成") "已有令牌将立即失效，使用它的工具需要换成新令牌。" else "吊销后工具将无法再读取数据。",
-        {action=""}) {
+        {action=""}, confirmText = if (action == "吊销") "吊销令牌" else "生成", destructive = action == "吊销") {
         val generate=action=="生成"
         action=""
         if(!busy) {

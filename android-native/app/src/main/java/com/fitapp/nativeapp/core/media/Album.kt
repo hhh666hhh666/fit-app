@@ -286,7 +286,7 @@ private fun AlbumViewer(
     }
     if (dialog == "details") AlbumDetails(app, row, local) { dialog = "" }
     if (dialog == "delete") Confirm("删除这张照片？",
-        "会移到回收站，30 天内可恢复。引用该图片的日记将无法显示图片，已保存的设备副本不受影响。", { dialog = "" }) {
+        "会移到回收站，30 天内可恢复。引用该图片的日记将无法显示图片，已保存的设备副本不受影响。", { dialog = "" }, "删除", true) {
         dialog = ""
         if (!removing) {
             removing = true

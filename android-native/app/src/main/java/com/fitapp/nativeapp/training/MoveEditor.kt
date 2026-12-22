@@ -94,7 +94,7 @@ internal fun PlanForm(
     var cancel by remember { mutableStateOf(false) }
     val dirty = title != name || original != rows
     BackHandler(saving || dirty) { if (!saving) cancel = true }
-    if (cancel) Confirm("放弃修改？", "尚未应用的调整将丢失。", { cancel = false }) { app.back() }
+    if (cancel) Confirm("放弃修改？", "尚未应用的调整将丢失。", { cancel = false }, "放弃", true) { app.back() }
     var removing by remember { mutableStateOf(false) }
     if (delete != null && registerDelete != null) DisposableEffect(saving) {
         registerDelete { if (!saving) removing = true }
@@ -112,7 +112,7 @@ internal fun PlanForm(
     }
     if (removing && delete != null) {
         Confirm("删除计划「$title」？", "将移入回收站，并移除周安排中的关联。历史记录保留。未保存的修改将丢失。",
-            { removing = false }) {
+            { removing = false }, "删除", true) {
             removing = false
             if (!saving) {
                 saving = true

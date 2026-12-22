@@ -59,7 +59,7 @@ internal fun FoodLibrary(app: FitApp) {
     if (dialog.isNotEmpty()) DataExchange(app,dialog) { dialog = "" }
     deleting?.let { target ->
         Confirm("删除组合", "删除「${target.str("name")}」后无法恢复，已记的饮食不受影响。",
-            { deleting = null }) {
+            { deleting = null }, "删除", true) {
             deleting = null
             app.run { app.delete("/combos/${target.getLong("id")}") }
         }
@@ -234,7 +234,7 @@ internal fun FoodDetail(app: FitApp, id: Long) {
                 if (grams != null) Label("共 ${grams.foodNumber()}$unit",color=Muted)
             }
             if (deleting) Confirm("删除食物", "「${food.str("name")}」将移入回收站，历史餐次仍保留。",
-                { deleting=false }) {
+                { deleting=false }, "删除", true) {
                 deleting=false
                 app.run { app.delete("/foods/$id"); app.back() }
             }

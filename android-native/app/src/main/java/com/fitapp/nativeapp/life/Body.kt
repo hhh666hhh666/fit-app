@@ -189,7 +189,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
         }
     }
     editor?.let { row -> BodyForm(app, row, jin, { editor = null }) { page = 0 } }
-    if (delete) Confirm("删除 ${selected.size} 条测量记录？", "移入回收站，30 天内可恢复。", { delete = false }) {
+    if (delete) Confirm("删除 ${selected.size} 条测量记录？", "移入回收站，30 天内可恢复。", { delete = false }, "删除", true) {
         delete = false
         val ids = selected.toList()
         if(!deleting && ids.isNotEmpty()) {

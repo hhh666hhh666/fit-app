@@ -356,7 +356,7 @@ private fun WaterControls(app: FitApp, date: String, water: Obj, show: Boolean =
             }
             var confirming by remember { mutableStateOf(false) }
             Chip("删除这笔") { confirming = true }
-            if (confirming) Confirm("删除饮水记录", "删除后不可恢复。", { confirming = false }) {
+            if (confirming) Confirm("删除饮水记录", "删除后不可恢复。", { confirming = false }, "删除", true) {
                 execute { app.delete(path); editing = null }
             }
         }

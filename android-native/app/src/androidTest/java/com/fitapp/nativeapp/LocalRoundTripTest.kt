@@ -677,7 +677,7 @@ class LocalRoundTripTest {
         try {
             ui.onNodeWithText("生成令牌").performScrollTo().performClick()
             waitForLabel("生成令牌？")
-            ui.onNodeWithText("确认").performClick()
+            ui.onNodeWithText("生成").performClick()
             // Check controls only. Never copy, log or capture the generated credential.
             waitForLabel("复制令牌")
             waitForLabel("已生成，尚未使用")
@@ -688,7 +688,7 @@ class LocalRoundTripTest {
             ui.onNodeWithText("复制令牌").assertDoesNotExist()
             ui.onNodeWithText("吊销").performScrollTo().performClick()
             waitForLabel("吊销令牌？")
-            ui.onNodeWithText("确认").performClick()
+            ui.onNodeWithText("吊销令牌").performClick()
             waitForLabel("还没有令牌")
             main { check(!(get("/agent/token") as Obj).optBoolean("exists", true)) }
         } finally {
@@ -726,6 +726,11 @@ class LocalRoundTripTest {
             go("session")
         }
         waitForLabel("要领")
+        ui.onNodeWithText("结束训练").performClick()
+        waitForLabel("结束本次训练？")
+        ui.onNodeWithText("结束").assertIsDisplayed()
+        ui.onNodeWithText("继续").performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus() }
         ui.onNodeWithText("要领").performScrollTo().performClick()
         // 路由先于转场更新。等详情内容出现后再通过页面返回，避免点到退出中的训练页。
         waitForLabel("练到哪里")

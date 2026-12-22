@@ -382,7 +382,8 @@ internal fun LoadMoreAtBottom(onLoad: () -> Unit) {
 
 @Composable fun Confirm(
     title: String, message: String, onDismiss: () -> Unit,
-    confirmText: String = "确认", destructive: Boolean = false, onConfirm: () -> Unit
+    confirmText: String = "确认", destructive: Boolean = false, dismissText: String = "取消",
+    onConfirm: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -402,7 +403,7 @@ internal fun LoadMoreAtBottom(onLoad: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Line(Modifier.fillMaxWidth()) {
                 val button = Modifier.weight(1f).heightIn(min = 48.dp).border(1.dp, LineColor, CircleShape)
-                TextButton(onClick = onDismiss, modifier = button) { Label("取消") }
+                TextButton(onClick = onDismiss, modifier = button) { Label(dismissText) }
                 TextButton(onClick = onConfirm, modifier = button) {
                     Label(confirmText, color = if (destructive) Danger else Deep, bold = true)
                 }
