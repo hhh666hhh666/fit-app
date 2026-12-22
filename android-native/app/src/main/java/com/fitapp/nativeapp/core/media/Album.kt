@@ -209,6 +209,21 @@ internal fun ViewerAction(
 }
 
 @Composable
+internal fun AlbumViewport(
+    playback: Boolean,
+    controls: @Composable ColumnScope.() -> Unit,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(Modifier.fillMaxSize().clip(RectangleShape).background(Viewer)) {
+        content()
+        // Media3 1.4 的进度条触控区高 48 dp，距底部 52 dp。留出整个触控区和 8 dp 间隔。
+        val controlsInset = if (playback) 108.dp else 12.dp
+        Column(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = controlsInset),
+            horizontalAlignment = Alignment.CenterHorizontally, content = controls)
+    }
+}
+
+@Composable
 private fun AlbumViewer(
     app: FitApp, row: AlbumRow, index: Int, size: Int, move: (Int) -> Unit,
     close: () -> Unit, deleted: () -> Unit
@@ -235,7 +250,30 @@ private fun AlbumViewer(
     val video = local?.tracks
     fun stop() { playback = false }
     BackHandler(playback) { stop() }
-    Box(Modifier.fillMaxSize().clip(RectangleShape).background(Viewer)) {
+    AlbumViewport(playback, controls = {
+        if (local?.motionError == true)
+            Label("实况无法播放，仍可查看和保存封面所在的原件",
+                Modifier.background(ViewerControl).padding(8.dp), size = 13, color = ViewerInk)
+        Line {
+            if (size > 1 || row.title.isNotBlank()) {
+                Line(Modifier.weight(1f, fill = false).background(ViewerControl, CircleShape)
+                    .padding(horizontal = 4.dp)) {
+                    if (index > 0) ViewerAction("上一张", Icons.Rounded.ChevronLeft) { stop(); move(-1) }
+                    val position = if (size > 1) "${index + 1} / $size" else ""
+                    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380 ||
+                        androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+                    Label(if (compact && size > 1) position else listOf(row.title, position).filter { it.isNotBlank() }.joinToString("  "),
+                        Modifier.weight(1f, fill = false).padding(6.dp), color = ViewerInk, size = 13)
+                    if (index < size - 1) ViewerAction("下一张", Icons.Rounded.ChevronRight) { stop(); move(1) }
+                }
+            }
+            ViewerAction("详情") { stop(); dialog = "details" }
+            ViewerAction(if (removing) "删除中…" else "删除", enabled = !removing) {
+                stop()
+                dialog = "delete"
+            }
+        }
+    }) {
         when {
             playback && local != null && video != null ->
                 AlbumPlayer(app, epoch, local.file, video.clip, muted, ::stop)
@@ -255,33 +293,6 @@ private fun AlbumViewer(
             if (local != null && local.type.isNotEmpty()) AlbumSave(app,
                 AlbumExport(epoch, row.path, local.file, local.type, local.file.length()), ::stop)
             ViewerAction("关闭", Icons.Rounded.Close) { stop(); close() }
-        }
-        // Media3 1.4 的进度条触控区高 48 dp，距底部 52 dp。留出整个触控区和 8 dp 间隔。
-        val controlsInset = if (playback) 108.dp else 12.dp
-        Column(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = controlsInset),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            if (local?.motionError == true)
-                Label("实况无法播放，仍可查看和保存封面所在的原件",
-                    Modifier.background(ViewerControl).padding(8.dp), size = 13, color = ViewerInk)
-            Line {
-                if (size > 1 || row.title.isNotBlank()) {
-                    Line(Modifier.weight(1f, fill = false).background(ViewerControl, CircleShape)
-                        .padding(horizontal = 4.dp)) {
-                        if (index > 0) ViewerAction("上一张", Icons.Rounded.ChevronLeft) { stop(); move(-1) }
-                        val position = if (size > 1) "${index + 1} / $size" else ""
-                        val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380 ||
-                            androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
-                        Label(if (compact && size > 1) position else listOf(row.title, position).filter { it.isNotBlank() }.joinToString("  "),
-                            Modifier.weight(1f, fill = false).padding(6.dp), color = ViewerInk, size = 13)
-                        if (index < size - 1) ViewerAction("下一张", Icons.Rounded.ChevronRight) { stop(); move(1) }
-                    }
-                }
-                ViewerAction("详情") { stop(); dialog = "details" }
-                ViewerAction(if (removing) "删除中…" else "删除", enabled = !removing) {
-                    stop()
-                    dialog = "delete"
-                }
-            }
         }
     }
     if (dialog == "details") AlbumDetails(app, row, local) { dialog = "" }
@@ -306,7 +317,7 @@ private fun AlbumViewer(
 }
 
 @Composable
-private fun Zoomable(app: FitApp, file: File, move: (Int) -> Unit, close: () -> Unit) {
+internal fun Zoomable(app: FitApp, file: File, move: (Int) -> Unit, close: () -> Unit) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var drag by remember { mutableFloatStateOf(0f) }

@@ -1,6 +1,12 @@
 package com.fitapp.nativeapp
 
+import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -186,6 +192,77 @@ class ComponentTest {
         val month = ui.onNodeWithText("‹  2026年12月  ›").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         Assert.assertTrue(title.bottom <= month.top)
     }
+
+    @Test fun zoomedPhotoStaysInsideViewportAndResetsBeforeDismissal() {
+        val app = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
+        val file = java.io.File.createTempFile("viewport", ".png", app.context.cacheDir)
+        var moved = 0
+        var closed = 0
+        try {
+            // The center, right edge and upper edge become visible at different stages of the gesture.
+            val bitmap = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(Color.Red.toArgb())
+                val canvas = android.graphics.Canvas(bitmap)
+                val paint = android.graphics.Paint()
+                paint.color = Color.Cyan.toArgb()
+                canvas.drawRect(100f, 100f, 200f, 200f, paint)
+                paint.color = Color.Blue.toArgb()
+                canvas.drawRect(200f, 100f, 300f, 200f, paint)
+                paint.color = Color.Green.toArgb()
+                canvas.drawRect(0f, 0f, 300f, 100f, paint)
+                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            } finally {
+                bitmap.recycle()
+            }
+            ui.setContent {
+                Box(Modifier.testTag("guard").size(280.dp).background(Color.Magenta), contentAlignment = Alignment.Center) {
+                    Box(Modifier.testTag("viewport").size(200.dp)) {
+                        AlbumViewport(playback = false, controls = {}) {
+                            Zoomable(app, file, move = { moved++ }, close = { closed++ })
+                        }
+                    }
+                }
+            }
+            val viewport = ui.onNodeWithTag("viewport")
+            fun frame() = ui.onNodeWithTag("guard").captureToImage().toPixelMap()
+            fun PixelMap.at(x: Float, y: Float) = this[(width * x).toInt(), (height * y).toInt()]
+            fun checkFrame(stage: String, center: Color, zoomed: Boolean? = null) {
+                // Capture the parent. A screenshot limited to the image would hide overflow.
+                val pixels = frame()
+                for (edge in listOf(.07f, .93f)) {
+                    Assert.assertEquals("$stage vertical overflow", Color.Magenta, pixels.at(.5f, edge))
+                    Assert.assertEquals("$stage horizontal overflow", Color.Magenta, pixels.at(edge, .5f))
+                }
+                Assert.assertEquals("$stage center", center, pixels.at(.5f, .5f))
+                if (zoomed != null) for (x in listOf(.25f, .75f)) {
+                    Assert.assertEquals("$stage top", if (zoomed) Color.Cyan else Color.Green, pixels.at(x, .25f))
+                    Assert.assertEquals("$stage bottom", if (zoomed) Color.Cyan else Color.Red, pixels.at(x, .75f))
+                }
+            }
+            ui.waitUntil(5000) { frame().at(.5f, .5f) == Color.Cyan }
+            checkFrame("original", Color.Cyan, false)
+            viewport.performTouchInput { doubleClick(center) }
+            checkFrame("zoom", Color.Cyan, true)
+            viewport.performTouchInput { swipe(percentOffset(.8f, .5f), percentOffset(.2f, .5f), 300) }
+            checkFrame("left", Color.Blue)
+            viewport.performTouchInput { swipe(percentOffset(.5f, .2f), percentOffset(.5f, .8f), 300) }
+            checkFrame("down", Color.Green)
+            Assert.assertEquals(0, moved)
+            Assert.assertEquals(0, closed)
+            viewport.performTouchInput { doubleClick(center) }
+            checkFrame("reset", Color.Cyan, false)
+            ui.runOnIdle { Assert.assertEquals(0, closed) }
+            viewport.performTouchInput { swipe(percentOffset(.5f, .2f), percentOffset(.5f, .8f), 300) }
+            ui.runOnIdle {
+                Assert.assertEquals(1, closed)
+                Assert.assertEquals(0, moved)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
 
     @Test fun viewerActionsAreReadableAndDisabledActionsStayInactive() {
         var selected = ""
