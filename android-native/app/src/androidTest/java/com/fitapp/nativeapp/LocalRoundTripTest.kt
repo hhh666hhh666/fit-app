@@ -467,10 +467,28 @@ class LocalRoundTripTest {
         ui.onNodeWithText("小便颜色").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun manualFoodKeepsPortionsAheadOfCoverAndRecognition() = fixture {
+        main { go("food-edit") }
+        waitForLabel("常用份（可选）")
+        fun top(label: String) = ui.onNodeWithText(label).getUnclippedBoundsInRoot().top
+        check(top("常用份（可选）") < top("图片（选填）"))
+        check(top("图片（选填）") < top("拍营养成分表，自动填写"))
+        ui.onNodeWithText("每 100ml").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("瓶").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("一瓶多少（ml）").assertExists()
+        ui.onNodeWithText("自定义").performScrollTo().performClick()
+        ui.onNode(hasSetTextAction() and hasText("自己填单位，如：只")).performTextReplacement("小罐")
+        ui.onNodeWithText("一小罐多少（ml）").assertExists()
+        ui.onNodeWithText("每 100g").performScrollTo().performClick()
+        ui.onNodeWithText("一小罐多少（g）").assertExists()
+        ui.onNodeWithText("保存").assertIsDisplayed()
+        main { check((get("/foods/count") as Obj).optInt("mine", -1) == 0) }
+    }
+
     @Test fun cancellingHighEnergyWarningKeepsNameAliasesAndNutrition() = fixture {
         main { go("food-edit") }
         waitForLabel("食物名称")
-        ui.onNode(hasSetTextAction() and hasText("食物名称")).performTextReplacement("热量校验")
+        ui.onNode(hasSetTextAction() and hasText("如：鸡胸肉（生）")).performTextReplacement("热量校验")
         ui.onNode(hasSetTextAction() and hasText("别名，逗号分隔 · 最多 10 个")).performTextReplacement("样本甲,样本乙")
         for (state in listOf("生重", "熟重")) {
             ui.onNodeWithText(state).performScrollTo().assertIsDisplayed().performClick().assertIsSelected()

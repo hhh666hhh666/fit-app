@@ -3,6 +3,7 @@ package com.fitapp.nativeapp
 import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -14,7 +15,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
     val copy = arg == "copy"
-    val title = if (copy) "复制为自定义" else if (id > 0) "编辑食物" else "新建食物"
+    val title = if (copy) "复制为自定义" else if (id > 0) "编辑食物" else "新增食物"
     Page(app, title) {
         if (id <= 0) FoodForm(app, Obj(), false, recognizeFirst = arg == "recognize")
         else NutritionLoad(app, id, request = { app.get("/foods/$id") as Obj }) { existing ->
@@ -22,6 +23,36 @@ internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
             else FoodForm(app, existing, copy)
         }
     }
+}
+
+@Composable
+private fun ServingChoices(value: String, change: (String) -> Unit) {
+    var custom by rememberSaveable { mutableStateOf(false) }
+    val editing = custom || (value.isNotBlank() && value !in foodUnits)
+    val columns = if (compactForm()) 4 else 5
+    (foodUnits + "自定义").chunked(columns).forEach { choices ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            choices.forEach { item ->
+                val input = item == "自定义"
+                val selected = if (input) editing else !editing && value == item
+                Box(Modifier.weight(1f).heightIn(min = 38.dp).clip(CircleShape)
+                    .background(if (selected) Tint else Surface)
+                    .selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                        if (input) {
+                            if (!editing) change("")
+                            custom = true
+                        } else {
+                            custom = false
+                            change(if (selected) "" else item)
+                        }
+                    }, contentAlignment = Alignment.Center) {
+                    Label(item, size = 14, bold = selected)
+                }
+            }
+            repeat(columns - choices.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+    if (editing) Field(value, { change(it.take(4)) }, "自己填单位，如：只", Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -82,19 +113,35 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean, recognizeFirst: 
     }
     if (recognizeFirst) recognition()
     Glass {
-        Label("基本信息", bold = true)
-        Field(fields["name"].orEmpty(), { edit("name", it.take(64)) }, "食物名称", Modifier.fillMaxWidth())
+        Label("食物名称", color = Muted, size = 14)
+        Field(fields["name"].orEmpty(), { edit("name", it.take(64)) }, "如：鸡胸肉（生）", Modifier.fillMaxWidth())
+        Label("别名（选填）", color = Muted, size = 14)
         Field(fields["aliases"].orEmpty(), { edit("aliases", it) }, "别名，逗号分隔 · 最多 10 个", Modifier.fillMaxWidth())
         Line {
-            Label("计量单位", Modifier.weight(1f))
-            listOf("g","ml").forEach { Chip(it, unit == it) { edit("unit",it) } }
+            Label("数值基准", Modifier.weight(1f), size = 14)
+            listOf("g","ml").forEach { Chip("每 100$it", unit == it) { edit("unit",it) } }
         }
         Line {
-            Label("称重",Modifier.weight(1f))
+            Label("生熟", Modifier.weight(1f), size = 14)
             mapOf("" to "未标","raw" to "生重","cooked" to "熟重").forEach { (key, name) ->
                 Chip(name, fields["cookState"] == key) { edit("cookState",key) }
             }
         }
+        Label("营养一律按每 100$unit 填，包装只印了每份的，先换算成每 100 再填。", size = 13, color = Muted)
+    }
+    Glass {
+        Label("常用份（可选）", bold = true)
+        Label("按什么算一份", size = 14, color = Muted)
+        ServingChoices(fields["portionLabel"].orEmpty()) { edit("portionLabel", it) }
+        val name = fields["portionLabel"].orEmpty().ifBlank { "份" }
+        Line {
+            Label("一${name}多少（$unit）", Modifier.weight(1f), size = 14)
+            Field(fields["portionGrams"].orEmpty(), { edit("portionGrams", it) },
+                "如：50", Modifier.weight(1f), numeric = true)
+        }
+    }
+    Glass {
+        Label("图片（选填）", bold = true)
         val preview = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp))
         Line {
             if (image != null) coil.compose.AsyncImage(Uri.parse(image), "封面", preview,
@@ -108,12 +155,6 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean, recognizeFirst: 
         }
     }
     if (!recognizeFirst) recognition()
-    Glass {
-        Label("常用份量 · 选填", bold = true)
-        PortionUnitField(fields["portionLabel"].orEmpty()) { edit("portionLabel", it) }
-        Field(fields["portionGrams"].orEmpty(), { edit("portionGrams",it) },
-            "每${fields["portionLabel"].orEmpty().ifBlank { "份" }}多少 $unit", numeric = true)
-    }
     val uncertain = draft.arr("uncertain").texts()
     val missing = draft.arr("missing").texts()
     @Composable fun Nutrient(key: String, title: String) {
