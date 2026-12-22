@@ -113,17 +113,28 @@ internal fun SettingsPage(app: FitApp) {
                     Label("首页样式", bold = true)
                     Label("仅本机生效，点选即存", size = 13, color = Muted)
                     Column {
-                        for ((k,n) in mapOf("overview" to "数据概览", "classic" to "经典简洁")) {
-                            PreferenceOption(n, app.pref("homeStyle", "overview") == k) { app.setPref("homeStyle",k) }
+                        val style = app.pref("homeStyle", "overview")
+                        PreferenceOption("数据概览（默认）", style == "overview", "本周训练分布、体重趋势和个人纪录（PR）") {
+                            app.setPref("homeStyle", "overview")
+                        }
+                        PreferenceOption("经典简洁", style == "classic", "保留本周和本月训练次数，隐藏 PR 标记") {
+                            app.setPref("homeStyle", "classic")
                         }
                     }
                 }
                 Glass {
                     Label("训练进行中动效", bold = true)
-                    Label("底栏中间圆钮外圈的动效，仅本机生效", size = 13, color = Muted)
+                    Label("训练没结束时，底栏中间圆钮外圈的动效。仅本机生效，点选即存", size = 13, color = Muted)
                     Column {
-                        for ((k,n) in mapOf("meteor" to "流星","glow" to "流光","off" to "关闭")) {
-                            PreferenceOption(n,app.pref("resumeFx","meteor")==k) { app.setPref("resumeFx",k) }
+                        val effect = app.pref("resumeFx", "meteor")
+                        PreferenceOption("流星", effect == "meteor", "一颗流星绕着圆钮匀速跑（默认）") {
+                            app.setPref("resumeFx", "meteor")
+                        }
+                        PreferenceOption("流光", effect == "glow", "两段柔光绕着圆钮流动") {
+                            app.setPref("resumeFx", "glow")
+                        }
+                        PreferenceOption("关闭", effect == "off", "只换成「继续」图标，最省电") {
+                            app.setPref("resumeFx", "off")
                         }
                     }
                 }

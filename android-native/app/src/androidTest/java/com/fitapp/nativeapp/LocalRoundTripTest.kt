@@ -1126,6 +1126,12 @@ class LocalRoundTripTest {
             actionSettings()
         }
         waitForLabel("经典简洁")
+        ui.onNodeWithText("数据概览（默认）").assertIsSelected()
+        for (label in listOf("本周训练分布、体重趋势和个人纪录（PR）", "保留本周和本月训练次数，隐藏 PR 标记",
+            "一颗流星绕着圆钮匀速跑（默认）", "两段柔光绕着圆钮流动", "只换成「继续」图标，最省电")) {
+            ui.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+        }
+        ui.onNodeWithText("流光").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("经典简洁").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("低").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithContentDescription("原图上限，单位 MB").performScrollTo().performTextReplacement("51")
@@ -1143,6 +1149,7 @@ class LocalRoundTripTest {
         main { go("settings") }
         waitForLabel("经典简洁")
         ui.onNodeWithText("经典简洁").assertIsSelected()
+        ui.onNodeWithText("流光").assertIsSelected()
         ui.onNodeWithText("高").assertIsSelected()
         ui.onNode(hasSetTextAction() and hasText("51")).assertDoesNotExist()
     }
