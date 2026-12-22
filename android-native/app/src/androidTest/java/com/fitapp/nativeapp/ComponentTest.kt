@@ -23,6 +23,29 @@ import org.junit.*
 class ComponentTest {
     @get:Rule val ui=createComposeRule()
 
+    @Test fun photoDetailsKeepMissingSectionsAndCompareExactBytes() {
+        var data by mutableStateOf(json("mime" to "image/jpeg"))
+        ui.setContent {
+            FitTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AlbumProperties(data, 1536L, 128, 96, "", emptyMap(), false) {}
+                }
+            }
+        }
+        for (label in listOf("文件", "原文件名", "1.5 KB（1,536 字节）", "128 × 96", "上传处理",
+            "原始大小", "拍摄信息 · EXIF", "曝光参数")) {
+            ui.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+        }
+        check(ui.onAllNodesWithText("未知").fetchSemanticsNodes().size >= 12)
+        ui.runOnIdle {
+            data = json("uploadInfo" to json("action" to "jpeg", "originalBytes" to 2048,
+                "jpegQuality" to 85, "camera" to "测试设备"))
+        }
+        for (label in listOf("0.85", "JPEG 压缩", "512 B（25.00%）", "测试设备")) {
+            ui.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+        }
+    }
+
     @Test fun exerciseDemoUsesSquareBeforeNameAndCreditsInstructions() {
         val exercise = json("name" to "合成示例", "preset" to true, "media" to true,
             "archived" to true, "metric" to "floors", "muscle" to "chest",

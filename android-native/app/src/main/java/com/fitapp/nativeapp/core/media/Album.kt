@@ -396,59 +396,95 @@ private fun AlbumDetails(app: FitApp, row: AlbumRow, local: AlbumLocal?, close: 
         }
     }
     Sheet("照片详情", close) {
-        @Composable fun attribute(name: String, value: String?) {
-            if (!value.isNullOrBlank()) Line {
-                Label(name, Modifier.width(96.dp), 13, Muted)
-                Label(value, Modifier.weight(1f), 14)
-            }
-        }
-        val metadata = details ?: Obj()
-        val upload = metadata.obj("uploadInfo")
-        val bytes = metadata.optLong("sizeBytes", local?.file?.length() ?: 0L)
+        val metadata = details
         if (failed) Chip("上传详情读取失败，点此重试") { attempt++ }
-        else if (details == null) Label("正在获取上传详情…", color = Muted)
-        Label("文件", bold = true)
-        attribute("原文件名", upload.str("fileName"))
-        attribute("保存格式", metadata.str("mime", local?.type.orEmpty()).substringAfter('/').uppercase())
-        if (bytes > 0) attribute("保存大小", "$bytes 字节")
-        if (local != null && local.width > 0 && local.height > 0) {
-            attribute("分辨率", "${local.width} × ${local.height}")
-            attribute("像素数", (local.width.toLong() * local.height).toString())
-        }
-        attribute("上传时间", metadata.str("createdAt").replace('T', ' ').take(19))
-        local?.tracks?.let { tracks ->
-            Label("实况", bold = true)
-            attribute("视频大小", "${tracks.clip.length} 字节")
-            attribute("视频编码", tracks.codec)
-            attribute("分辨率", "${tracks.width} × ${tracks.height}")
-            if (tracks.durationUs > 0) attribute("视频时长", "${tracks.durationUs / 1000} 毫秒")
-            attribute("音轨", if (tracks.audio) "有" else "无")
-        }
-        if (upload.length() > 0) {
-            Label("上传处理", bold = true)
-            attribute("画质档位", mapOf("lossless" to "无损", "high" to "高", "medium" to "中", "low" to "低")[upload.str("quality")])
-            attribute("实际处理", when (upload.str("action")) {
-                "small" -> "小图直传"
-                "lossless" -> "原图直传"
-                "motionFallback" -> "保留实况原件"
-                "noSaving" -> "压缩后无收益，原图直传"
-                "jpeg" -> if (local?.tracks != null) "仅压缩封面" else "JPEG 压缩"
-                else -> null
-            })
-            attribute("JPEG 质量", upload.str("jpegQuality"))
-            if (upload.optDouble("thresholdMb") > 0) attribute("直传阈值", "${upload.str("thresholdMb")} MB")
-            if (upload.optInt("originalWidth") > 0 && upload.optInt("originalHeight") > 0)
-                attribute("原始分辨率", "${upload.str("originalWidth")} × ${upload.str("originalHeight")}")
-            val source = upload.optLong("originalBytes")
-            if (source > 0) {
-                attribute("原始大小", "$source 字节")
-                if (source > bytes && bytes > 0) attribute("节省空间", "${source - bytes} 字节")
+        else if (metadata == null) Label("正在获取上传详情…", color = Muted)
+        else {
+            val bytes = metadata.optLong("sizeBytes", local?.file?.length() ?: 0L)
+            val dimensions = local?.takeIf { it.width > 0 && it.height > 0 }
+            AlbumProperties(metadata, bytes, dimensions?.width, dimensions?.height, local?.type.orEmpty(),
+                camera, local?.tracks != null) {
+                    local?.tracks?.let { tracks ->
+                        Label("实况照片", bold = true)
+                        PhotoProperty("视频大小", "${tracks.clip.length} 字节")
+                        PhotoProperty("视频编码", tracks.codec)
+                        PhotoProperty("视频分辨率", "${tracks.width} × ${tracks.height}")
+                        if (tracks.durationUs > 0) PhotoProperty("视频时长", "${tracks.durationUs / 1000} 毫秒")
+                        PhotoProperty("音轨", if (tracks.audio) "有" else "无")
+                    }
             }
-        } else if (details != null) Label("这张图片没有上传处理信息", color = Muted, size = 13)
-        if (camera.values.any { it.isNotEmpty() } || upload.str("camera").isNotBlank() || upload.str("takenAt").isNotBlank()) {
-            Label("拍摄信息 · EXIF", bold = true)
-            listOf("takenAt" to "拍摄时间", "camera" to "设备", "lens" to "镜头", "exposure" to "曝光参数")
-                .forEach { (key, title) -> attribute(title, upload.str(key, camera[key].orEmpty())) }
         }
     }
+}
+
+private fun photoBytes(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1048576 -> "%.1f KB".format(java.util.Locale.ROOT, bytes / 1024.0)
+    else -> "%.2f MB".format(java.util.Locale.ROOT, bytes / 1048576.0)
+}
+
+private fun sizeWithBytes(bytes: Long): String? = if (bytes <= 0) null else
+    "${photoBytes(bytes)}（${"%,d".format(java.util.Locale.ROOT, bytes)} 字节）"
+
+@Composable
+private fun PhotoProperty(name: String, value: String?) {
+    Line {
+        Label(name, Modifier.width(96.dp), 13, Muted)
+        Label(value?.takeIf { it.isNotBlank() } ?: "未知", Modifier.weight(1f), 14)
+    }
+}
+
+@Composable
+internal fun AlbumProperties(
+    metadata: Obj, bytes: Long, width: Int?, height: Int?, mime: String,
+    camera: Map<String, String>, motion: Boolean, liveSection: @Composable () -> Unit
+) {
+    val upload = metadata.obj("uploadInfo")
+    val saved = if (width != null && height != null) "$width × $height" else null
+    Label("文件", bold = true)
+    PhotoProperty("原文件名", upload.str("fileName"))
+    PhotoProperty("保存格式", metadata.str("mime", mime).substringAfter('/').uppercase())
+    PhotoProperty("保存大小", sizeWithBytes(bytes))
+    PhotoProperty("保存分辨率", saved)
+    PhotoProperty("像素数", if (width != null && height != null) (width.toLong() * height).toString() else null)
+    PhotoProperty("上传时间", metadata.str("createdAt").replace('T', ' ').take(19))
+    liveSection()
+    Label("上传处理", bold = true)
+    val action = upload.str("action")
+    PhotoProperty("画质档位", mapOf("lossless" to "无损", "high" to "高", "medium" to "中", "low" to "低")[upload.str("quality")])
+    PhotoProperty("实际处理", when (action) {
+        "jpeg" -> if (motion) "仅压缩封面" else "JPEG 压缩"
+        "small", "lossless", "motionFallback", "noSaving" -> "原图直传"
+        else -> null
+    })
+    PhotoProperty("跳过压缩原因", when (action) {
+        "small" -> if (upload.optDouble("thresholdMb") > 0) "未超过 ${upload.str("thresholdMb")} MB" else "小图直传"
+        "lossless" -> "无损档"
+        "motionFallback" -> "保护实况，保留原件"
+        "noSaving" -> "压缩后体积未减小"
+        "jpeg" -> "未跳过"
+        else -> null
+    })
+    PhotoProperty("JPEG 参数", when {
+        upload.optInt("jpegQuality") > 0 -> "%.2f".format(java.util.Locale.ROOT, upload.optInt("jpegQuality") / 100.0)
+        action.isNotBlank() && action != "jpeg" -> "不适用"
+        else -> null
+    })
+    if (upload.optDouble("thresholdMb") > 0) PhotoProperty("直传阈值", "${upload.str("thresholdMb")} MB")
+    PhotoProperty("原始分辨率", when {
+        upload.optInt("originalWidth") > 0 && upload.optInt("originalHeight") > 0 ->
+            "${upload.str("originalWidth")} × ${upload.str("originalHeight")}"
+        action in listOf("small", "lossless", "motionFallback", "noSaving") -> saved
+        else -> null
+    })
+    val source = upload.optLong("originalBytes")
+    PhotoProperty("原始大小", sizeWithBytes(source))
+    PhotoProperty("节省空间", if (source > 0 && bytes > 0) {
+        val delta = abs(source - bytes)
+        val percent = "%.2f".format(java.util.Locale.ROOT, delta * 100.0 / source)
+        (if (source < bytes) "增加 " else "") + "${photoBytes(delta)}（$percent%）"
+    } else null)
+    Label("拍摄信息 · EXIF", bold = true)
+    listOf("takenAt" to "拍摄时间", "camera" to "设备", "lens" to "镜头", "exposure" to "曝光参数")
+        .forEach { (key, title) -> PhotoProperty(title, upload.str(key).ifBlank { camera[key].orEmpty() }) }
 }
