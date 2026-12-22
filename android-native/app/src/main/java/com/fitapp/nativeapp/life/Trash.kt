@@ -186,6 +186,10 @@ internal fun TrashPage(app:FitApp) {
         if(!loaded || busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
         else PagedRecords(app, category to retry, 30, { offset ->
             (app.get("/trash?types=${filters.getValue(category)}&limit=31&offset=$offset") as Arr).objects()
+        }, onRefreshFailure = {
+            canClear = false
+            single = null
+            if (action != "放弃快照") cancelSelection()
         }) { rows ->
             val visible = rows.associate { it.getLong("id") to it.getString("type") }
             LaunchedEffect(rows) {

@@ -21,19 +21,25 @@ import java.util.Locale
 
 @Composable
 internal fun <T:Any> TrainingLoad(
-    app: FitApp, key: Any, load: suspend () -> T, failureLabel: String = "", content: @Composable (T) -> Unit
+    app: FitApp, key: Any, load: suspend () -> T, failureLabel: String = "",
+    clearOnError: Boolean = false, content: @Composable (T) -> Unit
 ) {
     var retry by remember { mutableIntStateOf(0) }
     var result by remember(key, app.userId) { mutableStateOf<T?>(null) }
     var error by remember(key, app.userId) { mutableStateOf<String?>(null) }
     if (result == null && error == null) LoadingListSection()
-    LaunchedEffect(key, app.userId, app.revision, app.day, retry) {
+    val revision = app.revision
+    val owner = app.userId
+    LaunchedEffect(key, owner, revision, app.day, retry) {
         error = null
         try {
-            result = load()
+            val response = load()
+            if (owner == app.userId && revision == app.revision) result = response
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
+            if (owner != app.userId || revision != app.revision) return@LaunchedEffect
+            if (clearOnError) result = null
             error = listOf(failureLabel, e.message ?: "加载失败").filter { it.isNotBlank() }.joinToString(" · ")
         }
     }

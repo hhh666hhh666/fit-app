@@ -96,7 +96,7 @@ internal fun TrainingLog(app: FitApp) {
                 size=20,color=if(month<now) Ink else LineColor)
         }
     }) {
-        TrainingLoad(app, month, { app.get("/workouts/month-summary?month=$month") as Obj }, "月度汇总") { stats ->
+        TrainingLoad(app, month, { app.get("/workouts/month-summary?month=$month") as Obj }, "月度汇总", clearOnError = true) { stats ->
             Glass {
                 Line {
                     TrainingPair("本月训练", stats.str("count"), "次", Modifier.weight(1f))
@@ -115,7 +115,7 @@ internal fun TrainingLog(app: FitApp) {
             val offset = page * 50
             TrainingLoad(app, "$month-$page", {
                 (app.get("/workouts?limit=50&offset=$offset&month=$month") as Arr).objects()
-            }, "训练记录") { rows ->
+            }, "训练记录", clearOnError = true) { rows ->
                 DisposableEffect(pages, page, rows) {
                     pages[page] = rows.mapTo(mutableSetOf()) { it.getLong("id") }
                     onDispose { pages.remove(page) }

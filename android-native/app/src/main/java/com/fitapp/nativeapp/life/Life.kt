@@ -103,6 +103,7 @@ internal fun <T : Any> LoadLife(
 @Composable
 internal fun PagedRecords(
     app: FitApp, filter: Any, size: Int, fetch: suspend (Int) -> List<Obj>,
+    onRefreshFailure: () -> Unit = {},
     content: @Composable (List<Obj>) -> Unit
 ) {
     val owner = app.userId
@@ -135,6 +136,14 @@ internal fun PagedRecords(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            if (owner != app.userId || revision != app.revision) return@LaunchedEffect
+            // A failed append leaves the current revision intact. A failed reload may
+            // otherwise expose deleted records and keep their batch actions enabled.
+            if (loaded == 0) {
+                rows = null
+                more = false
+                onRefreshFailure()
+            }
             error = true
         }
     }

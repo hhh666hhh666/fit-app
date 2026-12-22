@@ -71,7 +71,7 @@ internal fun DiaryList(app:FitApp) {
         PagedRecords(app, date to q, 20, { offset ->
             if (q.isNotBlank() && offset == 0) delay(250)
             (app.get("/diary?month=$month&keyword=${Uri.encode(q.trim())}&limit=21&offset=$offset") as Arr).objects()
-        }) { rows ->
+        }, onRefreshFailure = ::cancelSelection) { rows ->
             val visible = rows.mapTo(mutableSetOf()) { it.getLong("id") }
             LaunchedEffect(rows) {
                 if (!visible.containsAll(selected)) {

@@ -297,6 +297,77 @@ class ComponentTest {
         ui.onNodeWithText("暂无记录").assertIsDisplayed()
     }
 
+    @Test fun trainingLogRetryReplacesOnlyTheFailedPage() {
+        val app = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
+        var failed = false
+        var version = 1
+        ui.setContent {
+            FitTheme {
+                Column {
+                    repeat(2) { page ->
+                        TrainingLoad(app, page, {
+                            if (failed && page == 1) throw java.io.IOException("读取中断")
+                            "页$page 版本$version"
+                        }, "训练记录", clearOnError = true) { Label(it) }
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("页1 版本1").assertIsDisplayed()
+        ui.runOnIdle { version++; failed = true; app.refresh() }
+        ui.onNodeWithText("页0 版本2").assertIsDisplayed()
+        ui.onNodeWithText("页1 版本1").assertDoesNotExist()
+        ui.onNodeWithText("训练记录 · 读取中断").assertIsDisplayed()
+        ui.runOnIdle { version++; failed = false }
+        ui.onNodeWithText("重试").performClick()
+        ui.onNodeWithText("页1 版本3").assertIsDisplayed()
+        ui.onNodeWithText("页0 版本2").assertIsDisplayed()
+    }
+
+    @Test fun appendFailureKeepsRowsButFailedRefreshCannotOfferStaleEntries() {
+        val app = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
+        var failAt: Int? = 1
+        var first = 1L
+        val requests = mutableListOf<Int>()
+        var invalidations = 0
+        ui.setContent {
+            FitTheme {
+                Column {
+                    PagedRecords(app, "fixture", 1, { offset ->
+                        requests.add(offset)
+                        if (failAt == offset) throw java.io.IOException()
+                        if (offset == 0) listOf(json("id" to first), json("id" to 2L))
+                        else listOf(json("id" to 2L))
+                    }, onRefreshFailure = { invalidations++ }) { rows -> rows.forEach { Label("条目 ${it.getLong("id")}") } }
+                }
+            }
+        }
+        ui.onNodeWithText("加载更多").performClick()
+        ui.onNodeWithText("加载失败，点此重试").assertIsDisplayed()
+        ui.onNodeWithText("条目 1").assertIsDisplayed()
+        ui.runOnIdle { failAt = null }
+        ui.onNodeWithText("加载失败，点此重试").performClick()
+        ui.onNodeWithText("条目 2").assertIsDisplayed()
+        ui.runOnIdle {
+            Assert.assertEquals(0, invalidations)
+            Assert.assertEquals(listOf(0, 1, 1), requests)
+            first = 3L
+            failAt = 0
+            app.refresh()
+        }
+        ui.onNodeWithText("加载失败，点此重试").assertIsDisplayed()
+        ui.onNodeWithText("条目 1").assertDoesNotExist()
+        ui.onNodeWithText("条目 2").assertDoesNotExist()
+        ui.runOnIdle { failAt = null }
+        ui.onNodeWithText("加载失败，点此重试").performClick()
+        ui.onNodeWithText("条目 3").assertIsDisplayed()
+        ui.onNodeWithText("条目 2").assertIsDisplayed()
+        ui.runOnIdle {
+            Assert.assertEquals(1, invalidations)
+            Assert.assertEquals(listOf(0, 1, 1, 0, 0, 1), requests)
+        }
+    }
+
     @Test fun failedUploadsStopShowingProgressAndKeepRecoveryActions() {
         val app=(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
         ui.waitUntil(15000) { app.ready }
