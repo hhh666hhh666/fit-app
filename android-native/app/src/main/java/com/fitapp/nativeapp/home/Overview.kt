@@ -70,33 +70,41 @@ internal fun Overview(
             }
         }
     }
-    if(open) Sheet("本周训练日历",{open=false}) {
-        Label("本周 $weekCount 次 · 本月 $monthCount 次",color=Muted)
-        if(weeks==null) {
-            Label("尚未读取训练明细",color=Muted)
+    if (open) Sheet("本周训练日历", { open = false }, header = {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Label("本周训练日历", size = 20, bold = true)
+            Label("本周 $weekCount 次 · 本月 $monthCount 次", size = 13, color = Muted)
+        }
+    }) {
+        if (weeks == null) {
+            Label("尚未读取训练明细", color = Muted)
             Chip("重新读取") { app.refresh() }
-        } else days.forEachIndexed { i,date ->
-            val sessions=weeks[date.toString()].orEmpty()
-            Line {
-                val today=date==day
-                val whenText=if(today)"今天" else "周${WEEKDAYS[i]}"
-                Label(date.toString().drop(5).replace('-','/')+" $whenText",size=14,
-                    bold=today,color=if(today) Deep else Ink)
-                Column(Modifier.weight(1f)) {
-                    if(sessions.isEmpty()) Label(if(date>day)"—" else "无训练记录",size=14,color=Muted)
-                    for(item in sessions) {
-                        Line(Modifier.fillMaxWidth().clickable {
-                            open=false
-                            app.go("detail",item.getLong("id"))
-                        }.padding(vertical=8.dp)) {
-                            Label("${item.str("createdAt").drop(11).take(5)} · ${item.str("title")}",
-                                Modifier.weight(1f),14)
-                            Icon(Icons.Rounded.ChevronRight,null,Modifier.size(16.dp),tint=Muted)
+        } else Column(Modifier.padding(top = 14.dp)) {
+            days.forEachIndexed { i, date ->
+                val sessions = weeks[date.toString()].orEmpty()
+                val today = date == day
+                val whenText = if (today) "今天" else "周${WEEKDAYS[i]}"
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Label(date.toString().drop(5).replace('-', '/') + " $whenText",
+                        Modifier.alignByBaseline(), 14, bold = today, color = if (today) Deep else Ink)
+                    // The date shares the first session's baseline even on a multi-session day.
+                    Column(Modifier.weight(1f).alignByBaseline()) {
+                        if (sessions.isEmpty()) Label(if (date > day) "—" else "无训练记录",
+                            Modifier.padding(vertical = 11.dp), 14, Muted)
+                        for (item in sessions) {
+                            Line(Modifier.fillMaxWidth().clickable {
+                                open = false
+                                app.go("detail", item.getLong("id"))
+                            }.padding(vertical = 11.dp)) {
+                                Label("${item.str("createdAt").drop(11).take(5)} · ${item.str("title")}",
+                                    Modifier.weight(1f), 14)
+                                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = Muted)
+                            }
                         }
                     }
                 }
+                if (i != days.lastIndex) HorizontalDivider(thickness = .5.dp, color = LineColor)
             }
-            if(i!=6) HorizontalDivider(color=LineColor)
         }
     }
 }

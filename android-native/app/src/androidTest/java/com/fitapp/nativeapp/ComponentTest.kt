@@ -73,6 +73,39 @@ class ComponentTest {
         ui.onNodeWithText("测试步骤").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun weekCalendarAlignsDateWithFirstSessionAndOpensTheChosenWorkout() {
+        val app = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
+        val day = java.time.LocalDate.of(2026, 12, 19)
+        val workouts = listOf(
+            json("id" to 31L, "createdAt" to "${day}T09:10", "title" to "晨训"),
+            json("id" to 32L, "createdAt" to "${day}T20:30", "title" to "晚训")
+        )
+        ui.setContent {
+            FitTheme {
+                Overview(app, day, json("weekCount" to 2, "count" to 4), mapOf(day.toString() to workouts), null)
+            }
+        }
+        ui.onNodeWithText("本周训练").performClick()
+        ui.onNodeWithText("本周 2 次 · 本月 4 次").assertIsDisplayed()
+        ui.onAllNodesWithText("无训练记录").assertCountEquals(5)
+        ui.onNodeWithText("—").assertExists()
+        val morning = ui.onNodeWithText("09:10 · 晨训", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        val date = ui.onNodeWithText("12/19 今天")
+        val offset = date.getUnclippedBoundsInRoot().top - morning.getUnclippedBoundsInRoot().top
+        Assert.assertTrue("date offset $offset", offset in (-2).dp..2.dp)
+        val before = app.stack.toList()
+        try {
+            ui.onNodeWithText("20:30 · 晚训").performScrollTo().performClick()
+            ui.onNodeWithText("本周训练日历").assertDoesNotExist()
+            ui.runOnIdle {
+                Assert.assertEquals("detail", app.stack.last().route)
+                Assert.assertEquals(32L, app.stack.last().id)
+            }
+        } finally {
+            ui.runOnIdle { if (app.stack.size == before.size + 1) app.back() }
+        }
+    }
+
     @Test fun destructiveDialogKeepsCancelAndNamedActionSeparate() {
         var cancelled = 0
         var removed = 0
