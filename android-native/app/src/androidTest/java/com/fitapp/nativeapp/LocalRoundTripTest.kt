@@ -506,13 +506,21 @@ class LocalRoundTripTest {
             ui.onNodeWithText(names[i]).performScrollTo().performClick()
         }
         ui.onNodeWithText("按顺序添加 3 个动作").performClick()
+        // The editor can recompose before the modal window has released input focus.
+        fun waitForEditor() {
+            ui.waitUntil(5000) {
+                ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus()
+            }
+        }
+        waitForEditor()
         waitForLabel("替换")
-        ui.onNodeWithText("替换").performScrollTo().performClick()
+        ui.onNodeWithText("替换").performScrollTo().assertIsDisplayed().performClick()
         waitForLabel("选择动作")
         ui.onNodeWithText("多选").assertDoesNotExist()
         ui.onAllNodesWithContentDescription("关闭").onLast().performClick()
         ui.waitUntil(10000) { ui.onAllNodesWithText("选择动作").fetchSemanticsNodes().isEmpty() }
-        ui.onNodeWithText("保存计划").performClick()
+        waitForEditor()
+        ui.onNodeWithText("保存计划").assertIsDisplayed().performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("保存计划").fetchSemanticsNodes().isEmpty() }
         main {
             val saved = (get("/plans") as Arr).objects().single()
