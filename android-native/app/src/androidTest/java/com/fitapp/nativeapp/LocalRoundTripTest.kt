@@ -467,6 +467,45 @@ class LocalRoundTripTest {
         ui.onNodeWithText("小便颜色").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun counterRequiresWeightBeforeConfirmingALongUnit() = fixture {
+        main {
+            val food = CountFood(json("name" to "合成零食"), count = 123, unit = "独立包装")
+            store("meal-counter", Eating(day.toString(), "08:00", "breakfast", listOf(food)).draft())
+            go("eat-count")
+        }
+        waitForLabel("123独立包装")
+        ui.onNodeWithContentDescription("合成零食加一").performScrollTo().assertIsDisplayed().performClick()
+        waitForLabel("124独立包装")
+        ui.onNodeWithText("吃完了").performClick()
+        waitForLabel("一独立包装多少 g")
+        ui.onNodeWithText("确认记下").assertDoesNotExist()
+        main { check(loadCounter()?.counted?.single()?.count == 124) }
+    }
+
+    @Test fun counterKeepsTotalsBesideFinishWhileScrolling() = fixture {
+        main {
+            val foods = List(8) { i ->
+                CountFood(json("name" to "合成食物$i", "kcal" to 100), count = 1, piece = 10.0)
+            }
+            store("meal-counter", Eating(day.toString(), "08:00", "breakfast", foods).draft())
+            go("eat-count")
+        }
+        waitForLabel("80 大卡")
+        val finish = ui.onNodeWithText("吃完了")
+        val bounds = finish.assertIsDisplayed().getUnclippedBoundsInRoot()
+        ui.onNodeWithText("合成食物7").performScrollTo()
+        ui.onNodeWithText("80 大卡").assertIsDisplayed()
+        check(bounds == finish.getUnclippedBoundsInRoot())
+        ui.onNodeWithContentDescription("合成食物7加一").performScrollTo().performClick()
+        waitForLabel("90 大卡")
+        ui.onNodeWithText("撤销").performScrollTo().performClick()
+        waitForLabel("80 大卡")
+        finish.performClick()
+        waitForLabel("记进早餐")
+        ui.onNodeWithText("确认记下").performScrollTo().assertIsDisplayed()
+        main { check(loadCounter()?.counted?.map { it.count } == List(8) { 1 }) }
+    }
+
     @Test fun manualFoodKeepsPortionsAheadOfCoverAndRecognition() = fixture {
         main { go("food-edit") }
         waitForLabel("常用份（可选）")

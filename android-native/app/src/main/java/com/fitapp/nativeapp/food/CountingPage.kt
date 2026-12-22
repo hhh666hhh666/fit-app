@@ -10,6 +10,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.animation.ValueAnimator
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.*
@@ -67,6 +69,7 @@ internal fun ChooseCountMeal(dismiss: () -> Unit, choose: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CountingPage(app: FitApp, arg: String) {
     var state by remember { mutableStateOf<Eating?>(null) }
@@ -173,9 +176,19 @@ internal fun CountingPage(app: FitApp, arg: String) {
         ChooseCountMeal(app::back, ::start)
         return
     }
+    val editable = current?.takeIf { loaded && !readError && !saving && !it.pending }
     Page(app, "边吃边数", actions = {
-        Chip("触感" + if (haptic) "开" else "关", haptic) { app.setPref("count-haptic", if (haptic) "0" else "1") }
-    }) {
+        if (editable != null) Chip(mealNames[editable.meal] ?: "选择餐次", true) { dialog = "meal" }
+    }, footer = if (editable != null && editable.foods.isNotEmpty()) ({
+        val counted = editable.counted
+        Line(Modifier.fillMaxWidth().glassFrame(FitRound, FloatFrost).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(Modifier.weight(1f)) { CounterSummary(counted) }
+            Action("吃完了", enabled = counted.isNotEmpty()) {
+                index = editable.foods.indexOfFirst { it.count > 0 && it.grams == null }
+                dialog = if (index >= 0) "piece" else "finish"
+            }
+        }
+    }) else null) {
         if (readError) {
             Label("本次计数读取失败", color = Danger)
             Chip("重试") { retry++ }
@@ -193,63 +206,67 @@ internal fun CountingPage(app: FitApp, arg: String) {
                 Chip("未记入，恢复计数") { dialog = "resume" }
             }
         } else {
-            FoodStrip {
-                mealNames.forEach { (key, name) ->
-                    Chip(name, key == current.meal) { change(current.copy(meal = key)) }
+            Line {
+                Label("${current.time} 开始", Modifier.weight(1f), color = Muted, size = 13)
+                Chip(if (haptic) "震动开" else "震动关", haptic) {
+                    app.setPref("count-haptic", if (haptic) "0" else "1")
                 }
             }
-            Label("${current.date}  ${current.time} 开始 · 吃完前可返回稍后继续", color = Muted, size = 13)
             current.foods.forEachIndexed { i, item ->
                 fun increment(delta: Int) {
                     val latest = state ?: return
                     val count = (latest.foods.getOrNull(i)?.count ?: return) + delta
                     if (count < 0 || latest.pending || saving) return
-                    change(latest.replace(i, item.copy(count = count)), true)
+                    change(latest.replace(i, latest.foods[i].copy(count = count)), true)
                     if (haptic) view.performHapticFeedback(
                         if (delta > 0 && count % 10 == 0) HapticFeedbackConstants.LONG_PRESS
                         else HapticFeedbackConstants.CLOCK_TICK
                     )
                 }
-                Glass(onClick = { increment(1) }) {
+                Column(Modifier.fillMaxWidth().glassFrame().combinedClickable(
+                    onLongClick = { index = i; dialog = "manage" },
+                    onClick = { increment(1) }
+                ).padding(CardInset), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Line {
                         if (item.id > 0 && item.food.str("imageKey").isNotBlank()) {
                             Photo(app, "/foods/${item.id}/image?kind=thumb&v=${Uri.encode(item.food.str("imageKey"))}",
                                 Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
                         }
-                        Label(item.name, Modifier.weight(1f), bold = true)
-                        if (item.count > 0) Chip("清零") { index = i; dialog = "reset" }
-                        Chip("移除") { index = i; dialog = "remove" }
+                        Column(Modifier.weight(1f)) {
+                            Label(item.name, bold = true)
+                            val unit = item.food.foodUnit()
+                            val piece = item.piece?.let { "1${item.unit} ${it.foodNumber()}$unit" }
+                            Label(piece ?: "一${item.unit}多少 $unit？", Modifier.clickable {
+                                index = i
+                                dialog = "piece"
+                            }.padding(vertical = 6.dp), size = 13, color = if (piece == null) Sun else Muted)
+                        }
                     }
+                    key(item.food) { CountDots(item.count) }
                     Line {
-                        Chip("−") { increment(-1) }
-                        AnimatedContent(item.count, Modifier.weight(1f), label = "食物个数",
+                        val amount = item.grams?.let { "共 ${it.foodNumber()}${item.food.foodUnit()}" }
+                        Label(if (item.count == 0) "吃一个，点一下" else amount ?: "还没填重量",
+                            Modifier.weight(1f), color = Muted, size = 13)
+                        CountStep(item.name, false, item.count > 0) { increment(-1) }
+                        AnimatedContent(item.count, Modifier.weight(1.3f, fill = false), label = "食物个数",
                             transitionSpec = {
                                 val direction = if (targetState > initialState) 1 else -1
                                 (slideInVertically(tween(180)) { it * direction } + fadeIn()) togetherWith
                                     (slideOutVertically(tween(180)) { -it * direction } + fadeOut())
-                            }) { n -> Num("$n ${item.unit}", size = 34) }
-                        Action("＋ 1") { increment(1) }
-                    }
-                    if (ValueAnimator.areAnimatorsEnabled()) key(item.food) { CountDots(item.count) }
-                    Line {
-                        val amount = item.grams?.let { "共 ${it.foodNumber()}${item.food.foodUnit()}" }
-                        Label(if (item.count == 0) "吃一个，点一下" else amount ?: "请核对重量",
-                            Modifier.weight(1f), color = Muted, size = 13)
-                        Chip(item.piece?.let { "1${item.unit} ${it.foodNumber()}${item.food.foodUnit()}" }
-                            ?: "补重量", item.piece == null) { index = i; dialog = "piece" }
+                            }) { n -> Num("$n${item.unit}", size = 24) }
+                        CountStep(item.name, true, true) { increment(1) }
                     }
                 }
             }
             Line {
-                Chip("＋ 添加食物", true) { dialog = "add" }
+                Chip(if (current.foods.isEmpty()) "＋ 添加食物" else "＋ 再数一种",
+                    modifier = Modifier.weight(1f)) { dialog = "add" }
                 undo?.let { previous -> Chip("撤销") { change(previous) } }
             }
-            if (current.counted.isNotEmpty()) Glass { CountTotals(current) }
-            PageAction("吃完了", current.counted.isNotEmpty()) {
-                index = current.foods.indexOfFirst { it.count > 0 && it.grams == null }
-                dialog = if (index >= 0) "piece" else "finish"
-            }
-            Chip("放弃这次计数") { dialog = "discard" }
+            if (current.foods.isNotEmpty()) Label("长按卡片可以改单位、清零或不数这一种",
+                Modifier.align(Alignment.CenterHorizontally), size = 13, color = Muted)
+            Label("放弃这次计数", Modifier.align(Alignment.CenterHorizontally)
+                .clickable { dialog = "discard" }.padding(12.dp), size = 14, color = Danger)
         }
     }
     if (mismatch) Confirm("正在数${mealNames[current?.meal]}", "同一时间只能数一场，继续已有的计数？",
@@ -261,6 +278,15 @@ internal fun CountingPage(app: FitApp, arg: String) {
     }
     if (current == null || saving) return
     when (dialog) {
+        "meal" -> ChooseCountMeal(close) { meal ->
+            if (meal != current.meal) change(current.copy(meal = meal))
+            close()
+        }
+        "manage" -> Sheet(current.foods[index].name, close) {
+            Chip("修改单位和重量") { dialog = "piece" }
+            if (current.foods[index].count > 0) Chip("清零") { dialog = "reset" }
+            Chip("移除") { dialog = "remove" }
+        }
         "resume" -> Confirm("确认还未记入？", "恢复后再次提交可能产生重复记录。", close) {
             change(current.copy(pending = false))
             close()
@@ -319,13 +345,27 @@ private fun CountTotals(current: Eating) {
         val amount = item.grams?.let { "${it.foodNumber()}${item.food.foodUnit()}" } ?: "待核对"
         Label("${item.name}  ${item.count} ${item.unit} · $amount")
     }
-    if (counted.any { it.grams == null }) Label("以下合计仅包含已核对重量的食物", size = 12, color = Muted)
+    CounterSummary(counted)
+}
+
+@Composable
+private fun CountStep(name: String, add: Boolean, enabled: Boolean, click: () -> Unit) {
+    Box(Modifier.size(44.dp).semantics { contentDescription = name + if (add) "加一" else "减一" }
+        .clip(RoundedCornerShape(12.dp)).background(if (add) Sun else Tint)
+        .clickable(enabled = enabled, onClick = click), contentAlignment = Alignment.Center) {
+        Label(if (add) "＋" else "−", size = 22, color = if (add) Surface else if (enabled) Ink else Muted)
+    }
+}
+
+@Composable
+private fun CounterSummary(counted: List<CountFood>) {
+    if (counted.any { it.grams == null }) Label("仅合计已核对重量的食物", size = 12, color = Muted)
     val energy by animateFloatAsState(counted.sumOf { it.nutrient("kcal") }.toFloat(),
         animationSpec = tween(220), label = "总热量")
-    Num("${energy.toDouble().foodNumber(1)} 大卡", color = Accent)
-    Label(listOf("protein" to "蛋白", "carb" to "碳水", "fat" to "脂肪").joinToString("   ") { (key, label) ->
+    Num("${energy.toDouble().foodNumber(1)} 大卡", color = Ink)
+    Label(listOf("protein" to "蛋白", "carb" to "碳水", "fat" to "脂肪").joinToString(" · ") { (key, label) ->
         "$label ${counted.sumOf { it.nutrient(key) }.foodNumber(1)}g"
-    }, size = 13)
+    }, size = 12, color = Muted)
 }
 
 @Composable
@@ -333,7 +373,7 @@ private fun CountDots(count: Int) {
     var previous by remember { mutableIntStateOf(count) }
     var merging by remember { mutableStateOf(false) }
     LaunchedEffect(count) {
-        merging = count > previous && count % 10 == 0
+        merging = ValueAnimator.areAnimatorsEnabled() && count > previous && count % 10 == 0
         previous = count
         if (merging) {
             delay(440)
