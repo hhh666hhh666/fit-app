@@ -66,5 +66,7 @@ class HomeUiTest {
         for(name in listOf("16:00 · 爬楼","14:00 · 上肢","09:00 · 跑步")) {
             ui.onNodeWithText(name).performScrollTo().assertIsDisplayed()
         }
+        ui.onNodeWithText("01/04 周日").performScrollTo().assertIsDisplayed()
+        org.junit.Assert.assertEquals(top, totals.assertIsDisplayed().getUnclippedBoundsInRoot().top)
     }
 }
