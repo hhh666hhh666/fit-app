@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import android.app.DatePickerDialog
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -123,7 +124,7 @@ private fun IntakeBar(fraction: Double, color: Color, modifier: Modifier) {
 }
 
 @Composable
-fun NutrientRows(day: Obj) {
+fun NutrientRows(day: Obj, valueTopPadding: Dp = 0.dp) {
     val totals = day.obj("totals")
     val targets = day.obj("targets")
     val nutrients = listOf(Triple("protein","蛋白",Protein), Triple("carb","碳水",Carb),
@@ -142,7 +143,8 @@ fun NutrientRows(day: Obj) {
                             if (target > 0) Box(Modifier.fillMaxHeight()
                                 .fillMaxWidth((value / target).toFloat().coerceIn(0f,1f)).clip(CircleShape).background(tone))
                         }
-                        Num("${value.foodNumber(decimals)}/${if (target > 0) target.foodNumber(decimals) else "--"}${if (water) "L" else "g"}", size = 13)
+                        Num("${value.foodNumber(decimals)}/${if (target > 0) target.foodNumber(decimals) else "--"}${if (water) "L" else "g"}",
+                            Modifier.padding(top = valueTopPadding), size = 13)
                     }
                 }
             }
@@ -191,7 +193,7 @@ private fun EnergyCard(app: FitApp, day: Obj, today: Boolean) {
                 if (!beforeFirstWeight) Label("去补全", size = 13)
             }
         }
-        Box(Modifier.padding(top = 5.dp)) { NutrientRows(day) }
+        Box(Modifier.padding(top = 5.dp)) { NutrientRows(day, valueTopPadding = 3.dp) }
     }
     if (detail) Sheet("每日消耗怎么算", { detail = false }) {
         Label("按 Mifflin-St Jeor 公式估算基础代谢。体重取当日结束前最后一次记录。")
