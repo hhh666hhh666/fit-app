@@ -47,15 +47,14 @@ internal fun TrainingWeek(app: FitApp) {
             (app.get("/plans") as Arr).objects() to (app.get("/schedule") as Arr).objects()
         }) { (plans, days) ->
             Label("按周重复，开练时优先推荐当天的计划。", color = Muted, size = 13)
-            Glass {
+            Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal = CardInset, vertical = 8.dp)) {
                 week.forEachIndexed { i, label ->
                     val slot = days.find { it.optInt("day") == i }
                     val plan = plans.find { it.getLong("id") == slot?.optLong("planId") }
                     val today = app.day.dayOfWeek.value == i + 1
                     if (i > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
-                    Line(Modifier.fillMaxWidth().clickable { setting = i }.heightIn(min = 46.dp)) {
-                        Box(Modifier.size(8.dp).background(if (plan != null) Accent else Tint, CircleShape)
-                            .border(1.dp, if (plan != null) Accent else Muted, CircleShape))
+                    Line(Modifier.fillMaxWidth().clickable { setting = i }.heightIn(min = 52.dp)) {
+                        Box(Modifier.size(8.dp).background(if (plan != null) Accent else Tint, CircleShape))
                         Label("周$label", bold = true)
                         if (today) Label("今天", Modifier.background(Surface, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp), color = Ink, size = 12)
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
@@ -83,9 +82,17 @@ internal fun TrainingWeek(app: FitApp) {
                     }
                 }
                 Sheet("周${week[day]} · 训练安排", { setting = -1 }) {
-                    plans.forEach { p -> Glass(onClick = { change(p.getLong("id")) }) { Label(p.str("name"), bold = true) } }
+                    val slot = days.find { it.optInt("day") == day }
+                    plans.forEach { p ->
+                        Glass(onClick = { change(p.getLong("id")) }) {
+                            Line {
+                                Label(p.str("name"), Modifier.weight(1f), bold = true)
+                                if (slot?.optLong("planId") == p.getLong("id")) Label("✓", color = Accent)
+                            }
+                        }
+                    }
                     Line {
-                        Chip("休息") { change(0L) }
+                        Chip("休息", selected = slot?.optBoolean("isRest") == true) { change(0L) }
                         Chip("清空安排") { change(null) }
                         if (busy) Label("保存中…", color = Muted)
                     }

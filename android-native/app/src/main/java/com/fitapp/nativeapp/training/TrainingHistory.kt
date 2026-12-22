@@ -11,7 +11,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 
 import java.time.YearMonth
@@ -160,8 +166,54 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
     var remove by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
+    var heading by remember(id, retry) { mutableStateOf<Pair<String, String>?>(null) }
+    var note by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var savedNote by remember(id) { mutableStateOf("") }
+    fun finish() {
+        if (busy) return
+        val value = note
+        if (value == null || value == savedNote) { app.home(); return }
+        busy = true
+        app.run {
+            try {
+                app.put("/workouts/$id/note", json("note" to value))
+                app.home()
+            } finally { busy = false }
+        }
+    }
     BackHandler(edit) { if (!busy) cancel = true }
-    Page(app, if (summary) "训练完成" else "训练详情", back = !summary && !edit, actions = {
+    BackHandler(summary) { finish() }
+    Page(app, if (summary) "训练完成" else "训练详情", back = !summary && !edit,
+        showHeader = edit || heading == null, dock = {
+            if (!edit) heading?.let { (date, name) ->
+                Line(Modifier.fillMaxWidth().padding(start = if (summary) 25.dp else 7.dp,
+                    end = PageGutter, top = 18.dp, bottom = 12.dp)) {
+                    if (!summary) IconButton(onClick = app::back) {
+                        Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Line {
+                            Label(date, size = 13, color = Muted)
+                            if (summary) {
+                                Label("·", color = Muted)
+                                androidx.compose.material3.Text(name, Modifier.weight(1f),
+                                    color = Muted, fontSize = 13.sp, maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                        }
+                        androidx.compose.material3.Text(if (summary) "训练完成" else name,
+                            fontSize = if (name.length > 14 && !summary) 21.sp else 30.sp,
+                            maxLines = 2, lineHeight = if (name.length > 14 && !summary) 28.sp else 36.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                    if (summary) IconButton(onClick = ::finish, enabled = !busy,
+                        modifier = Modifier.size(44.dp).glassFrame(CircleShape, FloatFrost)) {
+                        Icon(Icons.Rounded.Close, "关闭", tint = Ink)
+                    } else Chip("编辑") { edit = true }
+                }
+            }
+        }, actions = {
         if (!summary) Chip(if (edit) "取消" else "编辑") {
             if (edit) cancel = true else edit = true
         }
@@ -183,8 +235,12 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                     }
                 }
             } else {
-                Label(workoutDate(data.str("createdAt")), color = Muted, size = 13)
-                Label(data.str("title"), size = 21, bold = true)
+                val created = localTimestamp(data.getString("createdAt"))
+                val date = "${created.monthValue}月${created.dayOfMonth}日 ${created.toLocalTime().toString().take(5)}"
+                SideEffect {
+                    heading = date to data.str("title")
+                    savedNote = data.str("note")
+                }
                 Glass {
                     val strength = moves.any { !it.cardio }
                     val total = data.optDouble("totalVolume", 0.0)
@@ -204,41 +260,51 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                         }
                     }
                     if (!data.isNull("calories")) Label("本次消耗  ${data.str("calories")} 大卡", bold = true)
+                    else if (!summary) Line {
+                        Label("消耗", Modifier.weight(1f), size = 13, color = Muted)
+                        Num("—", size = 16)
+                    }
                 }
-                moves.forEach { m ->
-                    Glass {
+                Glass {
+                    if (summary) Line {
+                        Label("本次动作", Modifier.weight(1f), bold = true)
+                        Label("${moves.size} 项", size = 13, color = Muted)
+                    }
+                    moves.forEachIndexed { index, m ->
+                        if (index > 0) Spacer(Modifier.height(12.dp))
                         Line {
                             Label(m.name, Modifier.weight(1f), bold = true)
                             Label("${m.sets.size} 组 · ${score(listOf(m))}", size = 13, color = Muted)
                         }
-                        m.sets.forEachIndexed { i, s ->
-                            Line {
-                                Num("${i+1}", size = 14, color = Muted)
-                                Num(s.display(m.stairs), Modifier.weight(1f), size = 16)
-                                if (s.pr) Label("PR", bold = true, color = Accent)
-                                s.seconds?.let { Num(workoutClock(it), size = 13, color = Muted) }
+                        if (summary) {
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                m.sets.forEach { set ->
+                                    val value = set.display(m.stairs).replace(" kg ×", " ×")
+                                    Num(if (set.pr) "$value PR" else value,
+                                        Modifier.background(if (set.pr) Wash else Tint, CircleShape)
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        size = 14, color = if (set.pr) Deep else Ink)
+                                }
+                            }
+                        } else m.sets.forEachIndexed { i, set ->
+                            Line(Modifier.heightIn(min = 28.dp)) {
+                                Label("第 ${i+1} 组", size = 13, color = Muted)
+                                if (set.pr) Label("PR", bold = true, color = Deep, size = 12)
+                                Spacer(Modifier.weight(1f))
+                                Num(set.display(m.stairs), size = 16, color = if (set.pr) Deep else Ink)
+                                set.seconds?.let { Num(workoutClock(it), size = 13, color = Muted) }
                             }
                         }
                     }
                 }
                 if (summary) {
-                    var note by rememberSaveable(id) { mutableStateOf(data.str("note")) }
-                    Field(note, { note = it.take(500) }, "添加备注…", Modifier.fillMaxWidth(), singleLine = false)
-                    fun finish() {
-                        if (busy) return
-                        if (note == data.str("note")) { app.home(); return }
-                        busy = true
-                        app.run {
-                            try {
-                                app.put("/workouts/$id/note", json("note" to note))
-                                app.home()
-                            } finally { busy = false }
-                        }
-                    }
-                    BackHandler { finish() }
+                    Field(note ?: data.str("note"), { note = it.take(500) }, "添加备注…",
+                        Modifier.fillMaxWidth().heightIn(min = 68.dp), singleLine = false)
                     PageAction("完成", !busy) { finish() }
                 } else {
-                    if (data.str("note").isNotEmpty()) Glass { Label(data.str("note")) }
+                    if (data.str("note").isNotEmpty()) Glass { Label("备注", bold = true); Label(data.str("note")) }
                     Chip("删除记录") { remove = true }
                 }
             }
