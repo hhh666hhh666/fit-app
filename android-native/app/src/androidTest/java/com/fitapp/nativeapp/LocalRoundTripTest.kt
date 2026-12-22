@@ -1036,6 +1036,40 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun trainingLogSelectsOnlyLoadedPagesAndKeepsSelectionMode() = fixture {
+        main {
+            val exercise = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }
+            val now = System.currentTimeMillis()
+            val move = Move.exercise(exercise).copy(sets = listOf(Lift("20", "5", done = true, at = now, seconds = 30)))
+            repeat(51) { index ->
+                post("/workouts", Workout("合成日志$index", now - 60000, listOf(move)).payload(now))
+            }
+            go("log")
+        }
+        waitForLabel("加载更多")
+        ui.onAllNodesWithText("合成日志", substring = true).onFirst().performScrollTo()
+            .performTouchInput { longClick() }
+        waitForLabel("已选 1 项")
+        ui.onNodeWithText("全选").performClick()
+        waitForLabel("已选 50 项")
+        ui.onNodeWithText("加载更多").performScrollTo().performClick()
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("合成日志", substring = true).fetchSemanticsNodes().size == 51
+        }
+        ui.onNodeWithText("已选 50 项").assertIsDisplayed()
+        ui.onNodeWithText("全选").performClick()
+        waitForLabel("已选 51 项")
+        ui.onNodeWithText("删除").performClick()
+        waitForLabel("删除训练记录")
+        ui.onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus() }
+        ui.onNodeWithText("取消全选").performClick()
+        waitForLabel("已选 0 项")
+        ui.onNodeWithText("取消").performClick()
+        waitForLabel("训练日志")
+        main { check((get("/workouts/month-summary") as Obj).optInt("count") == 51) }
+    }
+
     @Test fun archivedExerciseRetainsItsNameAfterEditingTheWorkout() = fixture {
         val name = "合成历史动作"
         val id = main {

@@ -56,7 +56,10 @@ internal fun TrainingLog(app: FitApp) {
     val now = YearMonth.from(app.day)
     var savedMonth by rememberSaveable { mutableStateOf("") }
     val month = if (savedMonth.isBlank()) now else YearMonth.parse(savedMonth)
-    var ids by remember { mutableStateOf(emptySet<Long>()) }
+    var ids by remember(app.userId, month) { mutableStateOf(emptySet<Long>()) }
+    var selecting by remember(app.userId, month) { mutableStateOf(false) }
+    val pages = remember(app.userId, month) { mutableStateMapOf<Int, Set<Long>>() }
+    val loaded = pages.values.flatten().toSet()
     var amount by rememberSaveable(month) { mutableIntStateOf(50) }
     var confirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -66,11 +69,26 @@ internal fun TrainingLog(app: FitApp) {
         savedMonth = if (next == now) "" else next.toString()
         amount = 50
     }
-    BackHandler(ids.isNotEmpty()) { ids = emptySet() }
-    Page(app, "训练日志", restoreList = true, back = false, actions = {
-        if (ids.isNotEmpty()) {
-            Chip("取消") { ids = emptySet() }
-            Chip("删除 ${ids.size}") { confirm = true }
+    fun cancelSelection() {
+        if (busy) return
+        selecting = false
+        ids = emptySet()
+        confirm = false
+    }
+    LaunchedEffect(loaded) {
+        if (!loaded.containsAll(ids)) {
+            ids = ids.intersect(loaded)
+            confirm = false
+        }
+    }
+    BackHandler(selecting) { cancelSelection() }
+    Page(app, if (selecting) "已选 ${ids.size} 项" else "训练日志", restoreList = true, back = false, actions = {
+        if (selecting) {
+            Chip(if (loaded.isNotEmpty() && ids.containsAll(loaded)) "取消全选" else "全选") {
+                if (!busy) ids = ids.toggleScope(loaded)
+            }
+            if (ids.isNotEmpty() && !busy) Chip("删除") { confirm = true }
+            Chip("取消") { cancelSelection() }
         } else Line(Modifier.glassFrame(CircleShape).padding(horizontal=6.dp)) {
             Label("‹",Modifier.clickable { change(month.minusMonths(1L)) }.padding(8.dp),size=20)
             Num("${month.year}年${month.monthValue}月",Modifier.clickable { change(now) },size=14)
@@ -98,18 +116,27 @@ internal fun TrainingLog(app: FitApp) {
             TrainingLoad(app, "$month-$page", {
                 (app.get("/workouts?limit=50&offset=$offset&month=$month") as Arr).objects()
             }, "训练记录") { rows ->
+                DisposableEffect(pages, page, rows) {
+                    pages[page] = rows.mapTo(mutableSetOf()) { it.getLong("id") }
+                    onDispose { pages.remove(page) }
+                }
                 if (page == 0 && rows.isEmpty()) Glass { Label("这个月还没有训练记录", color = Muted) }
                 if (rows.isNotEmpty()) Glass {
                     rows.forEachIndexed { index, item ->
                         if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
                         val id = item.getLong("id")
-                        val toggle = { ids = if (id in ids) ids - id else ids + id }
+                        val toggle = {
+                            if (!busy) {
+                                selecting = true
+                                ids = ids.toggleScope(setOf(id))
+                            }
+                        }
                         Column(Modifier.fillMaxWidth().combinedClickable(
-                            onClick = { if (ids.isEmpty()) app.go("detail", id) else toggle() },
+                            onClick = { if (!selecting) app.go("detail", id) else toggle() },
                             onLongClick = toggle, onLongClickLabel = "多选训练记录"
                         ).padding(vertical = 7.dp)) {
                             Line {
-                                if (ids.isNotEmpty()) Label(if (id in ids) "●" else "○", color = Accent)
+                                if (selecting) Label(if (id in ids) "●" else "○", color = Accent)
                                 val at=localTimestamp(item.getString("createdAt"))
                                 Column {
                                     Num("${at.monthValue}月${at.dayOfMonth}日",size=15)
@@ -141,6 +168,7 @@ internal fun TrainingLog(app: FitApp) {
                 try {
                     app.post("/workouts/batch-delete", json("ids" to selected))
                     ids = emptySet()
+                    selecting = false
                     amount = 50
                 } finally { busy = false }
             }
