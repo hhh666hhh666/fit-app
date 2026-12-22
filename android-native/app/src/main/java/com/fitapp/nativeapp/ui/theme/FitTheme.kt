@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.*
@@ -54,7 +56,9 @@ val ViewerInk=Color.White
 val MealTints=listOf(0xfffdefe4,0xfffdf3dc,0xffeceaf6,0xfffbe7e7,0xffe2f2f0,0xffe6f4e1,0xfff6ecdf,0xfffdefe4).map(::Color)
 val UrineSwatches=listOf(0xfff4f6f3,0xfff7efb4,0xfff2dc62,0xffe0b52c,0xffc98a1e,0xff8a5a2b,0xffd98a8f).map(::Color)
 val MealInks=listOf(0xffc2581f,0xffb07a12,0xff6257a8,0xffb24b4b,0xff2f8178,0xff3d7a33,0xff9a6233,0xffc2581f).map(::Color)
-val Mist=Brush.verticalGradient(listOf(Color(0xffe4ecf5),Color(0xffeff4f9),Color(0xfff6f9fc)))
+val Mist=Brush.verticalGradient(0f to Color(0xffe4ecf5), .42f to Sky, 1f to CanvasBottom)
+val Comet = Color(0xffff7a3a)
+val TabEase = CubicBezierEasing(.22f,.61f,.36f,1f)
 val Ember=Brush.verticalGradient(listOf(Color(0xffe8642c),Color(0xffd24b15)))
 val FitRound=RoundedCornerShape(25.dp)
 val FitEase=CubicBezierEasing(.16f,1f,.3f,1f)
@@ -64,15 +68,25 @@ val FitScheme=lightColorScheme(primary=Accent,onPrimary=Surface,surface=Surface,
 
 @Composable fun FitTheme(content:@Composable ()->Unit) {
     MaterialTheme(colorScheme=FitScheme) {
-        Box(Modifier.fillMaxSize().background(Mist).drawBehind {
-            val w=size.width
-            fun glow(x:Float,y:Float,r:Float,color:Color) {
-                val center=Offset(w*x,size.height*y)
-                drawCircle(Brush.radialGradient(listOf(color,color.copy(alpha=0f)),center,r*w),r*w,center)
+        Box(Modifier.fillMaxSize().background(Mist).drawWithCache {
+            // The reference defines elliptical radii in 750 design units, fading to clear at 70%.
+            val unit = size.width * .7f / 750f
+            fun glow(x: Float, y: Float, rx: Float, ry: Float, color: Color): DrawScope.() -> Unit {
+                val center = Offset(size.width * x, size.height * y)
+                val radius = unit * rx
+                val brush = Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), center, radius)
+                return {
+                    scale(1f, ry / rx, center) { drawCircle(brush, radius, center) }
+                }
             }
-            glow(.96f,.02f,.58f,Color(0xd9bad6f4))
-            glow(-.06f,.42f,.52f,Color(0xe6cde0f6))
-            glow(1f,.74f,.53f,Color(0x73ffd6c0))
+            val sky = glow(.96f, .02f, 640f, 520f, Color(0xd9bad6f4))
+            val blue = glow(-.06f, .42f, 600f, 480f, Color(0xe6cde0f6))
+            val sunset = glow(1f, .74f, 560f, 440f, Color(0x73ffd6c0))
+            onDrawBehind {
+                sunset()
+                blue()
+                sky()
+            }
         }) { content() }
     }
 }

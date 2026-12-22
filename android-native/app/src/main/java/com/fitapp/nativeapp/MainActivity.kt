@@ -154,8 +154,12 @@ private val tabs=listOf("home","log","stats","profile")
             val from=tabs.indexOf(initialState.route)
             val to=tabs.indexOf(targetState.route)
             val sign=if((from>=0 && to>=0 && to<from) || (from<0 && targetState.instance<initialState.instance)) -1 else 1
-            slideInHorizontally(tween(275,easing=FitEase)){sign*it} togetherWith
-                slideOutHorizontally(tween(275,easing=FitEase)){-sign*it}
+            val mainTab = from >= 0 && to >= 0
+            val slide = tween<androidx.compose.ui.unit.IntOffset>(
+                if (mainTab) 260 else 275, easing = if (mainTab) TabEase else FitEase
+            )
+            slideInHorizontally(slide) { sign * it } togetherWith
+                slideOutHorizontally(slide) { -sign * it }
         },label="页面") { d ->
             val primary=d.route in tabs
             val key=if(primary)d.route else d.instance.toString()
@@ -206,12 +210,31 @@ private val tabs=listOf("home","log","stats","profile")
                 }
             }
         }
-        val angle=if(animate) rememberInfiniteTransition(label="训练")
-            .animateFloat(0f,360f,infiniteRepeatable(tween(2200,easing=LinearEasing)),label="光轨") else null
-        Box(Modifier.align(Alignment.TopCenter).size(68.dp).drawBehind {
-            if(animate) rotate(angle?.value ?: 0f) {
-                drawArc(Brush.sweepGradient(listOf(Color.Transparent,if(fx=="glow")Protein else Accent)),0f,359f,false,
-                    style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+        val glow = fx == "glow"
+        val angle = if (animate) rememberInfiniteTransition(label="训练")
+            .animateFloat(0f, 360f, infiniteRepeatable(tween(if (glow) 4000 else 5000, easing=LinearEasing)),
+                label="光轨") else null
+        Box(Modifier.align(Alignment.TopCenter).size(68.dp).drawWithCache {
+            val clear = Comet.copy(alpha = 0f)
+            val orbit = if (glow) Brush.sweepGradient(
+                0f to clear, .12f to Comet, .32f to clear, .5f to clear,
+                .62f to Comet, .82f to clear, 1f to clear
+            ) else Brush.sweepGradient(0f to clear, .7f to clear, 1f to Comet)
+            val radius = size.minDimension / 2 - 1.25.dp.toPx()
+            val ring = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx())
+            val halo = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx())
+            val head = Offset(size.width / 2 + radius, size.height / 2)
+            val light = Brush.radialGradient(listOf(Accent.copy(alpha = .65f), clear), head, 7.dp.toPx())
+            onDrawBehind {
+                if (angle != null) rotate(angle.value - 90f) {
+                    drawCircle(Accent.copy(alpha = .14f), radius, style = ring)
+                    if (glow) drawCircle(orbit, radius, alpha = .22f, style = halo)
+                    drawCircle(orbit, radius, alpha = if (glow) .78f else 1f, style = ring)
+                    if (!glow) {
+                        drawCircle(light, 7.dp.toPx(), head)
+                        drawCircle(Comet, 2.5.dp.toPx(), head)
+                    }
+                }
             }
         }.padding(4.dp).shadow(9.dp,CircleShape,ambientColor=Accent,spotColor=Deep)
             .clip(CircleShape).background(Ember).semantics { contentDescription=if(active)"继续训练" else "开始训练" }

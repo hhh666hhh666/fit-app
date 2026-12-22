@@ -26,6 +26,11 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.saveable.Saver
 
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.pullrefresh.*
 import androidx.compose.ui.text.input.*
@@ -46,8 +51,19 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
     shadow(if (tint == FloatFrost) 16.dp else 10.dp, shape, clip = false,
         ambientColor = FrostShadow.copy(alpha = .16f),
         spotColor = FrostShadow.copy(alpha = if (tint == FloatFrost) .36f else .22f))
+        .drawWithCache {
+            val edge = shape.createOutline(size, layoutDirection, this)
+            val outline = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
+            val glint = Brush.verticalGradient(
+                listOf(Surface.copy(alpha = .95f), FrostEdge), endY = 2.dp.toPx()
+            )
+            onDrawWithContent {
+                drawOutline(edge, FrostShadow.copy(alpha = .06f), style = outline)
+                drawContent()
+                drawOutline(edge, glint, style = outline)
+            }
+        }
         .clip(shape).background(tint)
-        .border(.75.dp, Brush.verticalGradient(listOf(Surface, FrostEdge)), shape)
 
 @Composable fun Glass(
     modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, verticalInset: Dp = 16.dp,
@@ -68,19 +84,36 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
     }
 }
 
+@Composable private fun Modifier.pressFeedback(
+    source: MutableInteractionSource, shrink: Boolean
+): Modifier {
+    val pressed by source.collectIsPressedAsState()
+    val fraction = animateFloatAsState(if (pressed) 1f else 0f,
+        animationSpec = if (pressed) snap() else tween(150, easing = TabEase), label = "按压")
+    return graphicsLayer {
+        if (shrink) {
+            scaleX = 1f - .04f * fraction.value
+            scaleY = scaleX
+        } else alpha = 1f - .3f * fraction.value
+    }
+}
+
 @Composable fun Action(text:String,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit) {
-    Box(modifier.defaultMinSize(minHeight=ButtonHeight).alpha(if(enabled)1f else .48f)
+    val source = remember { MutableInteractionSource() }
+    Box(modifier.pressFeedback(source, shrink = true).defaultMinSize(minHeight=ButtonHeight).alpha(if(enabled)1f else .48f)
         .shadow(6.dp,CircleShape,ambientColor=Accent,spotColor=Accent.copy(.4f))
         .background(Ember,CircleShape).clip(CircleShape)
-        .clickable(enabled=enabled,role=androidx.compose.ui.semantics.Role.Button,onClick=onClick)
+        .clickable(source, indication=null, enabled=enabled, role=androidx.compose.ui.semantics.Role.Button, onClick=onClick)
         .padding(horizontal=18.dp,vertical=10.dp),contentAlignment=Alignment.Center) {
         Label(text,color=Surface,bold=true)
     }
 }
 @Composable fun Chip(text:String,selected:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit) {
-    Box(modifier.clip(CircleShape).background(if(selected) Wash else Tint)
+    val source = remember { MutableInteractionSource() }
+    Box(modifier.pressFeedback(source, shrink = false).clip(CircleShape).background(if(selected) Wash else Tint)
         .semantics { this.selected = selected }
-        .clickable(role=androidx.compose.ui.semantics.Role.Button,onClick=onClick).padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.Center) {
+        .clickable(source, indication=null, role=androidx.compose.ui.semantics.Role.Button, onClick=onClick)
+        .padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.Center) {
         Label(text,size=13,color=if(selected) Deep else Ink,bold=selected)
     }
 }
