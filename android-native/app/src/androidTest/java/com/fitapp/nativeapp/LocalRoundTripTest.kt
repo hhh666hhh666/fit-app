@@ -536,6 +536,52 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun breakfastSearchPortionsAndSummaryStayReachable() = fixture {
+        val title = "早餐小方糕"
+        main {
+            val fields = mapOf("name" to title, "unit" to "g", "kcal" to "120",
+                "protein" to "5", "fat" to "2", "carb" to "20", "sodium" to "3",
+                "portionGrams" to "50", "portionLabel" to "块")
+            post("/foods", foodWritePayload(fields))
+            go("diet", arg = "breakfast")
+        }
+        waitForLabel("搜索食物库")
+        waitForLabel("＋ 拍照记录这一餐")
+        ui.onNodeWithText("AI 识别").assertIsDisplayed()
+        ui.onNodeWithText("本餐合计").assertIsDisplayed()
+        ui.onNodeWithText("还没有记录").assertExists()
+        waitForLabel("＋")
+        capture("meal-open")
+        ui.onNode(hasSetTextAction()).performTextInput(title)
+        ui.waitUntil(15000) {
+            ui.onAllNodes(hasText(title) and !hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onAllNodesWithText("＋").onFirst().performScrollTo().performClick()
+        waitForLabel("加入这一餐")
+        ui.onNodeWithText("块").assertIsSelected()
+        ui.onNode(hasSetTextAction()).performClick().performTextReplacement("2")
+        waitForLabel("共 100g  ·  120 大卡")
+        ui.onNodeWithText("加入这一餐").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("完成").assertIsDisplayed()
+        capture("meal-portion")
+        ui.onNodeWithText("加入这一餐").performClick()
+        waitForLabel("已记 1 项")
+        ui.onNode(hasText("120 大卡") and hasAnySibling(hasText("本餐合计"))).assertIsDisplayed()
+        ui.onNodeWithText("已记 1 项").performScrollTo()
+        waitForLabel("＋")
+        capture("meal-saved")
+        ui.onNodeWithText("清除").performClick()
+        waitForLabel("选择时刻")
+        ui.onNodeWithText("完成").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("本餐合计").fetchSemanticsNodes().isEmpty() }
+        main {
+            val item = (get("/diet?date=$day") as Obj).dayMeal("breakfast").arr("items").objects().single()
+            check(item.str("time").isBlank())
+            check(item.str("foodName") == title && item.getDouble("grams") == 100.0)
+            check(item.getDouble("portionGrams") == 50.0 && item.getDouble("kcal") == 120.0)
+        }
+    }
+
     @Test fun dietHistoryRetainsAllFiveMetricsAtBothZoomLimits() = fixture {
         val today = main {
             val food = (get("/foods?lite=1&limit=1&offset=0") as Arr).getJSONObject(0)

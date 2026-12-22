@@ -92,7 +92,31 @@ internal fun DietPage(app: FitApp, arg: String) {
 @Composable
 fun DietEntry(app: FitApp, date: String, meal: String, onDismiss: () -> Unit) {
     var summary by remember(app.epoch, date, meal) { mutableStateOf<String?>(null) }
-    Sheet(mealNames[meal] ?: "饮水", onDismiss, footer = if (meal == "water") null else {
+    var inputTime by rememberSaveable(date, meal) { mutableStateOf(mealTime(date, meal, app.day)) }
+    var lockedTime by remember(date, meal) { mutableStateOf<String?>(null) }
+    val mealHeader: @Composable RowScope.() -> Unit = {
+        val index = mealNames.keys.indexOf(meal)
+        val compact = compactForm()
+        if (!compact) FitIcon(Glyph.entries[index + 6], MealInks[index], Modifier.size(32.dp)
+            .background(MealTints[index], RoundedCornerShape(10.dp)).padding(7.dp))
+        if (compact || lockedTime != null) {
+            Column(Modifier.weight(1f)) {
+                Label(mealNames.getValue(meal), size = 18, bold = true)
+                Label(date, size = 12, color = Muted)
+            }
+        } else {
+            Label(mealNames.getValue(meal), size = 20, bold = true)
+            Label(date, Modifier.weight(1f), size = 13, color = Muted)
+        }
+        TimeChoice(lockedTime ?: inputTime, clearable = lockedTime != null) { chosen ->
+            if (lockedTime == null) inputTime = chosen else app.run {
+                app.put("/diet/meals/time", json("date" to date, "meal" to meal, "time" to chosen.ifEmpty { null }))
+                if (chosen.isNotBlank()) inputTime = chosen
+            }
+        }
+    }
+    Sheet(mealNames[meal] ?: "饮水", onDismiss, header = if (meal == "water") null else mealHeader,
+        footer = if (meal == "water") null else {
         {
             Line(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                 Column(Modifier.weight(1f)) {
@@ -109,8 +133,12 @@ fun DietEntry(app: FitApp, date: String, meal: String, onDismiss: () -> Unit) {
             } else {
                 val items = day.dayMeal(meal).arr("items").objects()
                 val calories = items.sumOf { it.optDouble("kcal", 0.0) }.foodNumber(0)
-                SideEffect { summary = "$calories 大卡" }
-                MealSheetContent(app, date, meal, items, onDismiss)
+                val recordedTime = if (meal == "snack") null else items.firstOrNull()?.str("time")
+                SideEffect {
+                    summary = "$calories 大卡"
+                    lockedTime = recordedTime
+                }
+                MealSheetContent(app, date, meal, items, recordedTime ?: inputTime, onDismiss)
             }
         }
     }

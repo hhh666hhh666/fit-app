@@ -215,15 +215,26 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
     }
 }
 
-@Composable fun Sheet(title:String,onDismiss:()->Unit,footer:(@Composable () -> Unit)? = null,content:@Composable ColumnScope.()->Unit) {
+@Composable fun Sheet(
+    title: String, onDismiss: () -> Unit, footer: (@Composable () -> Unit)? = null,
+    header: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit
+) {
     ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
-        shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=Sky,scrimColor=Ink.copy(alpha=.32f)) {
+        shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=Sky,scrimColor=Ink.copy(alpha=.32f),
+        dragHandle = {
+            if (header == null) BottomSheetDefaults.DragHandle()
+            else Box(Modifier.padding(vertical = 9.dp).size(38.dp, 4.dp).background(LineColor, CircleShape))
+        }) {
         SheetUploads()
-        val limit = LocalConfiguration.current.screenHeightDp.dp * (if (footer == null) .93f else .78f)
+        val limit = LocalConfiguration.current.screenHeightDp.dp * when {
+            header != null -> .845f
+            footer != null -> .78f
+            else -> .93f
+        }
         Column(Modifier.fillMaxWidth().heightIn(max=limit).navigationBarsPadding().imePadding()
             .padding(horizontal=PageGutter)) {
             Line(Modifier.fillMaxWidth()) {
-                Label(title,Modifier.weight(1f),20,bold=true)
+                if (header == null) Label(title, Modifier.weight(1f), 20, bold = true) else header()
                 IconButton(onClick=onDismiss){Icon(Icons.Rounded.Close,"关闭",tint=Muted)}
             }
             Column(Modifier.fillMaxWidth().weight(1f, fill=false).verticalScroll(rememberScrollState())

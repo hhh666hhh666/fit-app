@@ -14,12 +14,9 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun MealSheetContent(
-    app: FitApp, date: String, meal: String, items: List<Obj>, onDismiss: () -> Unit
+    app: FitApp, date: String, meal: String, items: List<Obj>, time: String, onDismiss: () -> Unit
 ) {
     val main = meal != "snack"
-    val timeLocked = main && items.isNotEmpty()
-    var inputTime by rememberSaveable(date,meal) { mutableStateOf(mealTime(date,meal,app.day)) }
-    val time = if (timeLocked) items.first().str("time") else inputTime
     var editing by remember { mutableStateOf<Obj?>(null) }
     var adding by remember { mutableStateOf<Obj?>(null) }
     var combo by remember { mutableStateOf<Obj?>(null) }
@@ -65,17 +62,6 @@ internal fun MealSheetContent(
         }
     }
     val enabled = !working && !blocked && uncertain.isEmpty()
-    Line {
-        Label(date, Modifier.weight(1f), size=13,color=Muted)
-        TimeChoice(time,clearable=timeLocked) { chosen ->
-            if (timeLocked) {
-                app.run {
-                    app.put("/diet/meals/time",json("date" to date,"meal" to meal,"time" to chosen.ifEmpty { null }))
-                    if (chosen.isNotBlank()) inputTime=chosen
-                }
-            } else inputTime=chosen
-        }
-    }
     if (uncertain.isNotBlank() && !working) {
         var confirm by remember { mutableStateOf(false) }
         Label("「$uncertain」保存结果未确认。请刷新后核对下方条目，避免重复记录。",color=Danger)
@@ -89,56 +75,10 @@ internal fun MealSheetContent(
             app.run { app.store(marker,null); uncertain=""; adding=null; mode="食物" }
         }
     }
-    if (items.isNotEmpty()) {
-        Line {
-            Label("已记 ${items.size} 项",Modifier.weight(1f),bold=true)
-            if (!main) Chip(if (retiming) "取消" else "批量改时刻") {
-                retiming=!retiming
-                selection=emptySet()
-            }
-            val eligible = items.filter { it.optLong("foodId")>0 }
-            if (eligible.isNotEmpty() && !retiming) Chip("存为组合") {
-                combo=json("items" to Arr(eligible.map { it.ingredient().put("foodName",it.str("foodName")) }))
-            }
-        }
-        items.forEach { record ->
-            val id=record.optLong("id")
-            val foodId=record.optLong("foodId")
-            Line(Modifier.fillMaxWidth().clickable {
-                if (retiming) selection = if (id in selection) selection-id else selection+id
-                else editing=record
-            }.padding(vertical=5.dp)) {
-                if (retiming) Label(if (id in selection) "●" else "○",color=Accent)
-                if (foodId>0 && record.str("imageKey").isNotBlank())
-                    Photo(app,"/foods/$foodId/image?kind=thumb&v=${Uri.encode(record.str("imageKey"))}",
-                        Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)))
-                Column(Modifier.weight(1f)) {
-                    Label(listOf(record.str("foodName"),record.cookLabel()).filter(String::isNotBlank).joinToString(" · "),bold=true)
-                    val serving = record.optDouble("portionGrams")
-                    val amount = if (serving>0) "${(record.optDouble("grams")/serving).foodNumber()}${record.portionName()} · " else ""
-                    Label("${if (!main) record.str("time")+"  " else ""}$amount${record.amount("grams")} g/ml · ${record.amount("kcal",0)} 大卡",color=Muted,size=12)
-                    Label(record.nutritionProfile(),color=Muted,size=12)
-                }
-                Label("›",color=Muted)
-            }
-        }
-        if (retiming) {
-            var newTime by remember { mutableStateOf(inputTime) }
-            TimeChoice(newTime) { newTime=it }
-            Action(if (newTime.isEmpty()) "清除所选时刻" else "修改所选时刻",enabled=selection.isNotEmpty()) {
-                val payload=json("meal" to meal,"ids" to Arr(selection),"time" to newTime.ifEmpty { null })
-                app.run { app.put("/diet/meals/time",payload); selection=emptySet(); retiming=false }
-            }
-        }
-    }
-    MealPhotos(app,date,meal)
-    FoodRule()
-    val modes = listOf("食物", "组合", "AI 识别", "临时录入")
-    FoodStrip {
-        modes.forEach { target ->
-            Label(target, Modifier.clickable { mode = target; adding = null }.padding(vertical = 10.dp, horizontal = 6.dp),
-                bold = mode == target, color = if (mode == target) Deep else Muted)
-        }
+    if (adding == null && mode == "食物") MealPhotos(app,date,meal)
+    if (mode != "食物") Line {
+        Label(mode, Modifier.weight(1f), bold = true)
+        Chip("返回搜索") { mode = "食物" }
     }
     when(mode) {
         "食物" -> {
@@ -151,7 +91,7 @@ internal fun MealSheetContent(
                 }
             }
             if (adding == null) {
-                MealCandidates(app) { adding=it }
+                MealCandidates(app, recognize = { mode = "AI 识别" }) { adding=it }
             } else adding?.let { food ->
                 Line {
                     Label(food.str("name"),Modifier.weight(1f),bold=true)
@@ -184,7 +124,60 @@ internal fun MealSheetContent(
             }
         }
     }
+    if (mode == "食物" && adding == null) {
+        Glass(verticalInset = 12.dp) {
+            if (items.isEmpty()) {
+                Label("这一餐", bold = true)
+                Label("还没有记录", size = 13, color = Muted)
+            } else {
+                Line {
+                    Label("已记 ${items.size} 项",Modifier.weight(1f),bold=true)
+                    if (!main) Chip(if (retiming) "取消" else "批量改时刻") {
+                        retiming=!retiming
+                        selection=emptySet()
+                    }
+                    val eligible = items.filter { it.optLong("foodId")>0 }
+                    if (eligible.isNotEmpty() && !retiming) Chip("存为组合") {
+                        combo=json("items" to Arr(eligible.map { it.ingredient().put("foodName",it.str("foodName")) }))
+                    }
+                }
+                items.forEach { record ->
+                    val id=record.optLong("id")
+                    val foodId=record.optLong("foodId")
+                    Line(Modifier.fillMaxWidth().clickable {
+                        if (retiming) selection = if (id in selection) selection-id else selection+id
+                        else editing=record
+                    }.padding(vertical=5.dp)) {
+                        if (retiming) Label(if (id in selection) "●" else "○",color=Accent)
+                        if (foodId>0 && record.str("imageKey").isNotBlank())
+                            Photo(app,"/foods/$foodId/image?kind=thumb&v=${Uri.encode(record.str("imageKey"))}",
+                                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)))
+                        Column(Modifier.weight(1f)) {
+                            Label(listOf(record.str("foodName"),record.cookLabel()).filter(String::isNotBlank).joinToString(" · "),bold=true)
+                            val serving = record.optDouble("portionGrams")
+                            val amount = if (serving>0) "${(record.optDouble("grams")/serving).foodNumber()}${record.portionName()} · " else ""
+                            Label("${if (!main) record.str("time")+"  " else ""}$amount${record.amount("grams")} g/ml · ${record.amount("kcal",0)} 大卡",color=Muted,size=12)
+                            Label(record.nutritionProfile(),color=Muted,size=12)
+                        }
+                        Label("›",color=Muted)
+                    }
+                }
+                if (retiming) {
+                    var newTime by remember { mutableStateOf(time) }
+                    TimeChoice(newTime) { newTime=it }
+                    Action(if (newTime.isEmpty()) "清除所选时刻" else "修改所选时刻",enabled=selection.isNotEmpty()) {
+                        val payload=json("meal" to meal,"ids" to Arr(selection),"time" to newTime.ifEmpty { null })
+                        app.run { app.put("/diet/meals/time",payload); selection=emptySet(); retiming=false }
+                    }
+                }
+            }
+        }
+    }
     FoodStrip {
+        if (mode == "食物" && adding == null) {
+            Chip("组合") { mode = "组合" }
+            Chip("临时录入") { mode = "临时录入" }
+        }
         Chip("食物库") { app.go("foods") }
         if (date==app.day.toString()) Chip("边吃边数") { onDismiss(); app.go("eat-count",arg=meal) }
     }
@@ -203,7 +196,13 @@ private fun MealPhotos(app: FitApp,date: String,meal: String) {
     NutritionLoad(app,date to meal,request={
         (app.get("/diet/photos/of-meal?date=$date&meal=$meal") as Arr).objects()
     }) { photos ->
-        FoodStrip {
+        if (photos.isEmpty()) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .border(1.dp, LineColor, RoundedCornerShape(20.dp))
+                .clickable { pick() }.heightIn(min = 58.dp), contentAlignment = Alignment.Center) {
+                Label("＋ 拍照记录这一餐", size = 14, color = Muted)
+            }
+        } else FoodStrip {
             Chip("＋ 餐照") { pick() }
             photos.forEach { photo ->
                 val id = photo.getLong("id")
@@ -218,23 +217,36 @@ private fun MealPhotos(app: FitApp,date: String,meal: String) {
 }
 
 @Composable
-internal fun MealCandidates(app: FitApp, choose: (Obj) -> Unit) {
+internal fun MealCandidates(app: FitApp, recognize: (() -> Unit)? = null, choose: (Obj) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var hiding by remember { mutableStateOf<Obj?>(null) }
     var limit by rememberSaveable(query) { mutableIntStateOf(20) }
-    Field(query,{query=it},"搜索食物、别名或最近吃过的临时食物")
-    NutritionLoad(app,query,200,request={
-        (app.get("/diet/picks?limit=200&q=${Uri.encode(query.trim())}") as Arr).objects()
-    }) { rows ->
-        if (rows.isEmpty()) Label("暂无匹配，试试新建或识别。",color=Muted)
-        rows.take(limit).forEach { row ->
-            val temp = row.str("type")=="temp"
-            val food = row.obj(if(temp) "temp" else "food")
-            FoodLine(app,food,onOpen={
-                if(temp) choose(food) else app.go("food-detail",food.getLong("id"))
-            },onAdd={ choose(food) }, onHold=if(temp) {{hiding=food}} else null)
+    if (recognize == null) Field(query, { query = it }, "搜索食物、别名或最近吃过的临时食物")
+    else Line(Modifier.fillMaxWidth()) {
+        Field(query, { query = it }, "搜索食物库", Modifier.weight(1f))
+        Chip("AI 识别", onClick = recognize)
+    }
+    val results: @Composable () -> Unit = {
+        NutritionLoad(app,query,200,request={
+            (app.get("/diet/picks?limit=200&q=${Uri.encode(query.trim())}") as Arr).objects()
+        }) { rows ->
+            if (rows.isEmpty()) Label("暂无匹配，试试新建或识别。",color=Muted)
+            rows.take(limit).forEach { row ->
+                val temp = row.str("type")=="temp"
+                val food = row.obj(if(temp) "temp" else "food")
+                FoodLine(app,food,library=recognize != null,onOpen={
+                    if(temp) choose(food) else app.go("food-detail",food.getLong("id"))
+                },onAdd={ choose(food) }, onHold=if(temp) {{hiding=food}} else null)
+            }
+            if (rows.size>limit) Chip("更多") { limit+=20 }
         }
-        if (rows.size>limit) Chip("更多") { limit+=20 }
+    }
+    if (recognize == null) results()
+    else key(query) {
+        Column(Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(20.dp))
+            .background(Surface).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp)) {
+            results()
+        }
     }
     hiding?.let { target ->
         Confirm("移除临时食物", "只从最近候选中移除，不影响已记饮食。", { hiding=null }) {
