@@ -53,9 +53,7 @@ import kotlinx.coroutines.delay
     Row(modifier,Arrangement.spacedBy(8.dp),Alignment.CenterVertically,content)
 
 fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
-    shadow(if (tint == FloatFrost) 16.dp else 10.dp, shape, clip = false,
-        ambientColor = FrostShadow.copy(alpha = .16f),
-        spotColor = FrostShadow.copy(alpha = if (tint == FloatFrost) .36f else .22f))
+    glassShadow(shape, floating = tint == FloatFrost)
         .drawWithCache {
             val edge = shape.createOutline(size, layoutDirection, this)
             val outline = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
@@ -68,7 +66,9 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
                 drawOutline(edge, glint, style = outline)
             }
         }
-        .clip(shape).background(tint)
+        .clip(shape)
+        .then(if (shape == FitRound && tint == Frost) Modifier.skyBehindGlass() else Modifier)
+        .background(tint)
 
 @Composable fun Glass(
     modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, verticalInset: Dp = 16.dp,

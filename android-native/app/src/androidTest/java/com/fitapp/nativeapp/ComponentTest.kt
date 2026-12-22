@@ -15,6 +15,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -308,6 +311,30 @@ class ComponentTest {
             ui.onNodeWithText("%",substring=true).assertDoesNotExist()
             ui.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo)).assertCountEquals(0)
         } finally { ui.runOnUiThread { app.uploads.remove(task) } }
+    }
+
+    @Test fun frostedCardUsesTheSkyAndBottomBarCastsAnOffsetShadow() {
+        var visible by mutableStateOf(false)
+        ui.setContent {
+            FitTheme {
+                if (visible) Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                    Box(Modifier.fillMaxWidth().height(100.dp).glassFrame())
+                    Box(Modifier.padding(top = 50.dp).fillMaxWidth().height(62.dp).glassFrame(TabShape, FloatFrost))
+                }
+            }
+        }
+        val plain = ui.onRoot().captureToImage().toPixelMap()
+        ui.runOnIdle { visible = true }
+        val glass = ui.onRoot().captureToImage().toPixelMap()
+        val x = glass.width * 4 / 5
+        val y = with(ui.density) { 64.dp.roundToPx() }
+        val shadow = with(ui.density) { 238.dp.roundToPx() }
+        val inner = glass[x, y]
+        val base = plain[x, y]
+        Assert.assertTrue("tinted card $inner over $base", inner.red > base.red && inner.blue > inner.red)
+        Assert.assertTrue("filtered sky $inner over $base",
+            inner.blue - inner.red > (base.blue - base.red) * (1f - Frost.alpha))
+        Assert.assertTrue("shadow at +6dp", glass[x, shadow].red < plain[x, shadow].red)
     }
 
     @Test fun themeAndScanStayConsistentInSheets() {

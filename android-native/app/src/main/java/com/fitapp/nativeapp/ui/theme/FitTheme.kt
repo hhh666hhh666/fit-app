@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import kotlinx.coroutines.launch
@@ -68,25 +69,34 @@ val FitScheme=lightColorScheme(primary=Accent,onPrimary=Surface,surface=Surface,
 
 @Composable fun FitTheme(content:@Composable ()->Unit) {
     MaterialTheme(colorScheme=FitScheme) {
-        Box(Modifier.fillMaxSize().background(Mist).drawWithCache {
-            // The reference defines elliptical radii in 750 design units, fading to clear at 70%.
-            val unit = size.width * .7f / 750f
-            fun glow(x: Float, y: Float, rx: Float, ry: Float, color: Color): DrawScope.() -> Unit {
-                val center = Offset(size.width * x, size.height * y)
-                val radius = unit * rx
-                val brush = Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), center, radius)
-                return {
-                    scale(1f, ry / rx, center) { drawCircle(brush, radius, center) }
-                }
-            }
-            val sky = glow(.96f, .02f, 640f, 520f, Color(0xd9bad6f4))
-            val blue = glow(-.06f, .42f, 600f, 480f, Color(0xe6cde0f6))
-            val sunset = glow(1f, .74f, 560f, 440f, Color(0x73ffd6c0))
-            onDrawBehind {
-                sunset()
-                blue()
-                sky()
-            }
-        }) { content() }
+        val backdrop = remember { GlassBackdrop() }
+        CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+            Box(Modifier.fillMaxSize().onSizeChanged { backdrop.viewport = it }.drawWithCache {
+                val sky = skyPainter(size)
+                onDrawBehind { sky() }
+            }) { content() }
+        }
+    }
+}
+
+internal fun skyPainter(size: androidx.compose.ui.geometry.Size): DrawScope.() -> Unit {
+    // The reference defines elliptical radii in 750 design units, fading to clear at 70%.
+    val unit = size.width * .7f / 750f
+    fun glow(x: Float, y: Float, rx: Float, ry: Float, color: Color): DrawScope.() -> Unit {
+        val center = Offset(size.width * x, size.height * y)
+        val radius = unit * rx
+        val brush = Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), center, radius)
+        return {
+            scale(1f, ry / rx, center) { drawCircle(brush, radius, center) }
+        }
+    }
+    val sky = glow(.96f, .02f, 640f, 520f, Color(0xd9bad6f4))
+    val blue = glow(-.06f, .42f, 600f, 480f, Color(0xe6cde0f6))
+    val sunset = glow(1f, .74f, 560f, 440f, Color(0x73ffd6c0))
+    return {
+        drawRect(Mist)
+        sunset()
+        blue()
+        sky()
     }
 }
