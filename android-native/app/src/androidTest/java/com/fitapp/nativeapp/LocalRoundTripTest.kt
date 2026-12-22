@@ -148,6 +148,42 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun rejectedLoginCanBeCorrectedAndLeavesNoPasswordAfterLogout() {
+        Assume.assumeTrue(BuildConfig.API == "http://10.0.2.2:8083/api")
+        ui.waitUntil(15000) { app.ready }
+        Assume.assumeTrue(app.userId == 0L)
+        val name = "login_" + UUID.randomUUID().toString().take(8)
+        val password = UUID.randomUUID().toString().take(16)
+        main { post("/auth/register", json("username" to name, "password" to password)) }
+        val field = ui.onNodeWithContentDescription("密码")
+        fun submit() = ui.onAllNodesWithText("登录").onLast().performScrollTo().performClick()
+        try {
+            waitForLabel(AccessNotice)
+            ui.onNodeWithContentDescription("用户名").performScrollTo().performTextInput(name)
+            field.performScrollTo().performTextInput("ab")
+            submit()
+            waitForLabel("请检查用户名格式，密码需为 6–64 位")
+            field.performScrollTo().performTextReplacement("invalid-test-input")
+            submit()
+            waitForLabel("用户名或密码不正确")
+            ui.onNodeWithText("用户名或密码不正确").performScrollTo().assertIsDisplayed()
+            check(app.userId == 0L)
+            ui.onNodeWithText("注册").performScrollTo().performClick()
+            ui.onNodeWithText("至少 6 位").assertExists()
+            ui.onNodeWithText("用户名或密码不正确").assertDoesNotExist()
+            ui.onNodeWithText("登录").performClick()
+            field.performScrollTo().performTextInput(password)
+            submit()
+            ui.waitUntil(15000) { app.userId != 0L && ui.onAllNodesWithText(AccessNotice).fetchSemanticsNodes().isEmpty() }
+            ui.runOnUiThread { app.logout() }
+            waitForLabel(AccessNotice)
+            ui.onNodeWithText("至少 6 位").assertExists()
+            ui.onNodeWithText(name).assertDoesNotExist()
+        } finally {
+            ui.runOnUiThread { if (app.userId != 0L) app.logout() }
+        }
+    }
+
     @Test fun sessionAndDraftIsolation()=fixture {
         val owner=app.userId
         main {

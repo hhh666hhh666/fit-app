@@ -33,6 +33,19 @@ class ContractTest {
         assertEquals(RequestKind.WRITE, RequestKind.forRequest("POST", "/auth/register"))
     }
 
+    @Test fun businessRejectionIsNotANetworkFailureOrAnUnknownWrite() {
+        val body = """{"code":1000,"message":"用户名或密码不正确"}"""
+        val rejected = assertThrows(ApiError::class.java) { Protocol.decode(200, body) }
+        assertEquals(1000, rejected.code)
+        assertEquals("用户名或密码不正确", RequestKind.LOGIN.failure(rejected).message)
+        assertSame(rejected, RequestKind.WRITE.failure(rejected))
+        for ((status, response) in listOf(503 to body, 200 to """{"code":503}""", 200 to "{}")) {
+            val failure = assertThrows(ApiError::class.java) { Protocol.decode(status, response) }
+            assertEquals(-1, RequestKind.WRITE.failure(failure).code)
+            assertEquals(-2, RequestKind.LOGIN.failure(failure).code)
+        }
+    }
+
     @Test fun envelopeAndDates() {
         val item=Protocol.decode(200,"""{"code":0,"data":{"extra":1,"maybe":null}}""") as Obj
         assertEquals("default",item.str("maybe","default"))

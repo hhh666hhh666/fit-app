@@ -75,6 +75,8 @@ internal object Protocol {
             throw when {
                 error == 401 -> ApiError(401,"登录已失效，请重新登录")
                 error == 429 -> ApiError(429,"请求过于频繁，稍后再试")
+                // 后端用 HTTP 200 和 BUSINESS_ERROR 明确拒绝业务请求。
+                status in 200..299 && code == 1000 -> ApiError(code, message?.takeIf { it.isNotBlank() } ?: "业务处理失败")
                 error >= 500 || code == null && status in 200..299 -> ApiError(-1,"请求结果未确认，请先刷新核对")
                 else -> ApiError(error,message?.takeIf { it.isNotBlank() } ?: "请求失败（$error）")
             }
