@@ -315,7 +315,7 @@ private fun DietTrends(app: FitApp, targets: Obj?) {
             val title: @Composable RowScope.() -> Unit = {
                 val targetLabel = goal?.let { "目标 ${it.foodNumber(0)}$unit" }
                 Column(Modifier.weight(1f)) {
-                    Label("${options[metric]}趋势", bold = true)
+                    Label(options.getValue(metric), bold = true)
                     if (compact && targetLabel != null) Label(targetLabel, size = 13, color = Muted)
                 }
                 if (!compact && targetLabel != null) Label(targetLabel, size = 13, color = Muted)
@@ -345,7 +345,7 @@ private fun DietTrends(app: FitApp, targets: Obj?) {
                 Label("单指按住看数值 · 双指捏合缩放 · 双指拖动平移", color = Muted, size = 12)
             }
             metrics()
-            Glass {
+            Glass(verticalInset = 13.dp) {
                 Line {
                     title()
                     Chip("全屏") { expanded = true }

@@ -47,10 +47,13 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
         .clip(shape).background(tint)
         .border(.75.dp, Brush.verticalGradient(listOf(Surface, FrostEdge)), shape)
 
-@Composable fun Glass(modifier:Modifier=Modifier,onClick:(()->Unit)?=null,content:@Composable ColumnScope.()->Unit) {
+@Composable fun Glass(
+    modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, verticalInset: Dp = 16.dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
     Column(modifier.fillMaxWidth().glassFrame()
         .then(if(onClick==null) Modifier else Modifier.clickable(onClick=onClick))
-        .padding(horizontal=CardInset,vertical=16.dp),Arrangement.spacedBy(8.dp),content=content)
+        .padding(horizontal=CardInset,vertical=verticalInset),Arrangement.spacedBy(8.dp),content=content)
 }
 
 @Composable internal fun EmptyCard(title: String, hint: String) {
