@@ -66,8 +66,8 @@ private suspend fun resumeSnapshot(app:FitApp, raw:String) {
 @Composable
 internal fun TrashPage(app:FitApp) {
     var category by rememberSaveable { mutableStateOf("全部") }
-    var page by rememberSaveable { mutableIntStateOf(0) }
-    var selected by remember { mutableStateOf(mapOf<Long,String>()) }
+    var selecting by remember(app.userId) { mutableStateOf(false) }
+    var selected by remember(app.userId) { mutableStateOf(mapOf<Long,String>()) }
     var action by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var single by remember { mutableStateOf<Obj?>(null) }
@@ -105,6 +105,11 @@ internal fun TrashPage(app:FitApp) {
         }
         loaded=true
     }
+    fun cancelSelection() {
+        selecting = false
+        selected = emptyMap()
+        action = ""
+    }
     fun mutate(block:suspend ()->Unit) {
         if(busy) return
         busy=true
@@ -112,13 +117,12 @@ internal fun TrashPage(app:FitApp) {
         app.run {
             try {
                 restoreMutex.withLock { block() }
-                selected=emptyMap()
+                cancelSelection()
             } catch(e:CancellationException) {
                 throw e
             } catch(e:Exception) {
                 actionFailed=true
-                selected=emptyMap()
-                page=0
+                cancelSelection()
                 app.refresh()
                 throw e
             } finally {
@@ -130,14 +134,14 @@ internal fun TrashPage(app:FitApp) {
     fun leave() {
         when {
             busy -> app.toast("请等本次操作结束")
-            selected.isNotEmpty() -> selected=emptyMap()
+            selecting -> cancelSelection()
             memory!=null -> app.toast("请先保存收到的训练，离开可能丢失")
             else -> app.back()
         }
     }
-    BackHandler(enabled=busy || selected.isNotEmpty() || memory!=null) { leave() }
-    Page(app,"回收站",onBack=::leave,actions={
-        if(canClear && selected.isEmpty() && !busy && !checking && memory==null)
+    BackHandler(enabled=busy || selecting || memory!=null) { leave() }
+    Page(app,"回收站",restoreList = true,onBack=::leave,actions={
+        if(canClear && !selecting && !busy && !checking && memory==null)
             Chip("清空") { action="清空" }
     }) {
         Label("删除的内容在这里保留 30 天，到期自动清除。长按可以多选。",color=Muted,size=13)
@@ -175,45 +179,40 @@ internal fun TrashPage(app:FitApp) {
             filters.keys.forEach { name ->
                 val active = category == name
                 Label(name, Modifier.background(if (active) Ink else Frost, androidx.compose.foundation.shape.CircleShape)
-                    .clickable(enabled = !busy) { category=name; page=0; selected=emptyMap(); canClear=false }
+                    .clickable(enabled = !busy) { category=name; cancelSelection(); canClear=false }
                     .padding(horizontal=14.dp,vertical=10.dp),size=14,color=if (active) Surface else Ink,bold=active)
             }
         }
         if(!loaded || busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
-        else LoadLife(app,Triple(page,category,retry),{
-            (app.get("/trash?types=${filters.getValue(category)}&limit=31&offset=${page*30}") as Arr).objects()
+        else PagedRecords(app, category to retry, 30, { offset ->
+            (app.get("/trash?types=${filters.getValue(category)}&limit=31&offset=$offset") as Arr).objects()
         }) { rows ->
-            val visible=rows.take(30).associate { it.getLong("id") to it.getString("type") }
+            val visible = rows.associate { it.getLong("id") to it.getString("type") }
             LaunchedEffect(rows) {
-                canClear=visible.isNotEmpty()
-                if(!visible.keys.containsAll(selected.keys)) {
-                    selected=emptyMap()
-                    action=""
-                }
+                canClear = visible.isNotEmpty()
+                if (selected.any { (id, type) -> visible[id] != type }) cancelSelection()
             }
-            if(selected.isNotEmpty()) {
-                Line {
-                    Label("已选 ${selected.size}",Modifier.weight(1f))
-                    Chip("全选本页") { selected=visible }
-                    Chip("取消") { selected=emptyMap() }
-                }
-                Line {
-                    Chip("恢复",true) { action="恢复" }
-                    Chip("永久删除") { action="永久删除" }
+            if (selecting) PageBottom {
+                SelectionControls(selected.size, selected.isNotEmpty() && selected == visible,
+                    { selected = if (selected == visible) emptyMap() else visible }, ::cancelSelection) {
+                    if (selected.isNotEmpty()) {
+                        Chip("恢复", true) { action = "恢复" }
+                        Chip("永久删除") { action = "永久删除" }
+                    }
                 }
             }
             if (rows.isEmpty()) EmptyCard(
                 if (category == "全部") "回收站是空的" else "没有待处理的记录", "删除的内容会先到这里。"
             )
-            rows.take(30).forEach { row ->
+            rows.forEach { row ->
                 val id=row.getLong("id")
                 val type=row.getString("type")
-                val pick={ selected=if(id in selected) selected-id else selected+(id to type) }
+                val pick={ selecting=true; selected=if(id in selected) selected-id else selected+(id to type) }
                 Glass {
                     Line(Modifier.fillMaxWidth().combinedClickable(onClick={
-                        if(selected.isNotEmpty()) pick() else single=row
+                        if(selecting) pick() else single=row
                     },onLongClick=pick)) {
-                        if (selected.isNotEmpty()) Checkbox(id in selected,{pick()})
+                        if (selecting) Checkbox(id in selected,{pick()})
                         if(row.optBoolean("hasThumb")) Photo(app,"/trash/$id/thumb",Modifier.size(50.dp))
                         Column(Modifier.weight(1f)) {
                             Label("${labels[type].orEmpty()} · ${row.str("title")}",bold=true)
@@ -224,7 +223,6 @@ internal fun TrashPage(app:FitApp) {
                     }
                 }
             }
-            Pages(page,rows.size>30) { page=it; selected=emptyMap(); canClear=false }
         }
     }
     single?.let { row ->
@@ -247,7 +245,11 @@ internal fun TrashPage(app:FitApp) {
             else -> reason ?: if(singleSession) "恢复后继续训练。若领取中断且本机尚未收到快照，这场训练可能丢失。"
                 else "恢复 ${selected.size} 条记录？"
         }
-        Confirm(action,prompt,{action=""}) {
+        val destructive = action in setOf("清空", "永久删除", "放弃快照")
+        Confirm(action, prompt, {
+            action = ""
+            if (!selecting) selected = emptyMap()
+        }, confirmText = if (destructive) action else "确认", destructive = destructive) {
             val method=action
             val ids=selected.keys.toList()
             action=""
@@ -258,13 +260,11 @@ internal fun TrashPage(app:FitApp) {
                     "放弃快照" -> app.storeAll(mapOf(receivedKey to null,restoringKey to null))
                     "清空" -> {
                         app.post("/trash/clear")
-                        page=0
                         canClear=false
                         app.toast("已清空回收站")
                     }
                     "永久删除" -> {
                         app.post("/trash/purge",payload)
-                        page=0
                         app.toast("已永久删除 ${ids.size} 条")
                     }
                     "恢复" -> {
@@ -295,7 +295,6 @@ internal fun TrashPage(app:FitApp) {
                             if(result.length()==ids.size) app.toast("已恢复 ${ids.size} 条")
                             else actionFailed=true
                         }
-                        page=0
                     }
                 }
             }

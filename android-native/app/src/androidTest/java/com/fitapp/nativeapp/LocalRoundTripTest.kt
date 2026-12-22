@@ -919,6 +919,39 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun trashAppendsAndClearsSelectionWithoutPurging() = fixture {
+        main {
+            val ids = List(31) { i ->
+                val item = post("/diary", json("title" to "回收样本$i", "content" to "测试",
+                    "writtenAt" to LocalDateTime.now().format(minuteFormat))) as Obj
+                item.getLong("id")
+            }
+            post("/diary/batch-delete", json("ids" to ids, "withPhotos" to false))
+            go("trash")
+        }
+        waitForLabel("加载更多")
+        val titles = ui.onAllNodesWithText("回收样本", substring = true)
+        titles.onFirst().performScrollTo().performTouchInput { longClick() }
+        waitForLabel("已选 1 项")
+        ui.onNodeWithText("全选").performClick()
+        waitForLabel("已选 30 项")
+        ui.onNodeWithText("加载更多").performScrollTo()
+        ui.waitUntil(15000) { titles.fetchSemanticsNodes().size == 31 }
+        ui.onNodeWithText("已选 30 项").assertIsDisplayed()
+        ui.onNodeWithText("全选").performClick()
+        waitForLabel("已选 31 项")
+        ui.onNodeWithText("永久删除").performClick()
+        waitForLabel("这 31 条记录和相关图片将无法恢复。")
+        ui.onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus() }
+        ui.onNodeWithText("取消全选").performClick()
+        waitForLabel("已选 0 项")
+        ui.onNodeWithText("清空").assertDoesNotExist()
+        ui.onNodeWithText("取消").performClick()
+        waitForLabel("清空")
+        main { check((get("/trash?types=diary&limit=31&offset=0") as Arr).length() == 31) }
+    }
+
     @Test fun restoringAnAbandonedWorkoutCannotReplaceTheCurrentSession() = fixture {
         val label = main {
             val ex = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }
