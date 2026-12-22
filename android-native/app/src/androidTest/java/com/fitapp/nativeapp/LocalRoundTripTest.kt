@@ -1,6 +1,8 @@
 package com.fitapp.nativeapp
 
 import android.graphics.Bitmap
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import android.net.Uri
@@ -514,7 +516,12 @@ class LocalRoundTripTest {
         }
         waitForEditor()
         waitForLabel("替换")
-        ui.onNodeWithText("替换").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNode(hasSetTextAction() and hasText("顺序测试")).assertIsNotFocused()
+        ui.waitUntil(5000) {
+            val insets = ViewCompat.getRootWindowInsets(ui.activity.window.decorView)
+            insets?.isVisible(WindowInsetsCompat.Type.ime()) == false
+        }
+        ui.onNodeWithText("替换").assertIsDisplayed().performClick()
         waitForLabel("选择动作")
         ui.onNodeWithText("多选").assertDoesNotExist()
         ui.onAllNodesWithContentDescription("关闭").onLast().performClick()

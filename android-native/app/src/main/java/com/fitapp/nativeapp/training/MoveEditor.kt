@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -89,6 +90,12 @@ internal fun PlanForm(
     var edit by rememberSaveable { mutableIntStateOf(-1) }
     var locate by remember { mutableIntStateOf(-1) }
     var picker by remember { mutableIntStateOf(-2) } // -1 新增，非负为替换
+    val focus = LocalFocusManager.current
+    fun openPicker(slot: Int) {
+        // Restoring focus to the name or set field would reopen the keyboard over the new row.
+        focus.clearFocus()
+        picker = slot
+    }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var cancel by remember { mutableStateOf(false) }
@@ -133,7 +140,7 @@ internal fun PlanForm(
                 .padding(horizontal = 12.dp, vertical = 8.dp), size = 13)
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).border(1.dp, LineColor, FormRound)
-            .clip(FormRound).clickable { picker = -1 }, contentAlignment = Alignment.Center) {
+            .clip(FormRound).clickable { openPicker(-1) }, contentAlignment = Alignment.Center) {
             Label(if (rows.isEmpty()) "从动作库添加第一个动作" else "＋ 添加动作", color = Muted, size = 14)
         }
         if (rows != rows.renumber()) Line {
@@ -179,7 +186,7 @@ internal fun PlanForm(
                             if (i > 0) Chip("上移") { reorder(i - 1) }
                             if (i < rows.lastIndex) Chip("下移") { reorder(i + 1) }
                             if (move.completed == 0) {
-                                Chip("替换") { picker = i }
+                                Chip("替换") { openPicker(i) }
                                 Chip("移除") { rows = rows.filterIndexed { idx, _ -> idx != i }; edit = -1 }
                             } else if (move.completed < move.sets.size) {
                                 Chip("只保留已完成组") { change(move.copy(sets = move.sets.filter { it.done })) }
