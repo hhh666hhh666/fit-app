@@ -320,14 +320,19 @@ private fun DietTrends(app: FitApp, targets: Obj?) {
                 }
                 if (!compact && targetLabel != null) Label(targetLabel, size = 13, color = Muted)
             }
-            val chart: @Composable (Modifier) -> Unit = { modifier ->
-                FlowRow(
-                    Modifier.fillMaxWidth(), maxItemsInEachRow = if (compact) 3 else 5,
+            val metrics: @Composable () -> Unit = {
+                if (!compact) {
+                    val keys = options.keys.toList()
+                    Segments(options.values.toList(), keys.indexOf(metric), Modifier.fillMaxWidth()) { metric = keys[it] }
+                } else FlowRow(
+                    Modifier.fillMaxWidth(), maxItemsInEachRow = 3,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     options.forEach { (k, name) -> Chip(name, k == metric) { metric = k } }
                 }
+            }
+            val chart: @Composable (Modifier) -> Unit = { modifier ->
                 val color = when (metric) {
                     "carb" -> Carb
                     "protein" -> Protein
@@ -336,15 +341,16 @@ private fun DietTrends(app: FitApp, targets: Obj?) {
                     else -> Accent
                 }
                 Trend(points.map { it.optDouble(metric).toFloat() }, modifier, color,
-                    points.map { it.str("date") }, unit, target = goal?.toFloat(), zeroBased = true)
-                Label("点按看数值 · 双指缩放或平移", color = Muted, size = 13)
+                    points.map { it.str("date") }, unit, target = goal?.toFloat(), zeroBased = true, inlineHint = false)
+                Label("单指按住看数值 · 双指捏合缩放 · 双指拖动平移", color = Muted, size = 12)
             }
+            metrics()
             Glass {
                 Line {
                     title()
                     Chip("全屏") { expanded = true }
                 }
-                chart(Modifier.fillMaxWidth().height(200.dp))
+                chart(Modifier.fillMaxWidth().height(180.dp))
             }
             if (expanded) Dialog({ expanded = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                 Column(Modifier.fillMaxSize().background(Surface).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -352,6 +358,7 @@ private fun DietTrends(app: FitApp, targets: Obj?) {
                         title()
                         Chip("关闭") { expanded = false }
                     }
+                    metrics()
                     chart(Modifier.fillMaxWidth().weight(1f))
                 }
             }

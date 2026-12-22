@@ -73,7 +73,8 @@ private fun trendLabel(value:Float,unit:String) =
 @Composable
 fun Trend(
     values: List<Float>, modifier: Modifier = Modifier, color: Color = Accent,
-    labels: List<String> = emptyList(), unit: String = "", target: Float? = null, zeroBased: Boolean = false
+    labels: List<String> = emptyList(), unit: String = "", target: Float? = null, zeroBased: Boolean = false,
+    inlineHint: Boolean = true
 ) {
     if(values.none { it.isFinite() }){ Label("暂无记录",modifier,color=Muted); return }
     var span by remember(values){mutableFloatStateOf(values.size.coerceAtMost(30).toFloat())}
@@ -99,7 +100,11 @@ fun Trend(
             val at = selected()
             Label(labels.getOrNull(at) ?: "第 ${at+1} 项",size=12,color=Muted)
             Num(if(values[at].isFinite()) trendLabel(values[at],unit) else "—",size=17)
-            Spacer(Modifier.weight(1f));Label("双指缩放 · 拖动查看",size=11,color=Muted) }
+            if (inlineHint) {
+                Spacer(Modifier.weight(1f))
+                Label("双指缩放 · 拖动查看",size=11,color=Muted)
+            }
+        }
         Row(Modifier.fillMaxWidth().weight(1f)) {
             if(points.isNotEmpty()) {
                 Column(Modifier.fillMaxHeight().padding(vertical=4.dp),

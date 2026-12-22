@@ -499,6 +499,27 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun dietExplainsEnergyWithoutConfusingItWithTheIntakeGoal() = fixture {
+        main {
+            put("/profile", json("sex" to "male", "birthDate" to day.minusYears(30).withDayOfYear(1).toString(),
+                "heightCm" to 180, "activityLevel" to "sedentary"))
+            check((get("/diet?date=$day") as Obj).obj("energy").str("missing") == "weight")
+            post("/body", measurement(mapOf("weight" to "70"), false, day.atStartOfDay()))
+            put("/settings", settingsPayload(actionSettings(), "high", true, "2", mapOf("targetKcal" to "1850")))
+            go("diet")
+        }
+        waitForLabel("怎么算的")
+        ui.onNodeWithText("还差 1850").assertIsDisplayed()
+        ui.onNodeWithText("消耗 2016 · 缺口 2016").assertIsDisplayed()
+        ui.onNodeWithText("怎么算的").performClick()
+        ui.onNodeWithText("每日消耗怎么算").assertIsDisplayed()
+        ui.onNodeWithText("70 kg · 180 cm · 30 岁").assertIsDisplayed()
+        ui.onNodeWithText("基础代谢 1680 × 活动系数 1.2 = 2016 大卡").assertIsDisplayed()
+        ui.onNodeWithText("加上当天训练手填消耗 0 大卡").assertIsDisplayed()
+        ui.onNodeWithText("总消耗 2016 大卡").assertIsDisplayed()
+        capture("energy")
+    }
+
     @Test fun dietTrendKeepsTheGoalSeparateFromActualIntake() = fixture {
         main {
             put("/settings", settingsPayload(actionSettings(), "high", true, "2",
@@ -509,6 +530,8 @@ class LocalRoundTripTest {
         ui.onNodeWithText("趋势").performClick()
         waitForLabel("目标 1850 大卡")
         ui.onNodeWithText("目标 1850 大卡").assertIsDisplayed()
+        ui.onNodeWithText("热量").assertIsSelected()
+        ui.onNodeWithText("饮水").assertIsDisplayed()
         capture("trend-target")
         ui.onNodeWithText("蛋白").performScrollTo().performClick()
         waitForLabel("目标 125 g")

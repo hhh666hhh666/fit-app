@@ -204,6 +204,7 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
             val active=selected==index
             val item=if(modifier==Modifier) Modifier else Modifier.weight(1f)
             Box(item.clip(CircleShape).background(if(active) Tint else Color.Transparent)
+                .semantics { this.selected = active }
                 .clickable { change(index) }.padding(vertical=8.dp,horizontal=12.dp),contentAlignment=Alignment.Center) {
                 Label(label,size=13,bold=active)
             }
