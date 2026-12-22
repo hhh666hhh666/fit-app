@@ -261,35 +261,57 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
 internal fun ExerciseInfo(app: FitApp, id: Long) {
     Page(app, "动作详情") {
         TrainingLoad(app, id, { app.get("/exercises/$id") as Obj }) { e ->
-            Glass {
-                Label(e.str("name"), size = 22, bold = true)
-                if (e.str("nameEn").isNotBlank()) Label(e.str("nameEn"), color = Muted)
-            }
-            Glass {
-                Label("练到哪里", bold = true)
-                Label(listOf(muscleNames[e.str("muscle")].orEmpty(), e.str("equipment"), e.str("target"))
-                    .filter { it.isNotBlank() }.joinToString(" · "), color = Muted)
-                val muscles = e.arr("secondary")
-                if (muscles.length() > 0) Label("辅助肌群  " + (0 until muscles.length())
-                    .joinToString("、") { muscles.optString(it) }, size = 13, color = Muted)
-            }
-            if (e.optBoolean("media")) Glass {
-                Photo(app, "/exercises/$id/media?kind=gif", Modifier.fillMaxWidth().height(240.dp))
-                Label("动图 © Gym visual", color = Muted, size = 12)
-            }
-            val steps = e.arr("steps")
-            if (!e.optBoolean("media") && steps.length() == 0) {
-                Glass { Label(if (e.optBoolean("preset")) "这个动作还没有动图和要领。" else "自定义动作没有动图和要领。", color = Muted) }
-            }
-            if (steps.length() > 0) Glass {
-                Label("动作要领", bold = true)
-                repeat(steps.length()) { i ->
-                    Line {
-                        Num("${i + 1}", size = 15, color = Accent)
-                        Label(steps.getString(i), Modifier.weight(1f))
-                    }
-                }
+            ExerciseDetails(e) { frame ->
+                RemoteImage(app, "/exercises/$id/media?kind=gif", frame, fit = true)
             }
         }
+    }
+}
+
+@Composable
+internal fun ExerciseDetails(e: Obj, demo: @Composable (Modifier) -> Unit) {
+    if (e.optBoolean("media")) Glass {
+        demo(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 230.dp)
+            .fillMaxWidth().aspectRatio(1f).clip(FormRound).background(Surface))
+        Label("动图 © Gym visual", Modifier.align(Alignment.CenterHorizontally), color = Muted, size = 12)
+    }
+    Glass {
+        Line {
+            Label(e.str("name"), Modifier.weight(1f), size = 22, bold = true)
+            if (!e.optBoolean("preset")) Label("自定义", size = 13, color = Muted)
+            if (e.optBoolean("archived")) Label("已下架", size = 13, color = Muted)
+        }
+        if (e.str("nameEn").isNotBlank()) Label(e.str("nameEn"), color = Muted)
+        if (e.str("metric") == "floors") Label("按层数记录", size = 13, color = Muted)
+    }
+    Glass {
+        Label("练到哪里", bold = true)
+        val muscles = e.arr("secondary")
+        listOf(
+            "肌群" to (muscleNames[e.str("muscle")] ?: e.str("muscle")),
+            "器械" to e.str("equipment"),
+            "主要目标肌" to e.str("target"),
+            "辅助肌群" to (0 until muscles.length()).joinToString("、") { muscles.optString(it) }
+        ).forEach { (label, value) ->
+            if (value.isNotBlank()) Line {
+                Label(label, color = Muted, size = 14)
+                androidx.compose.material3.Text(value, Modifier.weight(1f), color = Ink,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
+        }
+    }
+    val steps = e.arr("steps")
+    if (!e.optBoolean("media") && steps.length() == 0) {
+        Label(if (e.optBoolean("preset")) "这个动作还没有动图和要领。" else "自定义动作没有动图和要领。", color = Muted)
+    }
+    if (steps.length() > 0) Glass {
+        Label("动作要领", bold = true)
+        repeat(steps.length()) { i ->
+            Line {
+                Num("${i + 1}", size = 15, color = Accent)
+                Label(steps.getString(i), Modifier.weight(1f))
+            }
+        }
+        Label("要领译自开源动作数据集，仅供参考", size = 13, color = Muted)
     }
 }

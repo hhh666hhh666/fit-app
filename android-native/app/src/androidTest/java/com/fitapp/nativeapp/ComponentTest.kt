@@ -1,6 +1,10 @@
 package com.fitapp.nativeapp
 
 import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.platform.LocalDensity
@@ -18,6 +22,33 @@ import org.junit.*
 
 class ComponentTest {
     @get:Rule val ui=createComposeRule()
+
+    @Test fun exerciseDemoUsesSquareBeforeNameAndCreditsInstructions() {
+        val exercise = json("name" to "合成示例", "preset" to true, "media" to true,
+            "archived" to true, "metric" to "floors", "muscle" to "chest",
+            "secondary" to listOf("肩部", "手臂"), "steps" to listOf("测试步骤"))
+        ui.setContent {
+            FitTheme {
+                Column(Modifier.width(280.dp).verticalScroll(rememberScrollState())) {
+                    ExerciseDetails(exercise) { frame -> Box(frame.testTag("demo")) }
+                }
+            }
+        }
+        val frame = ui.onNodeWithTag("demo").getUnclippedBoundsInRoot()
+        val width = frame.right - frame.left
+        Assert.assertEquals(230f, width.value, 1f)
+        Assert.assertEquals(width.value, (frame.bottom - frame.top).value, .5f)
+        var last = frame.bottom
+        for (text in listOf("动图 © Gym visual", "合成示例", "按层数记录", "练到哪里",
+            "肩部、手臂", "动作要领", "测试步骤", "要领译自开源动作数据集，仅供参考")) {
+            val bounds = ui.onNodeWithText(text).getUnclippedBoundsInRoot()
+            check(bounds.top >= last) { text }
+            last = bounds.bottom
+        }
+        ui.onNodeWithText("已下架").assertExists()
+        ui.onNodeWithText("器械").assertDoesNotExist()
+        ui.onNodeWithText("测试步骤").performScrollTo().assertIsDisplayed()
+    }
 
     @Test fun destructiveDialogKeepsCancelAndNamedActionSeparate() {
         var cancelled = 0
