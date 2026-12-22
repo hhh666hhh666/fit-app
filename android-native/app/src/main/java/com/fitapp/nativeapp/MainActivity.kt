@@ -86,7 +86,7 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
 ) {
     Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).background(Surface, FormRound)
         .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label(label, Modifier.widthIn(min = 52.dp), size = 14, color = Muted)
+        Label(label, Modifier.widthIn(min = 52.dp), size = 13, color = Muted)
         Spacer(Modifier.width(10.dp))
         BasicTextField(value, change, Modifier.weight(1f).semantics { contentDescription = label },
             enabled = enabled, singleLine = true,
@@ -114,15 +114,16 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
             Text("fit-app",fontFamily=Digits,fontSize=41.sp,lineHeight=46.sp,fontWeight=FontWeight.ExtraBold,color=Ink)
             Label("把每一次训练记下来",size=15,color=Muted)
         }
-        Column(Modifier.widthIn(max = 470.dp).fillMaxWidth().glassFrame().padding(19.dp),
+        Column(Modifier.widthIn(max = 470.dp).fillMaxWidth().glassFrame()
+            .padding(start = 19.dp, top = 17.dp, end = 19.dp, bottom = 19.dp),
             verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth().background(Surface,CircleShape).padding(3.dp)){
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp).background(Surface,CircleShape).padding(3.dp)){
                 listOf("登录","注册").forEachIndexed { i,title ->
                     val active=register==(i==1)
                     Box(Modifier.weight(1f).clip(CircleShape).background(if(active)Tint else Color.Transparent)
                         .semantics { selected = active }
-                        .clickable(!waiting){mode(i==1)}.padding(vertical=7.dp),contentAlignment=Alignment.Center){
-                        Label(title,bold=active)
+                        .clickable(!waiting){mode(i==1)}.heightIn(min=37.dp).padding(vertical=7.dp),contentAlignment=Alignment.Center){
+                        Label(title,size=13,bold=active)
                     }
                 }
             }
@@ -130,7 +131,7 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
             LoginField("密码",pass,"至少 6 位",password=true,enabled=!waiting) { pass=it.take(64) }
             if(error.isNotBlank()) Label(error,color=Danger,size=13)
             Action(if(waiting)"请稍候…" else if(register)"注册" else "登录",
-                Modifier.fillMaxWidth().padding(top=14.dp).heightIn(min=54.dp),!waiting) { submit(pass) }
+                Modifier.fillMaxWidth().padding(top=10.dp).heightIn(min=54.dp),!waiting) { submit(pass) }
             Text(AccessNotice, color=Muted, fontSize=15.sp, lineHeight=23.sp)
         }
     }
