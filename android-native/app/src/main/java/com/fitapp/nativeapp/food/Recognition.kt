@@ -20,6 +20,27 @@ private fun kindLabel(kind: String) = when (kind) {
 
 private fun Obj.costLabel(field: String) = if (isNull(field)) "未计价" else "¥" + amount(field, 6)
 
+internal fun Obj.recognitionTokens(): List<Pair<String, String>> {
+    val input = optLong("tokensIn", -1)
+    val output = optLong("tokensOut", -1)
+    val cached = optLong("cachedTokens", -1)
+    return listOf(
+        "输入" to str("tokensIn", "未记录"),
+        "其中命中缓存" to str("cachedTokens", "未记录"),
+        "其中未命中" to if (cached in 0..input) (input - cached).toString() else "未记录",
+        "输出" to str("tokensOut", "未记录"),
+        "其中思考" to str("reasoningTokens", if (str("kind").isBlank()) "未记录" else "服务商没给"),
+        "合计" to if (input >= 0 && output >= 0) (input + output).toString() else "未记录"
+    )
+}
+
+@Composable private fun UsageRow(label: String, value: String) {
+    Line {
+        Label(label, Modifier.weight(1f), color = Muted, size = 13)
+        Label(value.ifBlank { "未记录" }, Modifier.weight(1.4f), size = 14)
+    }
+}
+
 @Composable
 internal fun RecognitionHistory(app: FitApp) {
     var page by rememberSaveable { mutableIntStateOf(0) }
@@ -48,7 +69,10 @@ internal fun RecognitionHistory(app: FitApp) {
                             Label(if (success) "成功" else "失败", color = if (success) Teal else Danger)
                         }
                         Label("${row.str("createdAt").replace('T',' ')} · 第 ${row.optInt("round", 1)} 轮", size = 13, color = Muted)
-                        Label("${row.str("model")} · ${row.optLong("tokensIn") + row.optLong("tokensOut")} token · ${row.optLong("durationMs")} ms", size = 13)
+                        val hit = row.optLong("cachedTokens")
+                        val tokens = "入 ${row.str("tokensIn", "—")} · 出 ${row.str("tokensOut", "—")}"
+                        Label(if (hit > 0) "$tokens · 缓存 $hit" else tokens, size = 13)
+                        Label("${row.str("model")} · ${row.str("durationMs", "—")} ms", size = 13, color = Muted)
                         if (!success) Label(row.str("errorMessage", "打开查看详情"), size = 13, color = Danger)
                     }
                 }
@@ -70,21 +94,28 @@ internal fun RecognitionDetail(app: FitApp, id: Long) {
                 Label(log.str("resultName").ifBlank { kindLabel(log.str("kind")) }, size = 20, bold = true)
                 Label(if (log.optBoolean("success")) "识别成功" else log.str("errorMessage", "识别失败"),
                     color = if (log.optBoolean("success")) Teal else Danger)
-                val fields = mapOf(
-                    "createdAt" to "调用时间", "round" to "轮次", "note" to "提示词或回复",
-                    "model" to "模型", "endpoint" to "入口", "thinkingMode" to "思考模式",
-                    "reasoningEffort" to "思考强度", "durationMs" to "耗时（ms）",
-                    "imageBytes" to "图片（字节）", "imageMime" to "图片格式",
-                    "tokensIn" to "输入", "cachedTokens" to "缓存命中",
-                    "tokensOut" to "输出", "reasoningTokens" to "思考",
-                    "finishReason" to "结束原因", "upstreamId" to "请求编号"
-                )
-                fields.forEach { (field, label) ->
-                    if (log.str(field).isNotBlank()) Line {
-                        Label(label, Modifier.width(100.dp), color = Muted, size = 13)
-                        Label(if (field == "createdAt") log.str(field).replace('T', ' ') else log.str(field), Modifier.weight(1f), size = 14)
-                    }
-                }
+                UsageRow("调用时间", log.str("createdAt").replace('T', ' '))
+                UsageRow("入口", if (log.str("kind").isBlank()) "未记录" else kindLabel(log.str("kind")))
+                UsageRow("轮次", log.str("round"))
+                UsageRow(if (log.optInt("round") > 1) "回复" else "提示词", log.str("note"))
+                if (log.str("kind").isBlank()) Label("旧记录只保存用量、模型、耗时和成败。", color = Muted, size = 13)
+            }
+            Glass {
+                Label("模型与参数", bold = true)
+                UsageRow("模型", log.str("model"))
+                UsageRow("服务商", Uri.parse(log.str("endpoint")).host.orEmpty())
+                UsageRow("接口地址", log.str("endpoint").substringBefore('?').substringBefore('#'))
+                UsageRow("思考开关", when (val mode = log.str("thinkingMode")) {
+                    "disabled" -> "关"
+                    "enabled" -> "开"
+                    "auto" -> "按服务商默认"
+                    else -> mode
+                })
+                UsageRow("思考等级", log.str("reasoningEffort"))
+            }
+            Glass {
+                Label("Token", bold = true)
+                log.recognitionTokens().forEach { (label, value) -> UsageRow(label, value) }
             }
             Glass {
                 val price = log.obj("price")
@@ -99,6 +130,17 @@ internal fun RecognitionDetail(app: FitApp, id: Long) {
                         .filter(String::isNotBlank).joinToString(" · "), size = 12, color = Muted)
                     if (!price.optBoolean("holidayCovered", true)) Label("假日表未覆盖，当年只按周末判断", color = Muted)
                 } else Label(price.str("note", "仅支持部分 DeepSeek 模型"))
+            }
+            Glass {
+                Label("耗时与图片", bold = true)
+                UsageRow("耗时", if (log.isNull("durationMs")) "未记录" else "${log.str("durationMs")} ms")
+                UsageRow("发给模型的图片", if (log.isNull("imageBytes")) "未记录" else "${log.str("imageBytes")} 字节")
+                UsageRow("图片格式", log.str("imageMime"))
+            }
+            Glass {
+                Label("服务商回执", bold = true)
+                UsageRow("结束原因", log.str("finishReason"))
+                UsageRow("请求 ID", log.str("upstreamId"))
             }
             mapOf("rawOutput" to "模型原文", "requestJson" to "请求内容", "responseJson" to "完整响应")
                 .forEach { (key, title) ->
@@ -159,13 +201,19 @@ internal fun RecognitionStats(app: FitApp) {
             }
             Glass {
                 Label("用量构成", bold = true)
-                Label("输入 ${stats.str("tokensIn")} · 命中缓存 ${stats.str("cachedTokens")}")
-                if (!stats.isNull("cacheHitRate")) Label("命中率 ${(stats.getDouble("cacheHitRate") * 100).foodNumber(1)}%")
-                Label("输出 ${stats.str("tokensOut")} · 思考 ${stats.str("reasoningTokens")}")
-                Label("平均 ${stats.amount("avgTokens")} token · ${stats.amount("avgDurationMs")} ms · ${stats.costLabel("avgCost")}", size = 13)
+                stats.recognitionTokens().dropLast(1).forEach { (label, value) -> UsageRow(label, value) }
+                UsageRow("缓存命中率", if (stats.isNull("cacheHitRate")) "—"
+                    else "${(stats.getDouble("cacheHitRate") * 100).foodNumber(1)}%")
+            }
+            Glass {
+                Label("平均每次", bold = true)
+                UsageRow("Token", stats.amount("avgTokens", 0))
+                UsageRow("金额", if (priced) stats.costLabel("avgCost") else "未计价")
+                UsageRow("耗时", if (stats.isNull("avgDurationMs")) "—" else "${stats.amount("avgDurationMs")} ms")
             }
             val days = stats.arr("daily").objects()
             if (days.isNotEmpty()) Glass {
+                Label("按日趋势", bold = true)
                 Line {
                     mapOf("tokens" to "Token","requests" to "次数","cost" to "费用").forEach { (key,title) ->
                         Chip(title, metric == key) { metric = key }
