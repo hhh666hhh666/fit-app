@@ -235,7 +235,7 @@ private fun AlbumViewer(
     val video = local?.tracks
     fun stop() { playback = false }
     BackHandler(playback) { stop() }
-    Box(Modifier.fillMaxSize().background(Viewer)) {
+    Box(Modifier.fillMaxSize().clip(RectangleShape).background(Viewer)) {
         when {
             playback && local != null && video != null ->
                 AlbumPlayer(app, epoch, local.file, video.clip, muted, ::stop)
