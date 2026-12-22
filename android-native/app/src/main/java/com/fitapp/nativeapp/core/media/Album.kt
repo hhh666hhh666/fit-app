@@ -256,7 +256,9 @@ private fun AlbumViewer(
                 AlbumExport(epoch, row.path, local.file, local.type, local.file.length()), ::stop)
             ViewerAction("关闭", Icons.Rounded.Close) { stop(); close() }
         }
-        Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = if (playback) 64.dp else 12.dp),
+        // Media3 1.4 的进度条触控区高 48 dp，距底部 52 dp。留出整个触控区和 8 dp 间隔。
+        val controlsInset = if (playback) 108.dp else 12.dp
+        Column(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = controlsInset),
             horizontalAlignment = Alignment.CenterHorizontally) {
             if (local?.motionError == true)
                 Label("实况无法播放，仍可查看和保存封面所在的原件",
