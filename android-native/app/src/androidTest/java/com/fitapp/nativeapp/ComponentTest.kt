@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.toArgb
@@ -118,12 +119,58 @@ class ComponentTest {
     }
 
 
+    @Test fun trendInspectsWithOneFingerAndChangesTheWindowWithTwo() {
+        val days = (1..400).map { "D$it" }
+        val values = List(400) { it.toFloat() }
+        ui.setContent {
+            FitTheme {
+                Trend(values, Modifier.width(300.dp).height(200.dp).testTag("history"),
+                    labels = days, unit = " g", zeroBased = true)
+            }
+        }
+        val chart = ui.onNodeWithTag("history")
+        fun window(): IntRange {
+            val labels = ui.onAllNodesWithText("D", substring = true).fetchSemanticsNodes()
+                .map { it.config[SemanticsProperties.Text].single().text.removePrefix("D").toInt() }
+            Assert.assertEquals(3, labels.size)
+            return labels.min()..labels.max()
+        }
+        fun transform(fromA: Float, fromB: Float, toA: Float, toB: Float) {
+            chart.performTouchInput {
+                down(0, percentOffset(fromA, .5f))
+                down(1, percentOffset(fromB, .5f))
+                for (step in 1..16) {
+                    val fraction = step / 16f
+                    updatePointerTo(0, percentOffset(fromA + (toA - fromA) * fraction, .5f))
+                    updatePointerTo(1, percentOffset(fromB + (toB - fromB) * fraction, .5f))
+                    move()
+                }
+                up(1)
+                up(0)
+            }
+        }
+        Assert.assertEquals(371..400, window())
+        chart.performTouchInput { swipe(percentOffset(.32f, .5f), percentOffset(.78f, .5f), 450) }
+        Assert.assertEquals(371..400, window())
+        ui.onAllNodesWithText("D400").assertCountEquals(1)
+        transform(.32f, .52f, .66f, .86f)
+        val shifted = window()
+        Assert.assertTrue(shifted.last < 400)
+        Assert.assertEquals(30, shifted.count())
+        repeat(3) { transform(.31f, .91f, .58f, .64f) }
+        Assert.assertEquals(365, window().count())
+        repeat(4) { transform(.58f, .64f, .31f, .91f) }
+        Assert.assertEquals(3, window().count())
+    }
+
     @Test fun trendLabelsFollowVisibleDataAndIgnoreMissingValues() {
         var values by mutableStateOf(listOf(999f,72.5f,68f)+List(28){Float.NaN})
         ui.setContent { FitTheme { Trend(values,Modifier.height(180.dp),unit=" kg") } }
         ui.onNodeWithText("72.5 kg").assertIsDisplayed()
         ui.onNodeWithText("68 kg").assertIsDisplayed()
         ui.onNodeWithText("999 kg").assertDoesNotExist()
+        ui.runOnIdle { values=listOf(70f) }
+        ui.onAllNodesWithText("70 kg").assertCountEquals(2)
         ui.runOnIdle { values=listOf(70f,70f,Float.NaN) }
         ui.onNodeWithText("70 kg").assertIsDisplayed()
         ui.runOnIdle { values=listOf(Float.NaN) }

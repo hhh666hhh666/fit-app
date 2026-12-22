@@ -18,10 +18,54 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import kotlinx.coroutines.launch
 
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.roundToInt
+
+// 单指只查数值，纵向滑动交给页面。双指操作结束时忽略最后抬起的手指。
+private suspend fun PointerInputScope.trendGestures(
+    inspect: (Float) -> Unit,
+    transform: (position: Float, pan: Float, zoom: Float) -> Unit
+) = awaitEachGesture {
+    val first = awaitFirstDown(requireUnconsumed = false)
+    if (size.width <= 0) return@awaitEachGesture
+    val width = size.width.toFloat()
+    inspect((first.position.x / width).coerceIn(0f, 1f))
+    var dragging = false
+    var transforming = false
+    while (true) {
+        val event = awaitPointerEvent()
+        if (event.changes.any { it.isConsumed }) break
+        val fingers = event.changes.count { it.pressed }
+        if (fingers == 0) {
+            if (!transforming) inspect((event.changes.first().position.x / width).coerceIn(0f, 1f))
+            break
+        }
+        if (fingers >= 2) {
+            transforming = true
+            val zoom = event.calculateZoom()
+            val pan = event.calculatePan().x
+            if (zoom != 1f || pan != 0f) {
+                val center = event.calculateCentroid(useCurrent = false)
+                transform((center.x / width).coerceIn(0f, 1f), pan / width, zoom)
+            }
+        } else if (!transforming) {
+            val current = event.changes.first { it.pressed }.position
+            val delta = current - first.position
+            if (!dragging && delta.getDistance() > viewConfiguration.touchSlop) {
+                if (kotlin.math.abs(delta.y) > kotlin.math.abs(delta.x)) break
+                dragging = true
+            }
+            if (dragging) inspect((current.x / width).coerceIn(0f, 1f))
+        }
+        if (dragging || transforming) event.changes.forEach { it.consume() }
+    }
+}
 
 private fun trendLabel(value:Float,unit:String) =
     value.toString().toBigDecimal().stripTrailingZeros().toPlainString()+unit
@@ -66,14 +110,19 @@ fun Trend(
                 }
             }
             Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical=12.dp,horizontal=5.dp)
-                .pointerInput(left,right){detectTapGestures { cursor=left+((count-1)*it.x/size.width).roundToInt() }}
-                .pointerInput(values){ detectTransformGestures { center,pan,zoom,_ ->
-                    val pos=(center.x/size.width).coerceIn(0f,1f)
-                    val old=span
-                    span=(old/zoom).coerceIn(minOf(3,values.size).toFloat(),minOf(365,values.size).toFloat())
-                    end=(end+(span-old)*(1-pos)-pan.x*span/size.width).coerceIn(span,values.size.toFloat())
-                    cursor=(end-span+pos*(span-1)).roundToInt()
-                } }
+                .pointerInput(values) {
+                    trendGestures(
+                        inspect = { fraction ->
+                            cursor = right - count + ((count - 1) * fraction).roundToInt()
+                        },
+                        transform = { pos, pan, zoom ->
+                            val old = span
+                            span = (old / zoom).coerceIn(minOf(3, values.size).toFloat(), minOf(365, values.size).toFloat())
+                            end = (end + (span - old) * (1 - pos) - pan * span).coerceIn(span, values.size.toFloat())
+                            cursor = (end - span + pos * (span - 1)).roundToInt()
+                        }
+                    )
+                }
                 // 游标移动只更新读数和指示线，窗口不变时复用内层的折线与渐变。
                 .graphicsLayer()
                 .drawWithContent {
