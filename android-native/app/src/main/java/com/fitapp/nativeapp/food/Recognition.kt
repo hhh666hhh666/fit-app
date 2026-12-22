@@ -115,6 +115,16 @@ internal fun RecognitionDetail(app: FitApp, id: Long) {
     }
 }
 
+// Daily totals include priced calls only. A mixed range has no per-day pricing counts.
+internal fun Obj.dailyRecognitionCost(day: Obj): Float {
+    val priced = optLong("pricedRequests")
+    val calls = day.optLong("requests", -1)
+    val cost = day.optDouble("cost", Double.NaN)
+    if (priced <= 0 || calls < 0 || !cost.isFinite() || cost < 0) return Float.NaN
+    if (cost == 0.0 && calls > 0 && priced != optLong("requests")) return Float.NaN
+    return cost.toFloat()
+}
+
 @Composable
 internal fun RecognitionStats(app: FitApp) {
     var range by rememberSaveable { mutableStateOf("all") }
@@ -133,7 +143,8 @@ internal fun RecognitionStats(app: FitApp) {
             val priced = stats.optInt("pricedRequests") > 0
             Glass {
                 Label("${stats.str("from")} 至 ${stats.str("to")} · 北京时间", size = 13, color = Muted)
-                Label("费用估算 · 仅 DeepSeek", bold = true)
+                Label(if (priced && stats.optLong("unpricedRequests") > 0) "费用估算 · 仅含已计价请求"
+                    else "费用估算 · 仅 DeepSeek", bold = true)
                 Num(if (priced) stats.costLabel("cost") else "未计价", size = 32)
                 if (priced) Label("高峰 ${stats.costLabel("peakCost")} · 空闲 ${stats.costLabel("offPeakCost")}")
                 if (stats.optInt("unpricedRequests") > 0)
@@ -160,12 +171,25 @@ internal fun RecognitionStats(app: FitApp) {
                         Chip(title, metric == key) { metric = key }
                     }
                 }
-                Trend(days.map { it.optDouble(metric,0.0).toFloat() }, Modifier.fillMaxWidth().height(170.dp),
-                    labels = days.map { it.str("date") }, unit = when (metric) {
-                        "tokens" -> " token"
-                        "cost" -> " 元"
-                        else -> " 次"
-                    })
+                val costs = metric == "cost"
+                if (costs && !priced) {
+                    Label("这段时间的请求均未计价", color = Muted)
+                } else {
+                    if (costs && stats.optLong("unpricedRequests") > 0) {
+                        Label("仅统计已计价金额，无法确定的日期显示为 —", size = 13, color = Muted)
+                    }
+                    val values = days.map {
+                        if (costs) stats.dailyRecognitionCost(it) else it.optDouble(metric, Double.NaN).toFloat()
+                    }
+                    key(range, metric) {
+                        Trend(values, Modifier.fillMaxWidth().height(170.dp),
+                            labels = days.map { it.str("date") }, unit = when (metric) {
+                                "tokens" -> " token"
+                                "cost" -> " 元"
+                                else -> " 次"
+                            })
+                    }
+                }
             }
             mapOf("byModel" to "按模型", "byKind" to "按入口").forEach { (key,title) ->
                 Glass {
