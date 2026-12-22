@@ -467,6 +467,9 @@ class LocalRoundTripTest {
             go("bowel")
         }
         waitForLabel("一天里的钟点")
+        ui.onNodeWithText("30 天").assertIsSelected()
+        ui.onNodeWithText("7 天").performScrollTo().performClick().assertIsSelected()
+        waitForLabel("一天里的钟点")
         ui.onNodeWithText("大便形态").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("小便颜色").performScrollTo().assertIsDisplayed()
     }

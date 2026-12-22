@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import java.time.*
+import kotlin.math.roundToInt
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
@@ -45,18 +46,26 @@ internal fun BowelPage(app: FitApp, arg: String) {
     Page(app, "排便记录") {
         Line {
             bowelKinds.forEach { (key, name) ->
-                Glass(Modifier.weight(1f), onClick = { quick(key) }) {
-                    Label(name, size = 20, color = if (key == "stool") MealInks[0] else MealInks[1], bold = true)
-                    Label("按现在记一次", size = 13, color = Muted)
+                val type = if (key == "stool") 0 else 1
+                Column(Modifier.weight(1f).glassFrame(FitRound, MealTints[type])
+                    .clickable(enabled = !adding) { quick(key) }.padding(vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Label(name, size = 18, color = MealInks[type], bold = true)
+                    Label("按现在记一次", size = 13, color = MealInks[type])
                 }
             }
         }
         Glass {
-            Label("统计", bold = true)
-            LifeOptions {
-                listOf(7,30,90).forEach { days ->
-                    Chip("$days 天", days == period) { period = days }
-                }
+            val periods = listOf(7, 30, 90)
+            @Composable fun PeriodPicker() {
+                Segments(periods.map { "$it 天" }, periods.indexOf(period)) { period = periods[it] }
+            }
+            if (compactForm()) {
+                Label("统计", bold = true)
+                Row(Modifier.horizontalScroll(rememberScrollState())) { PeriodPicker() }
+            } else Line {
+                Label("统计", Modifier.weight(1f), bold = true)
+                PeriodPicker()
             }
             LoadLife(app, period to app.day, { app.get("/bowel/stats?days=$period") as Obj }) {
                 BowelStats(it)
@@ -100,14 +109,17 @@ private fun BowelStats(s: Obj) {
             Column(Modifier.weight(1f)) {
                 Label(name, color = if (key == "stool") MealInks[0] else MealInks[1])
                 Num("${info.optInt("count")} 次")
-                Label("平均每天 ${info.str("perDay","0")} 次", color = Muted, size = 13)
-                val interval = info.str("avgIntervalHours")
-                Label(if (interval.isEmpty()) "间隔 –" else "间隔 $interval 小时", color = Muted, size = 13)
+                val hours = info.optDouble("avgIntervalHours")
+                val interval = when {
+                    !hours.isFinite() -> "—"
+                    hours < 1 -> "${(hours * 60).roundToInt()} 分钟"
+                    hours < 48 -> "${info.str("avgIntervalHours")} 小时"
+                    else -> "${(hours / 2.4).roundToInt() / 10.0} 天"
+                }
+                Label("平均每天 ${info.optDouble("perDay", 0.0).toBigDecimal().stripTrailingZeros().toPlainString()} · 间隔 $interval",
+                    color = Muted, size = 12)
             }
         }
-    }
-    if(bowelKinds.keys.all { s.obj(it).optInt("count")==0 }) {
-        Label("这段时间还没有记录",color=Muted)
     }
     Label("每天几次", bold = true)
     Stacked(days.map { it.optInt("stool") to it.optInt("urine") })
