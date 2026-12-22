@@ -484,6 +484,43 @@ class LocalRoundTripTest {
         main { check((get("/exercises") as Arr).objects().count { it.str("name").startsWith("合成") } == 3) }
     }
 
+    @Test fun planEditorCommitsOrderedSelectionAndKeepsReplacementSingle() = fixture {
+        val names = listOf("有序甲", "有序乙", "有序丙")
+        main {
+            names.forEach { post("/exercises", json("name" to it, "muscle" to "chest")) }
+            go("plan-edit")
+        }
+        waitForLabel("计划名称")
+        ui.onNode(hasSetTextAction() and hasText("计划名称")).performTextReplacement("顺序测试")
+        ui.onNodeWithText("从动作库添加第一个动作").performScrollTo().performClick()
+        waitForLabel("搜索动作（中英文都行）")
+        ui.onNode(hasSetTextAction() and hasText("搜索动作（中英文都行）")).performTextReplacement("有序")
+        waitForLabel("有序丙")
+        ui.onNodeWithText("多选").performClick()
+        ui.onNodeWithText("有序乙").performScrollTo().performClick()
+        ui.onNodeWithText("取消多选").performClick()
+        waitForLabel("点选动作后返回")
+        ui.onNodeWithText("多选").performClick()
+        ui.onNodeWithText("按顺序添加 0 个动作").assertIsNotEnabled()
+        for (i in listOf(2, 1, 1, 0, 1)) {
+            ui.onNodeWithText(names[i]).performScrollTo().performClick()
+        }
+        ui.onNodeWithText("按顺序添加 3 个动作").performClick()
+        waitForLabel("替换")
+        ui.onNodeWithText("替换").performScrollTo().performClick()
+        waitForLabel("选择动作")
+        ui.onNodeWithText("多选").assertDoesNotExist()
+        ui.onAllNodesWithContentDescription("关闭").onLast().performClick()
+        ui.waitUntil(10000) { ui.onAllNodesWithText("选择动作").fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithText("保存计划").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("保存计划").fetchSemanticsNodes().isEmpty() }
+        main {
+            val saved = (get("/plans") as Arr).objects().single()
+            val details = get("/plans/${saved.getLong("id")}") as Obj
+            check(details.arr("exercises").objects().map { it.str("name") } == listOf("有序丙", "有序甲", "有序乙"))
+        }
+    }
+
     @Test fun exerciseLibrarySearchAndPickerCancellationDoNotChangeThePlan() = fixture {
         main {
             // A clean service need not have the optional bilingual catalogue installed.

@@ -217,7 +217,19 @@ internal fun PlanForm(
             }
         }
     }
-    if (picker >= -1) ExercisePicker(app, { picker = -2 }) { selected ->
+    if (picker >= -1) ExercisePicker(app, { picker = -2 },
+        existing = rows.mapNotNull { it.id }.toSet(),
+        pickMany = if (picker == -1) ({ selected ->
+            val additions = selected.distinctBy { it.id }.filter { move -> rows.none { it.id == move.id } }
+            if (additions.isNotEmpty()) {
+                rows = rows + additions.map { it.copy(sets = if (live) listOf(Lift()) else emptyList()) }
+                expanded = true
+                edit = rows.lastIndex
+                locate = edit
+                picker = -2
+            }
+        }) else null
+    ) { selected ->
         if (rows.any { it.id == selected.id }) app.toast("该动作已在计划中")
         else {
             val slot = picker

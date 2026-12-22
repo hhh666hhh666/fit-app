@@ -118,9 +118,32 @@ internal fun TrainingStats(app: FitApp) {
 }
 
 @Composable
-internal fun ExercisePicker(app: FitApp, dismiss: () -> Unit, pick: (Move) -> Unit) {
-    Sheet("选择动作", dismiss) {
-        ExerciseList(app) { exercise -> pick(exercise) }
+internal fun ExercisePicker(
+    app: FitApp, dismiss: () -> Unit, existing: Set<Long> = emptySet(),
+    pickMany: ((List<Move>) -> Unit)? = null, pick: (Move) -> Unit
+) {
+    var multiple by remember { mutableStateOf(false) }
+    var ordered by remember { mutableStateOf(emptyList<Move>()) }
+    val choose: (Move) -> Unit = { move ->
+        when {
+            !multiple -> pick(move)
+            move.id in existing -> app.toast("该动作已在计划中")
+            ordered.any { it.id == move.id } -> ordered = ordered.filterNot { it.id == move.id }
+            else -> ordered = ordered + move
+        }
+    }
+    Sheet("选择动作", dismiss, footer = if (multiple) ({
+        Action("按顺序添加 ${ordered.size} 个动作", Modifier.fillMaxWidth(), ordered.isNotEmpty()) {
+            pickMany?.invoke(ordered)
+        }
+    }) else null, header = if (pickMany != null) ({
+        Label("选择动作", Modifier.weight(1f), size = 20, bold = true)
+        Chip(if (multiple) "取消多选" else "多选", multiple) {
+            multiple = !multiple
+            ordered = emptyList()
+        }
+    }) else null) {
+        ExerciseList(app, choose, if (multiple) ordered else null, existing)
     }
 }
 
@@ -162,7 +185,9 @@ private fun CreateExercise(app: FitApp, source: Obj?, dismiss: () -> Unit, pick:
 }
 
 @Composable
-private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
+private fun ExerciseList(
+    app: FitApp, pick: ((Move) -> Unit)? = null, ordered: List<Move>? = null, existing: Set<Long> = emptySet()
+) {
     var muscle by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
     var limit by rememberSaveable { mutableIntStateOf(40) }
@@ -222,7 +247,8 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
             Line(Modifier.fillMaxWidth()) {
                 Label("${muscleNames[muscle] ?: "全部"} · ${matches.size} 个", size = 13, color = Muted)
                 Spacer(Modifier.weight(1f))
-                if (pick != null) Label("点选动作后返回", size = 12, color = Muted)
+                if (ordered != null) Label("按选择顺序添加", size = 12, color = Muted)
+                else if (pick != null) Label("点选动作后返回", size = 12, color = Muted)
                 else if (!selecting) Label("长按自定义或已下架的动作可批量删除", size = 11, color = Muted)
             }
             if (matches.isEmpty()) Label("没有匹配的动作", color = Muted)
@@ -230,6 +256,7 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
                 if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
                 val id = e.getLong("id")
                 val archived = e.optBoolean("archived")
+                val order = ordered?.indexOfFirst { it.id == id } ?: -1
                 val editable = !e.optBoolean("preset") || archived
                 val toggle = {
                     if (editable && !busy) {
@@ -238,7 +265,7 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
                     }
                 }
                 Line(Modifier.clip(RoundedCornerShape(12.dp))
-                    .background(if (id in selected) Wash else Surface.copy(alpha = 0f))
+                    .background(if (id in selected || order >= 0) Wash else Surface.copy(alpha = 0f))
                     .combinedClickable(
                         onClick = {
                             when {
@@ -253,7 +280,9 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
                         Label(e.str("name"), bold = true)
                         Label(muscleNames[e.str("muscle")] ?: e.str("muscle"), size = 13, color = Muted)
                     }
-                    if (pick != null) Label("＋", color = Accent, size = 21)
+                    if (ordered != null && id in existing) Label("已添加", color = Muted, size = 13)
+                    else if (order >= 0) Num((order + 1).toString(), color = Accent, size = 18)
+                    else if (pick != null) Label("＋", color = Accent, size = 21)
                     else if (editable) Chip(if (id in selected) "已选择" else if (archived) "已下架" else "自定义",
                         id in selected) { toggle() }
                     if (pick == null && !selecting) Label("›", size = 20, color = Muted)
