@@ -19,6 +19,21 @@ import org.junit.*
 class ComponentTest {
     @get:Rule val ui=createComposeRule()
 
+    @Test fun destructiveDialogKeepsCancelAndNamedActionSeparate() {
+        var cancelled = 0
+        var removed = 0
+        ui.setContent {
+            FitTheme {
+                Confirm("删除训练记录", "可恢复的测试记录", { cancelled++ }, "删除", true) { removed++ }
+            }
+        }
+        ui.onNodeWithText("取消").assertIsDisplayed().performClick()
+        Assert.assertEquals(1, cancelled)
+        Assert.assertEquals(0, removed)
+        ui.onNodeWithText("删除").assertIsDisplayed().performClick()
+        Assert.assertEquals(1, removed)
+    }
+
     @Test fun loginAndRegistrationKeepTheNoticeReachable() {
         var state by mutableStateOf(LoginState())
         ui.setContent {

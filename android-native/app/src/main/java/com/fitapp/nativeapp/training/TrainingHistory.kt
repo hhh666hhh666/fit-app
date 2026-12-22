@@ -125,7 +125,8 @@ internal fun TrainingLog(app: FitApp) {
             }
         }
     }
-    if (confirm) Confirm("删除 ${ids.size} 次训练？", "移入回收站，30 天内可以恢复。", { confirm = false }) {
+    if (confirm) Confirm("删除训练记录", "删除选中的 ${ids.size} 条记录？会移到回收站，30 天内可恢复。",
+        { confirm = false }, confirmText = "删除", destructive = true) {
         confirm = false
         if (!busy) {
             busy = true
@@ -243,8 +244,8 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
             }
         }
     }
-    if (cancel) Confirm("放弃修改？", "未保存的修改将丢失。", { cancel = false }) { cancel = false; edit = false }
-    if (remove) Confirm("删除这次训练？", "移入回收站，30 天内可恢复。", { remove = false }) {
+    if (cancel) Confirm("放弃修改？", "未保存的修改将丢失。", { cancel = false }, "放弃", true) { cancel = false; edit = false }
+    if (remove) Confirm("删除这次训练？", "移入回收站，30 天内可恢复。", { remove = false }, "删除", true) {
         remove = false
         if (!busy) {
             busy = true

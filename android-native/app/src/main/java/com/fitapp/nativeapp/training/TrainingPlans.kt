@@ -222,14 +222,18 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
                 }
                 Glass {
                     plan.moves.forEachIndexed { i, m ->
-                        if (i > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
-                        Line {
-                            Num((i+1).toString(), size = 13, color = Muted)
-                            Column(Modifier.weight(1f)) {
-                                Label(m.name, bold = true)
+                        Line(Modifier.heightIn(min = 61.dp)) {
+                            Num((i+1).toString(), Modifier.width(20.dp), size = 13, color = Muted)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Line {
+                                    Label(m.name, Modifier.weight(1f, fill = false), bold = true)
+                                    m.circuit?.let {
+                                        Label("循环${cycleLabel(it)}", Modifier.background(Tint, CircleShape)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp), size = 11, color = Muted)
+                                    }
+                                }
                                 Label(m.targets(), color = Muted, size = 13)
                             }
-                            m.circuit?.let { Label("循环 ${cycleLabel(it)}", color = Muted, size = 13) }
                         }
                     }
                 }
@@ -237,7 +241,9 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
                     request(Workout(plan.name, 0L, plan.moves.map { it.asSessionMove() }, plan.id, previousVolume = comparison))
                 }
             }
-            Chip("先不练", modifier = Modifier.fillMaxWidth(), onClick = ::closePreview)
+            androidx.compose.material3.TextButton(onClick = ::closePreview, modifier = Modifier.fillMaxWidth()) {
+                Label("先不练", color = Muted)
+            }
         }
     } else if (starting) {
         Sheet("选择训练计划", { app.back() }) { choices() }

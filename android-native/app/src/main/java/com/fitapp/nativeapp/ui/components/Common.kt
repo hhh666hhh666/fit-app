@@ -11,6 +11,10 @@ import androidx.compose.material3.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -298,8 +302,7 @@ private val LocalListPosition = staticCompositionLocalOf<ListPosition?> { null }
     ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
         shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=Sky,scrimColor=Ink.copy(alpha=.32f),
         dragHandle = {
-            if (header == null) BottomSheetDefaults.DragHandle()
-            else Box(Modifier.padding(vertical = 9.dp).size(38.dp, 4.dp).background(LineColor, CircleShape))
+            Box(Modifier.padding(vertical = 9.dp).size(38.dp, 4.dp).background(Tint, CircleShape))
         }) {
         SheetUploads()
         val limit = LocalConfiguration.current.screenHeightDp.dp * when {
@@ -322,8 +325,33 @@ private val LocalListPosition = staticCompositionLocalOf<ListPosition?> { null }
     }
 }
 
-@Composable fun Confirm(title:String,message:String,onDismiss:()->Unit,onConfirm:()->Unit) {
-    AlertDialog(onDismissRequest=onDismiss,title={Label(title,size=20,bold=true)},
-        text={Label(message)},confirmButton={TextButton(onClick=onConfirm){Label("确认",color=Deep,bold=true)}},
-        dismissButton={TextButton(onClick=onDismiss){Label("取消",color=Muted)}})
+@Composable fun Confirm(
+    title: String, message: String, onDismiss: () -> Unit,
+    confirmText: String = "确认", destructive: Boolean = false, onConfirm: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setDimAmount(.32f) }
+        Column(Modifier.padding(horizontal = 29.dp, vertical = 16.dp).widthIn(max = 420.dp)
+            .fillMaxWidth().background(CanvasBottom, FitRound).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                    lineHeight = 25.sp, textAlign = TextAlign.Center)
+                Text(message, color = Muted, fontSize = 15.sp, lineHeight = 23.sp,
+                    textAlign = TextAlign.Center)
+            }
+            Spacer(Modifier.height(10.dp))
+            Line(Modifier.fillMaxWidth()) {
+                val button = Modifier.weight(1f).heightIn(min = 48.dp).border(1.dp, LineColor, CircleShape)
+                TextButton(onClick = onDismiss, modifier = button) { Label("取消") }
+                TextButton(onClick = onConfirm, modifier = button) {
+                    Label(confirmText, color = if (destructive) Danger else Deep, bold = true)
+                }
+            }
+        }
+    }
 }
