@@ -1,6 +1,7 @@
 package com.fitapp.nativeapp
 
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import android.net.Uri
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -535,6 +536,80 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun dietHistoryRetainsAllFiveMetricsAtBothZoomLimits() = fixture {
+        val today = main {
+            val food = (get("/foods?lite=1&limit=1&offset=0") as Arr).getJSONObject(0)
+            post("/diet/meals", mealPayload(food, 50.0, day.minusDays(399).toString(), "breakfast", "", false))
+            post("/diet/water/drinks", json("date" to day.toString(), "ml" to 375, "time" to "08:00"))
+            val days = (get("/diet/trend") as Obj).arr("days").objects()
+            check(days.size == 400 && days.last().getInt("water") == 375)
+            go("diet")
+            day
+        }
+        waitForLabel("今天吃了")
+        ui.onNodeWithText("趋势").performClick()
+        waitForLabel("全屏")
+        ui.onNodeWithText("全屏").performClick()
+        val dialog = ui.onNode(isDialog())
+        fun zoom(start: Float, end: Float) {
+            dialog.performTouchInput {
+                down(0, percentOffset(.6f - start, .55f))
+                down(1, percentOffset(.6f + start, .55f))
+                for (i in 1..12) {
+                    val distance = start + (end - start) * i / 12
+                    updatePointerTo(0, percentOffset(.6f - distance, .55f))
+                    updatePointerTo(1, percentOffset(.6f + distance, .55f))
+                    move()
+                }
+                up(1)
+                up(0)
+            }
+        }
+        fun assertSpan(expected: Int) {
+            val dates = ui.onAllNodes(hasAnyAncestor(isDialog()) and SemanticsMatcher("日期") {
+                it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
+                    ?.singleOrNull()?.text?.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) == true
+            }).fetchSemanticsNodes().map {
+                java.time.LocalDate.parse(it.config[androidx.compose.ui.semantics.SemanticsProperties.Text].single().text)
+            }
+            Assert.assertEquals(3, dates.size)
+            Assert.assertEquals(expected.toLong(), dates.max().toEpochDay() - dates.min().toEpochDay() + 1)
+            check(dates.max() <= today)
+        }
+        listOf("热量", "蛋白", "碳水", "脂肪", "饮水").forEach { metric ->
+            ui.onNode(hasText(metric) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+            repeat(3) { zoom(.23f, .025f) }
+            assertSpan(365)
+            if (metric == "饮水") capture("diet-365")
+            repeat(3) { zoom(.025f, .23f) }
+            assertSpan(3)
+        }
+        capture("diet-3")
+    }
+
+    @Test fun dietWaterButtonsAffectOnlyTheLastDrinkOfTheSelectedDate() = fixture {
+        main {
+            saveWaterStep(375)
+            post("/diet/water/drinks", json("date" to day.minusDays(1).toString(), "ml" to 100, "time" to "08:00"))
+            go("diet")
+        }
+        waitForLabel("每次 375 ml")
+        val undo = ui.onNodeWithContentDescription("撤销最后一笔饮水")
+        undo.assertIsNotEnabled()
+        capture("diet-today")
+        ui.onNodeWithContentDescription("增加 375 ml 饮水").performScrollTo().performClick()
+        waitForLabel("1 笔 ›")
+        ui.onNodeWithText("1 笔 ›").performScrollTo().performClick()
+        waitForLabel("375 ml")
+        undo.assertIsEnabled().performScrollTo().performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("375 ml").fetchSemanticsNodes().isEmpty() }
+        undo.assertIsNotEnabled()
+        main {
+            check((get("/diet?date=$day") as Obj).obj("water").getInt("ml") == 0)
+            check((get("/diet?date=${day.minusDays(1)}") as Obj).obj("water").getInt("ml") == 100)
+        }
+    }
+
     @Test fun dietExplainsEnergyWithoutConfusingItWithTheIntakeGoal() = fixture {
         main {
             put("/profile", json("sex" to "male", "birthDate" to day.minusYears(30).withDayOfYear(1).toString(),
@@ -546,7 +621,16 @@ class LocalRoundTripTest {
         }
         waitForLabel("怎么算的")
         ui.onNodeWithText("还差 1850").assertIsDisplayed()
-        ui.onNodeWithText("消耗 2016 · 缺口 2016").assertIsDisplayed()
+        ui.onNodeWithText("今日消耗 2016 · 缺口 2016").assertIsDisplayed()
+        ui.onNodeWithContentDescription("后一天").assertIsNotEnabled()
+        ui.onNodeWithContentDescription("前一天").performClick()
+        val missing = "这天之前还没量过体重，算不出消耗"
+        waitForLabel(missing)
+        ui.onNodeWithText(missing).assertIsDisplayed().assertHasNoClickAction()
+        ui.onNodeWithText("去补全").assertDoesNotExist()
+        capture("diet-history")
+        ui.onNodeWithText("回今天").performClick()
+        waitForLabel("怎么算的")
         ui.onNodeWithText("怎么算的").performClick()
         ui.onNodeWithText("每日消耗怎么算").assertIsDisplayed()
         ui.onNodeWithText("70 kg · 180 cm · 30 岁").assertIsDisplayed()
@@ -562,7 +646,7 @@ class LocalRoundTripTest {
                 mapOf("targetKcal" to "1850", "targetProtein" to "125", "targetWater" to "2100")))
             go("diet")
         }
-        waitForLabel("目标")
+        waitForLabel("今天吃了")
         ui.onNodeWithText("趋势").performClick()
         waitForLabel("目标 1850 大卡")
         ui.onNodeWithText("目标 1850 大卡").assertIsDisplayed()

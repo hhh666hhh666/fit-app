@@ -42,21 +42,28 @@ internal fun DietPage(app: FitApp, arg: String) {
     }) {
         if (!trend) {
             CountBar(app)
-            Line {
-                Chip("‹") { picked = date.minusDays(1).toString() }
-                val label = if (date == app.day) "今天" else "周${"一二三四五六日"[date.dayOfWeek.value - 1]}"
-                Label("${date.monthValue}月${date.dayOfMonth}日 · $label", Modifier.weight(1f).clickable {
-                    DatePickerDialog(context, { _, y, m, d ->
-                        picked = LocalDate.of(y, m + 1, d).takeIf { it != app.day }?.toString()
-                    }, date.year, date.monthValue - 1, date.dayOfMonth).apply {
-                        datePicker.maxDate = System.currentTimeMillis()
-                        show()
-                    }
-                }, bold = true)
-                if (date < app.day) {
-                    Chip("今天") { picked = null }
-                    Chip("›") { picked = date.plusDays(1).takeIf { it != app.day }?.toString() }
+            val today = date == app.day
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.glassFrame(CircleShape).heightIn(min = 40.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.ChevronLeft, "前一天", Modifier.size(40.dp)
+                        .clickable { picked = date.minusDays(1).toString() }.padding(10.dp), tint = Ink)
+                    val week = "一二三四五六日"[date.dayOfWeek.value - 1]
+                    Label("${date.monthValue}月${date.dayOfMonth}日 · 周$week", Modifier.clickable {
+                        DatePickerDialog(context, { _, y, m, d ->
+                            picked = LocalDate.of(y, m + 1, d).takeIf { it != app.day }?.toString()
+                        }, date.year, date.monthValue - 1, date.dayOfMonth).apply {
+                            datePicker.maxDate = System.currentTimeMillis()
+                            show()
+                        }
+                    }.padding(vertical = 8.dp), size = 14, bold = true)
+                    Icon(Icons.Rounded.ChevronRight, "后一天", Modifier.size(40.dp)
+                        .clickable(enabled = !today) {
+                            picked = date.plusDays(1).takeIf { it != app.day }?.toString()
+                        }.padding(10.dp), tint = if (today) Muted.copy(alpha = .4f) else Ink)
                 }
+                if (!today) Label("回今天", Modifier.clickable { picked = null }.padding(8.dp), 13, Accent)
             }
         }
         // 切到趋势时保留当天目标。趋势单独加载，即使当天数据失败也能查看历史。
@@ -65,8 +72,12 @@ internal fun DietPage(app: FitApp, arg: String) {
             if (!trend) {
                 EnergyCard(app, day, date == app.day)
                 MealsCard(app, day, date == app.day) { entry = it }
-                Glass { WaterControls(app, date.toString(), day.obj("water")) }
-                Chip("食物库") { app.go("foods") }
+                Glass(verticalInset = 18.dp) { WaterControls(app, date.toString(), day.obj("water")) }
+                FoodStrip {
+                    Chip("食物库") { app.go("foods") }
+                    Chip("目标") { app.go("settings") }
+                    if (date == app.day) Chip("边吃边数") { app.go("eat-count") }
+                }
             }
         }
         if (trend) DietTrends(app, targets)
@@ -106,7 +117,7 @@ fun DietEntry(app: FitApp, date: String, meal: String, onDismiss: () -> Unit) {
 
 @Composable
 private fun IntakeBar(fraction: Double, color: Color, modifier: Modifier) {
-    Box(modifier.height(7.dp).clip(CircleShape).background(LineColor)) {
+    Box(modifier.height(10.dp).clip(CircleShape).background(LineColor)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0.0, 1.0).toFloat()).clip(CircleShape).background(color))
     }
 }
@@ -146,14 +157,16 @@ private fun EnergyCard(app: FitApp, day: Obj, today: Boolean) {
     val energy = day.obj("energy")
     var detail by remember { mutableStateOf(false) }
     Glass {
-        Line {
-            Label(if (today) "今天吃了" else "这天吃了", Modifier.weight(1f), size = 18, bold = true)
-            if (target > 0) Label(if (target >= kcal) "还差 ${(target - kcal).foodNumber(0)}" else "超出 ${(kcal - target).foodNumber(0)}", color = Muted)
-        }
-        Line {
-            Num(kcal.foodNumber(0), size = 36)
-            Label("/ ${target.foodNumber(0)} 大卡", Modifier.weight(1f), color = Muted)
-            Chip("目标") { app.go("settings") }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Line {
+                Label(if (today) "今天吃了" else "这天吃了", Modifier.weight(1f), size = 16, bold = true)
+                if (target > 0) Label(if (target >= kcal) "还差 ${(target - kcal).foodNumber(0)}" else "超出 ${(kcal - target).foodNumber(0)}", color = Muted)
+            }
+            Line {
+                Num(kcal.foodNumber(0), Modifier.alignByBaseline(), size = if (compactForm()) 34 else 40)
+                Label("/ ${if (target > 0) target.foodNumber(0) else "--"} 大卡",
+                    Modifier.weight(1f).alignByBaseline(), color = Muted)
+            }
         }
         IntakeBar(if (target > 0) kcal / target else 0.0, Accent, Modifier.fillMaxWidth())
         if (energy.optBoolean("complete")) {
@@ -163,15 +176,22 @@ private fun EnergyCard(app: FitApp, day: Obj, today: Boolean) {
                 gap < 0 -> "盈余 ${abs(gap).foodNumber(0)}"
                 else -> "收支平衡"
             }
-            Line {
-                Label("消耗 ${energy.amount("totalKcal", 0)} · $description", Modifier.weight(1f), size = 13)
+            Line(Modifier.heightIn(min = 40.dp)) {
+                val period = if (today) "今日" else "当日"
+                Label("${period}消耗 ${energy.amount("totalKcal", 0)} · $description", Modifier.weight(1f), size = 13)
                 Label("怎么算的", Modifier.clickable { detail = true }, size = 13, color = Accent)
             }
         } else {
-            Label(if (energy.str("missing") == "weight") "缺少当日或更早的体重，去记录 ›" else "补全身体档案后计算消耗 ›",
-                Modifier.clickable { app.go("body") }, size = 13, color = Muted)
+            val beforeFirstWeight = !today && energy.str("missing") == "weight"
+            val link = if (beforeFirstWeight) Modifier else Modifier.clickable { app.go("body") }
+            Line(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Frost)
+                .then(link).heightIn(min = 40.dp).padding(horizontal = 11.dp, vertical = 7.dp)) {
+                Label(if (beforeFirstWeight) "这天之前还没量过体重，算不出消耗" else "档案没填完，暂时算不出今日消耗",
+                    Modifier.weight(1f), size = 13, color = Muted)
+                if (!beforeFirstWeight) Label("去补全", size = 13)
+            }
         }
-        NutrientRows(day)
+        Box(Modifier.padding(top = 5.dp)) { NutrientRows(day) }
     }
     if (detail) Sheet("每日消耗怎么算", { detail = false }) {
         Label("按 Mifflin-St Jeor 公式估算基础代谢。体重取当日结束前最后一次记录。")
@@ -187,9 +207,8 @@ private fun EnergyCard(app: FitApp, day: Obj, today: Boolean) {
 @Composable
 private fun MealsCard(app: FitApp, day: Obj, today: Boolean, open: (String) -> Unit) {
     val photos = day.arr("photoMeals").texts()
-    Glass {
+    Glass(verticalInset = 11.dp) {
         mealNames.entries.forEachIndexed { index, (key, name) ->
-            if (index > 0) FoodRule()
             val meal = day.dayMeal(key)
             val items = meal.arr("items").objects()
             val time = meal.str("firstTime").takeIf(String::isNotEmpty)?.plus(" · ").orEmpty()
@@ -197,16 +216,15 @@ private fun MealsCard(app: FitApp, day: Obj, today: Boolean, open: (String) -> U
             Line(Modifier.fillMaxWidth().combinedClickable(
                 onClick = { open(key) },
                 onLongClick = { if (today) app.go("eat-count", arg = key) else app.toast("边吃边数只记今天") }
-            ).padding(vertical = 6.dp)) {
+            ).padding(vertical = 6.4.dp)) {
                 FitIcon(Glyph.entries[index+6],MealInks[index],Modifier.size(38.dp)
                     .background(MealTints[index],androidx.compose.foundation.shape.RoundedCornerShape(11.dp)).padding(8.dp))
-                Label(name,Modifier.weight(1f),bold=true)
+                Label(name, Modifier.weight(1f), size = 14, bold = true)
                 if (key in photos) Icon(Icons.Rounded.Photo, "照片", Modifier.size(15.dp), tint = Muted)
                 Label(if (items.isEmpty()) "未记录" else "$time${items.size} 项 · $amount 大卡", size = 13, color = Muted)
-                Label("›", size = 20, color = Muted)
+                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(15.dp), tint = Muted)
             }
         }
-        if (today) Chip("边吃边数") { app.go("eat-count") }
     }
 }
 
@@ -237,19 +255,38 @@ private fun WaterControls(app: FitApp, date: String, water: Obj, show: Boolean =
     }
     NutritionLoad(app, "waterSettings", request = { app.get("/settings") as Obj }) { settings ->
         val step = settings.optInt("waterStepMl", 250)
+        val compact = compactForm()
         Line {
-            Column(Modifier.weight(1f).clickable { expanded = !expanded }) {
-                Label("饮水   ${drinks.size} 笔  ${if (expanded) "⌄" else "›"}", bold = true)
-                Num("${water.optInt("ml")} / ${water.amount("target", 0)} ml", size = 18)
+            if (!compact) {
+                FitIcon(Glyph.Water, MealInks[4], Modifier.align(Alignment.Top).size(38.dp)
+                    .background(MealTints[4], RoundedCornerShape(11.dp)).padding(8.dp))
             }
-            Chip("−") { last?.let { execute { app.delete("/diet/water/drinks/${it.getLong("id")}") } } }
-            Chip("＋", true) {
-                execute { app.post("/diet/water/drinks", json("date" to date, "ml" to step, "time" to mealClock())) }
+            Column(Modifier.weight(1f).padding(start = if (compact) 0.dp else 3.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val toggle = if (drinks.isEmpty()) Modifier else Modifier.clickable { expanded = !expanded }
+                Column(toggle.fillMaxWidth()) {
+                    Line {
+                        Label("饮水", size = 13, color = Muted)
+                        if (drinks.isNotEmpty()) Label("${drinks.size} 笔 ${if (expanded) "⌄" else "›"}", size = 13)
+                    }
+                    val goal = water.optInt("target").takeIf { it > 0 }?.toString() ?: "--"
+                    Line {
+                        Num(water.optInt("ml").toString(), Modifier.alignByBaseline(), size = 24)
+                        Label("/ $goal ml", Modifier.alignByBaseline(), size = 13, color = Muted)
+                    }
+                }
+                if (newStep == null) Label("每次 $step ml", Modifier.clickable { newStep = step.toString() }, 13, Ink, true)
             }
+            Icon(Icons.Rounded.Remove, "撤销最后一笔饮水", Modifier.size(44.dp).clip(CircleShape).background(Tint)
+                .clickable(enabled = !busy && last != null) {
+                    last?.let { execute { app.delete("/diet/water/drinks/${it.getLong("id")}") } }
+                }.padding(11.dp), tint = if (last != null) Ink else Muted)
+            Icon(Icons.Rounded.Add, "增加 $step ml 饮水", Modifier.size(44.dp).clip(CircleShape).background(MealTints[4])
+                .clickable(enabled = !busy) {
+                    execute { app.post("/diet/water/drinks", json("date" to date, "ml" to step, "time" to mealClock())) }
+                }.padding(11.dp), tint = MealInks[4])
         }
-        if (newStep == null) {
-            Label("每次 $step ml  ·  点此调整", Modifier.clickable { newStep = step.toString() }, 13, Water)
-        } else Line {
+        if (newStep != null) Line {
             Field(newStep.orEmpty(), { newStep = it }, "10–2000 ml", Modifier.weight(1f), true)
             Action("保存", enabled = !busy && (newStep?.toIntOrNull() ?: 0) in 10..2000) {
                 val n = newStep?.toIntOrNull() ?: return@Action
