@@ -30,7 +30,7 @@ internal fun FoodLibrary(app: FitApp) {
     var dialog by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<Obj?>(null) }
     var combo by remember { mutableStateOf<Obj?>(null) }
-    Page(app, if (combos) "食物组合" else "食物库", actions = {
+    Page(app, if (combos) "食物组合" else "食物库", restoreList = true, actions = {
         Chip(if (combos) "＋ 新建" else "＋ 新增") { if (combos) combo = Obj() else app.go("food-edit") }
     }) {
         Segments(listOf("食物","组合"),if(combos)1 else 0,Modifier.fillMaxWidth()) { combos=it==1 }

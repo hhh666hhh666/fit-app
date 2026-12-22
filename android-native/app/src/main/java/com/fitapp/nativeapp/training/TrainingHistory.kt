@@ -61,7 +61,7 @@ internal fun TrainingLog(app: FitApp) {
         amount = 50
     }
     BackHandler(ids.isNotEmpty()) { ids = emptySet() }
-    Page(app, "训练日志", back = false, actions = {
+    Page(app, "训练日志", restoreList = true, back = false, actions = {
         if (ids.isNotEmpty()) {
             Chip("取消") { ids = emptySet() }
             Chip("删除 ${ids.size}") { confirm = true }

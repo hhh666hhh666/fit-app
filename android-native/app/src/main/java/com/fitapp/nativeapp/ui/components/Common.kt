@@ -22,6 +22,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.saveable.Saver
 
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -174,9 +176,47 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
     }
 }
 
+// A loading placeholder can clamp a restored ScrollState to zero before the list arrives.
+private class ListPosition(val target: Int = 0) {
+    val scroll = ScrollState(0)
+    var loading by mutableIntStateOf(0)
+    var restoring = target > 0
+
+    companion object {
+        val saver = Saver<ListPosition, Int>(
+            save = { if (it.restoring && it.scroll.value == 0) it.target else it.scroll.value },
+            restore = { ListPosition(it) }
+        )
+    }
+}
+
+private val LocalListPosition = staticCompositionLocalOf<ListPosition?> { null }
+
+@Composable internal fun LoadingListSection() {
+    val position = LocalListPosition.current ?: return
+    DisposableEffect(position) {
+        position.loading++
+        onDispose { position.loading-- }
+    }
+}
+
+@Composable internal fun RestorableList(content: @Composable (ScrollState) -> Unit) {
+    val position = rememberSaveable(saver = ListPosition.saver) { ListPosition() }
+    val scroll = position.scroll
+    CompositionLocalProvider(LocalListPosition provides position) { content(scroll) }
+    LaunchedEffect(position) {
+        if (!position.restoring) return@LaunchedEffect
+        snapshotFlow { position.loading == 0 || scroll.value != 0 || scroll.isScrollInProgress }.first { it }
+        // Measure the final content, even when a deletion made it shorter than before.
+        withFrameNanos { }
+        position.restoring = false
+        if (scroll.value == 0 && !scroll.isScrollInProgress) scroll.scrollTo(position.target)
+    }
+}
+
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
                      onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,
-                     dock:(@Composable ()->Unit)?=null,showHeader:Boolean=true,headerGap:Dp=10.dp,
+                     dock:(@Composable ()->Unit)?=null,showHeader:Boolean=true,headerGap:Dp=10.dp,restoreList:Boolean=false,
                      content:@Composable ColumnScope.()->Unit) {
     val slot = remember { PageFooter() }
     Column(Modifier.fillMaxSize()) {
@@ -184,9 +224,12 @@ private val LocalPageFooter = staticCompositionLocalOf<PageFooter?> { null }
         dock?.invoke()
         CompositionLocalProvider(LocalPageFooter provides if (footer == null) slot else null) {
             Box(Modifier.weight(1f)) { Refreshable(app) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                    .padding(start=PageGutter,end=PageGutter,bottom=36.dp,top=4.dp),
-                    verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
+                @Composable fun body(scroll: ScrollState) {
+                    Column(Modifier.fillMaxSize().verticalScroll(scroll)
+                        .padding(start=PageGutter,end=PageGutter,bottom=36.dp,top=4.dp),
+                        verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
+                }
+                if (restoreList) RestorableList { body(it) } else body(rememberScrollState())
             } }
         }
         val bottom = footer ?: slot.content

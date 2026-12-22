@@ -56,6 +56,7 @@ internal fun <T : Any> NutritionLoad(
     var data by remember(app, source) { mutableStateOf<T?>(null) }
     var error by remember(app, source) { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
+    if (data == null && error == null) LoadingListSection()
     LaunchedEffect(app, app.revision, source, retry) {
         error = null
         try {

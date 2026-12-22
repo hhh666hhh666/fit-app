@@ -26,6 +26,7 @@ internal fun <T:Any> TrainingLoad(
     var retry by remember { mutableIntStateOf(0) }
     var result by remember(key, app.userId) { mutableStateOf<T?>(null) }
     var error by remember(key, app.userId) { mutableStateOf<String?>(null) }
+    if (result == null && error == null) LoadingListSection()
     LaunchedEffect(key, app.userId, app.revision, app.day, retry) {
         error = null
         try {
@@ -127,7 +128,7 @@ internal fun ExercisePicker(app: FitApp, dismiss: () -> Unit, pick: (Move) -> Un
 internal fun ExerciseLibrary(app: FitApp) {
     var adding by rememberSaveable { mutableStateOf(false) }
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    Page(app, "动作库", actions = { Chip("＋ 新增") { adding = true } },
+    Page(app, "动作库", restoreList = true, actions = { Chip("＋ 新增") { adding = true } },
         onBack = { dispatcher?.onBackPressed() ?: app.back() }) {
         ExerciseList(app)
     }

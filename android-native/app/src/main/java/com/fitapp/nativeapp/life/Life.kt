@@ -76,6 +76,7 @@ internal fun <T : Any> LoadLife(
     var retry by remember { mutableIntStateOf(0) }
     val revision = app.revision
     val owner = app.userId
+    if (value == null && error == null) LoadingListSection()
     LaunchedEffect(owner, key, revision, retry) {
         error = null
         try {

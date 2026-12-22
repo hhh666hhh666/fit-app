@@ -40,7 +40,7 @@ internal fun DiaryList(app:FitApp) {
         if(selected.isEmpty()) app.back() else selected=emptySet()
     }
     BackHandler(selected.isNotEmpty()) { leave() }
-    Page(app,"日记",onBack=::leave,actions={
+    Page(app,"日记", restoreList = true, onBack=::leave,actions={
         if(selected.isNotEmpty()) Chip("取消") { selected=emptySet() }
         else if (q.isBlank()) {
             Line(Modifier.heightIn(min = 54.dp)) {

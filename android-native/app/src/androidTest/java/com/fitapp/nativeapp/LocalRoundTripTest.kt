@@ -47,6 +47,37 @@ class LocalRoundTripTest {
         ui.waitUntil(15000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    private fun checkListReturn(route: String, url: String, detail: String) {
+        val item = main { (get(url) as Arr).objects()[20] }
+        val name = item.getString("name")
+        main { go(route) }
+        waitForLabel(name)
+        ui.onNodeWithText(name).performScrollTo().assertIsDisplayed()
+        val before = ui.onNodeWithText(name).getUnclippedBoundsInRoot().top
+        val instance = main { stack.last().instance }
+        main { go(detail, item.getLong("id")) }
+        ui.waitForIdle()
+        waitForLabel(if (detail == "exercise-detail") "动作详情" else "食物详情")
+        ui.waitForIdle()
+        main { back() }
+        waitForLabel(if (route == "library") "动作库" else "食物库")
+        ui.waitForIdle()
+        waitForLabel(name)
+        ui.waitForIdle()
+        check(main { stack.last().instance } == instance)
+        ui.onNodeWithText(name).assertIsDisplayed()
+        val after = ui.onNodeWithText(name).getUnclippedBoundsInRoot().top
+        check(kotlin.math.abs((before - after).value) <= 1f) { "$route $before -> $after" }
+    }
+
+    @Test fun exerciseListKeepsPositionAfterDetails() = fixture {
+        checkListReturn("library", "/exercises", "exercise-detail")
+    }
+
+    @Test fun foodListKeepsPositionAfterDetails() = fixture {
+        checkListReturn("foods", "/foods?lite=1&limit=30&offset=0&q=", "food-detail")
+    }
+
     @Test fun previewCancellationLeavesThePlanIntact()=fixture {
         main {
             val exercise = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }

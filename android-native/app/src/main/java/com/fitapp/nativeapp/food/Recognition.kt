@@ -23,7 +23,7 @@ private fun Obj.costLabel(field: String) = if (isNull(field)) "未计价" else "
 @Composable
 internal fun RecognitionHistory(app: FitApp) {
     var page by rememberSaveable { mutableIntStateOf(0) }
-    Page(app, "识别记录", actions = { Chip("用量统计") { app.go("recognition-log/stats") } }) {
+    Page(app, "识别记录", restoreList = true, actions = { Chip("用量统计") { app.go("recognition-log/stats") } }) {
         NutritionLoad(app, "usage", request = { app.get("/food-recognition/usage") as Obj }) { u ->
             Glass {
                 Label("累计用量 · 含调用失败", color = Muted)
