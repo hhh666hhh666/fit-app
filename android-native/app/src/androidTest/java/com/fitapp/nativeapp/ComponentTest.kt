@@ -268,6 +268,21 @@ class ComponentTest {
         Assert.assertEquals(3, window().count())
     }
 
+    @Test fun repeatedTrendLookupsRetainPrecisionAndChangingTheUnitReplacesReadouts() {
+        val values = listOf(-0f, Float.NaN, .0000125f, 12345678f, 78.125f)
+        val readings = TrendReadouts(values, " kg")
+        Assert.assertEquals(listOf("0 kg", "—", "0.0000125 kg", "12345678 kg", "78.125 kg"),
+            values.indices.map { readings[it] })
+        val first = readings[4]
+        Assert.assertSame(first, readings[4])
+        var unit by mutableStateOf(" kg")
+        ui.setContent { FitTheme { Trend(values, Modifier.height(180.dp), unit = unit) } }
+        ui.onNodeWithText("78.125 kg").assertIsDisplayed()
+        ui.runOnIdle { unit = " g" }
+        ui.onNodeWithText("78.125 kg").assertDoesNotExist()
+        ui.onNodeWithText("78.125 g").assertIsDisplayed()
+    }
+
     @Test fun trendLabelsFollowVisibleDataAndIgnoreMissingValues() {
         var values by mutableStateOf(listOf(999f,72.5f,68f)+List(28){Float.NaN})
         ui.setContent { FitTheme { Trend(values,Modifier.height(180.dp),unit=" kg") } }

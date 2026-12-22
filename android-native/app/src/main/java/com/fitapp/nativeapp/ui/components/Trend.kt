@@ -67,8 +67,21 @@ private suspend fun PointerInputScope.trendGestures(
     }
 }
 
-private fun trendLabel(value:Float,unit:String) =
-    value.toString().toBigDecimal().stripTrailingZeros().toPlainString()+unit
+private fun trendLabel(value: Float, unit: String): String {
+    if (!value.isFinite()) return "—"
+    if (value == 0f) return "0$unit"
+    val raw = value.toString()
+    val number = if ('E' in raw) raw.toBigDecimal().stripTrailingZeros().toPlainString()
+                 else raw.removeSuffix(".0")
+    return number + unit
+}
+
+// Keep only the inspected points, bounded by the largest zoom window.
+internal class TrendReadouts(private val values: List<Float>, private val unit: String) {
+    private val cache = android.util.LruCache<Int, String>(365)
+    operator fun get(index: Int): String = cache[index]
+        ?: trendLabel(values[index], unit).also { cache.put(index, it) }
+}
 
 @Composable
 fun Trend(
@@ -77,6 +90,7 @@ fun Trend(
     inlineHint: Boolean = true
 ) {
     if(values.none { it.isFinite() }){ Label("暂无记录",modifier,color=Muted); return }
+    val readouts = remember(values, unit) { TrendReadouts(values, unit) }
     var span by remember(values){mutableFloatStateOf(values.size.coerceAtMost(30).toFloat())}
     var end by remember(values){mutableFloatStateOf(values.size.toFloat())}
     var cursor by remember(values){mutableIntStateOf(values.lastIndex)}
@@ -99,7 +113,7 @@ fun Trend(
         Line(Modifier.graphicsLayer()) {
             val at = selected()
             Label(labels.getOrNull(at) ?: "第 ${at+1} 项",size=12,color=Muted)
-            Num(if(values[at].isFinite()) trendLabel(values[at],unit) else "—",size=17)
+            Num(readouts[at],size=17)
             if (inlineHint) {
                 Spacer(Modifier.weight(1f))
                 Label("双指缩放 · 拖动查看",size=11,color=Muted)
