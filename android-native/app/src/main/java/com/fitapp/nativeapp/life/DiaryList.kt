@@ -25,8 +25,8 @@ internal fun DiaryList(app:FitApp) {
     var date by rememberSaveable { mutableStateOf(now.toString()) }
     val month=YearMonth.parse(date)
     var q by rememberSaveable { mutableStateOf("") }
-    var page by rememberSaveable { mutableIntStateOf(0) }
-    var selected by remember { mutableStateOf(setOf<Long>()) }
+    var selecting by remember(app.userId) { mutableStateOf(false) }
+    var selected by remember(app.userId) { mutableStateOf(setOf<Long>()) }
     var confirm by remember { mutableStateOf(false) }
     var photos by remember { mutableStateOf(false) }
     var hasDraft by remember { mutableStateOf(false) }
@@ -36,69 +36,72 @@ internal fun DiaryList(app:FitApp) {
         catch (e:CancellationException) { throw e }
         catch (_:Exception) { app.toast("无法读取本机草稿") }
     }
-    fun leave() {
-        if(selected.isEmpty()) app.back() else selected=emptySet()
+    fun cancelSelection() {
+        selected = emptySet()
+        selecting = false
+        confirm = false
     }
-    BackHandler(selected.isNotEmpty()) { leave() }
+    fun leave() {
+        if (selecting) cancelSelection() else app.back()
+    }
+    BackHandler(selecting) { leave() }
     Page(app,"日记", restoreList = true, onBack=::leave,actions={
-        if(selected.isNotEmpty()) Chip("取消") { selected=emptySet() }
-        else if (q.isBlank()) {
+        if (!selecting && q.isBlank()) {
             Line(Modifier.heightIn(min = 54.dp)) {
                 Row(Modifier.glassFrame(CircleShape, FloatFrost),
                     verticalAlignment = Alignment.CenterVertically) {
                     Label("‹", Modifier.semantics { contentDescription = "上个月" }
-                        .clickable { date=month.minusMonths(1).toString(); page=0 }
+                        .clickable { date=month.minusMonths(1).toString() }
                         .padding(horizontal=14.dp, vertical=7.dp), size=18)
                     Num("${month.year}年${month.monthValue}月",size=14)
                     val canAdvance = month < now
                     Label("›", Modifier.semantics { contentDescription = "下个月" }
-                        .clickable(enabled = canAdvance) { date=month.plusMonths(1).toString(); page=0 }
+                        .clickable(enabled = canAdvance) { date=month.plusMonths(1).toString() }
                         .padding(horizontal=14.dp, vertical=7.dp), size=18,
                         color=if(canAdvance) Ink else Muted.copy(alpha=.48f))
                 }
             }
         }
     }) {
-        if (selected.isEmpty()) PageAction("写一篇") { app.go("diary-entry") }
-        if(selected.isEmpty() && (hasDraft || writing?.dirty==true)) Glass(onClick={app.go("diary-entry")}) {
+        if (!selecting) PageAction("写一篇") { app.go("diary-entry") }
+        if(!selecting && (hasDraft || writing?.dirty==true)) Glass(onClick={app.go("diary-entry")}) {
             Label("继续上次未保存的日记  ›",color=Accent,bold=true)
         }
-        Field(q,{q=it; selected=emptySet(); page=0},"搜索全部日记",Modifier.fillMaxWidth())
-        LoadLife(app, Triple(date,q,page),{
-            if(q.isNotBlank()) delay(250)
-            (app.get("/diary?month=$month&keyword=${Uri.encode(q.trim())}&limit=21&offset=${page*20}") as Arr).objects()
+        Field(q, { q = it; cancelSelection() }, "搜索全部日记", Modifier.fillMaxWidth())
+        PagedRecords(app, date to q, 20, { offset ->
+            if (q.isNotBlank() && offset == 0) delay(250)
+            (app.get("/diary?month=$month&keyword=${Uri.encode(q.trim())}&limit=21&offset=$offset") as Arr).objects()
         }) { rows ->
-            val visible=rows.take(20).mapTo(mutableSetOf()) { it.getLong("id") }
+            val visible = rows.mapTo(mutableSetOf()) { it.getLong("id") }
             LaunchedEffect(rows) {
-                if(!visible.containsAll(selected)) {
-                    selected=selected.intersect(visible)
-                    confirm=false
+                if (!visible.containsAll(selected)) {
+                    selected = selected.intersect(visible)
+                    confirm = false
                 }
             }
-            if(selected.isNotEmpty()) Line {
-                Label("已选 ${selected.size} 篇",Modifier.weight(1f))
-                Chip(if(visible==selected)"取消全选" else "全选本页") {
-                    selected=if(visible==selected)emptySet() else visible
+            if (selecting) PageBottom {
+                SelectionControls(selected.size, visible.isNotEmpty() && selected.containsAll(visible),
+                    { selected = selected.toggleScope(visible) }, ::cancelSelection) {
+                    if (selected.isNotEmpty()) Chip("删除") { photos = false; confirm = true }
                 }
-                Chip("删除") { photos=false; confirm=true }
             }
             if(rows.isEmpty()) Glass {
                 Label(if(q.isBlank()) "这个月还没有写日记" else "没有搜到相关日记", color=Muted)
             }
-            rows.take(20).groupBy { it.str("writtenAt").take(10) }.forEach { (day,entries) ->
+            rows.groupBy { it.str("writtenAt").take(10) }.forEach { (day,entries) ->
                 val written=LocalDate.parse(day)
                 val year=if(written.year!=app.day.year)"${written.year}年" else ""
                 Label(year+written.calendarLabel()+" 周${WEEKDAYS[written.dayOfWeek.value-1]}",color=Muted,size=13,bold=true)
                 Glass {
                     entries.forEachIndexed { index,row ->
                         val id=row.getLong("id")
-                        val toggle={ selected=if(id in selected) selected-id else selected+id }
+                        val toggle = { selecting = true; selected = selected.toggleScope(setOf(id)) }
                         if(index>0) HorizontalDivider(color=LineColor)
                         Line(Modifier.fillMaxWidth().combinedClickable(
-                            onClick={ if(selected.isEmpty()) app.go("diary-entry",id) else toggle() },
+                            onClick={ if(!selecting) app.go("diary-entry",id) else toggle() },
                             onLongClick=toggle
                         ).padding(vertical=6.dp)) {
-                            if(selected.isNotEmpty()) Checkbox(id in selected,{toggle()})
+                            if(selecting) Checkbox(id in selected,{toggle()})
                             Num(row.str("writtenAt").drop(11).take(5),size=14,color=Muted)
                             Column(Modifier.weight(1f)) {
                                 if(row.str("title").isNotEmpty()) Label(row.str("title"),bold=true)
@@ -109,7 +112,6 @@ internal fun DiaryList(app:FitApp) {
                     }
                 }
             }
-            Pages(page,rows.size>20) { page=it; selected=emptySet() }
         }
     }
     if(confirm) Sheet("删除 ${selected.size} 篇日记？",{ confirm=false }) {
@@ -132,8 +134,7 @@ internal fun DiaryList(app:FitApp) {
             if(!confirm || selected!=ids.toSet()) return@SaveAction
             app.post("/diary/batch-delete",json("ids" to ids,"withPhotos" to withPhotos))
             confirm=false
-            page=0
-            selected=emptySet()
+            cancelSelection()
         }
     }
 }

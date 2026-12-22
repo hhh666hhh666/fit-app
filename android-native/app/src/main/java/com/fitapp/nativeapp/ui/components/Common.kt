@@ -281,6 +281,17 @@ private val LocalListPosition = staticCompositionLocalOf<ListPosition?> { null }
     }
 }
 
+@Composable
+internal fun LoadMoreAtBottom(onLoad: () -> Unit) {
+    val scroll = LocalListPosition.current?.scroll
+    val threshold = with(LocalDensity.current) { 56.dp.roundToPx() }
+    val reached by remember(scroll, threshold) {
+        derivedStateOf { scroll != null && scroll.value > 0 && scroll.maxValue - scroll.value <= threshold }
+    }
+    if (reached) LaunchedEffect(Unit) { onLoad() }
+    Chip("加载更多", modifier = Modifier.fillMaxWidth(), onClick = onLoad)
+}
+
 @Composable internal fun RestorableList(content: @Composable (ScrollState) -> Unit) {
     val position = rememberSaveable(saver = ListPosition.saver) { ListPosition() }
     val scroll = position.scroll

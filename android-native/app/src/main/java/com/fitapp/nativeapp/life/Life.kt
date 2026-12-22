@@ -99,6 +99,53 @@ internal fun <T : Any> LoadLife(
     } else Unit
 }
 
+/** Restore the loaded window after returning from details. Failed appends retain previous rows. */
+@Composable
+internal fun PagedRecords(
+    app: FitApp, filter: Any, size: Int, fetch: suspend (Int) -> List<Obj>,
+    content: @Composable (List<Obj>) -> Unit
+) {
+    val owner = app.userId
+    val revision = app.revision
+    var requested by rememberSaveable(owner, filter) { mutableIntStateOf(1) }
+    var rows by remember(owner, filter) { mutableStateOf<List<Obj>?>(null) }
+    var loaded by remember(owner, filter, revision) { mutableIntStateOf(0) }
+    var more by remember(owner, filter) { mutableStateOf(false) }
+    var error by remember(owner, filter, revision) { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    val loading = loaded < requested && !error
+    if (loading) LoadingListSection()
+    LaunchedEffect(owner, filter, revision, requested, retry) {
+        error = false
+        try {
+            var result = if (loaded == 0) emptyList() else rows.orEmpty()
+            var hasNext = if (loaded < requested) true else more
+            var page = loaded
+            while (page < requested && hasNext) {
+                val batch = fetch(page * size)
+                if (owner != app.userId || revision != app.revision) return@LaunchedEffect
+                result = (result + batch.take(size)).distinctBy { it.getLong("id") }
+                hasNext = batch.size > size
+                page++
+            }
+            rows = result
+            more = hasNext
+            loaded = page
+            if (!hasNext && page < requested) requested = page
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            error = true
+        }
+    }
+    rows?.let { content(it) }
+    when {
+        error -> Chip("加载失败，点此重试") { retry++ }
+        loading -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Wash)
+        more -> LoadMoreAtBottom { if (requested == loaded && more) requested++ }
+    }
+}
+
 @Composable
 internal fun Pages(index: Int, more: Boolean, jump: (Int) -> Unit) {
     if (index == 0 && !more) return

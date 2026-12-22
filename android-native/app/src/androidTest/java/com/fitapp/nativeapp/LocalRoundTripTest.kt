@@ -373,6 +373,34 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun diaryAppendsAtBottomAndPreservesSelectionUntilFilterChanges() = fixture {
+        main {
+            repeat(21) { i ->
+                post("/diary", json("title" to "分页日记$i", "content" to "合成样本",
+                    "writtenAt" to LocalDateTime.now().format(minuteFormat)))
+            }
+            go("diary")
+        }
+        waitForLabel("加载更多")
+        val titles = ui.onAllNodesWithText("分页日记", substring = true)
+        titles.onFirst().performTouchInput { longClick() }
+        waitForLabel("已选 1 项")
+        ui.onNodeWithText("全选").performClick()
+        waitForLabel("已选 20 项")
+        ui.onNodeWithText("加载更多").performScrollTo()
+        ui.waitUntil(15000) { titles.fetchSemanticsNodes().size == 21 }
+        ui.onNodeWithText("已选 20 项").assertIsDisplayed()
+        ui.onNodeWithText("全选").performClick()
+        waitForLabel("已选 21 项")
+        ui.onNodeWithText("取消全选").performClick()
+        waitForLabel("已选 0 项")
+        ui.onNodeWithText("全选").performClick()
+        ui.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("分页日记20")
+        waitForLabel("分页日记20")
+        ui.onNodeWithText("已选 21 项").assertDoesNotExist()
+        ui.onNodeWithText("写一篇").assertIsDisplayed()
+    }
+
     @Test fun diarySearchAndBatchDeleteCancellationPreserveBothEntries() = fixture {
         val ids = main {
             val created = listOf("山间", "湖边").map { title ->
@@ -392,7 +420,7 @@ class LocalRoundTripTest {
         ui.onNode(hasSetTextAction()).performTextClearance()
         waitForLabel("山间")
         ui.onNodeWithText("山间").performScrollTo().performTouchInput { longClick() }
-        ui.onNodeWithText("全选本页").performClick()
+        ui.onNodeWithText("全选").performClick()
         ui.onNodeWithText("删除").performClick()
         waitForLabel("删除 2 篇日记？")
         ui.onNode(isToggleable() and hasAnySibling(hasText("同时删除仅由这些日记引用的日记图片")))
