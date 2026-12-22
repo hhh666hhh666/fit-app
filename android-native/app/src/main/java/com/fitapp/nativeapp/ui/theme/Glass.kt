@@ -86,10 +86,10 @@ internal fun Modifier.skyBehindGlass() = composed {
 
 // Cache a low-resolution alpha mask per shape/size. The notch also casts a shadow on API 26–28.
 internal fun Modifier.glassShadow(shape: Shape, floating: Boolean) = composed {
-    then(remember(shape, floating) { shadowMask(shape, floating) })
+    then(remember(shape, floating) { Modifier.shadowMask(shape, floating) })
 }
 
-private fun shadowMask(shape: Shape, floating: Boolean) = Modifier.drawWithCache {
+private fun Modifier.shadowMask(shape: Shape, floating: Boolean) = drawWithCache {
     val scale = density.coerceAtLeast(1f)
     val pad = 40
     val spread = when {
