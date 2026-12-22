@@ -60,7 +60,9 @@ class HomeUiTest {
         }
         ui.onNodeWithText("＋ 记录体重").assertIsDisplayed()
         ui.onNodeWithText("本周训练").performClick()
-        ui.onNodeWithText("本周 3 次 · 本月 2 次").performScrollTo().assertIsDisplayed()
+        // The totals belong to the fixed sheet header. Only the dated rows scroll.
+        val totals = ui.onNodeWithText("本周 3 次 · 本月 2 次").assertIsDisplayed()
+        val top = totals.getUnclippedBoundsInRoot().top
         for(name in listOf("16:00 · 爬楼","14:00 · 上肢","09:00 · 跑步")) {
             ui.onNodeWithText(name).performScrollTo().assertIsDisplayed()
         }
