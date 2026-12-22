@@ -1,6 +1,9 @@
 package com.fitapp.nativeapp
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,6 +19,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 
 @Composable
+private fun AgentLink(text: String, click: () -> Unit) {
+    Label(text, Modifier.clickable(role = Role.Button, onClick = click)
+        .padding(horizontal = 4.dp, vertical = 4.dp), size = 13, color = Muted, bold = true)
+}
+
+@Composable
 internal fun AgentPage(app:FitApp) {
     val clipboard=LocalClipboardManager.current
     var action by remember { mutableStateOf("") }
@@ -24,27 +33,31 @@ internal fun AgentPage(app:FitApp) {
     var refresh by remember { mutableIntStateOf(0) }
     val origin=BuildConfig.API.removeSuffix("/api")
     Page(app,"外部 agent") {
-        Label("向自己的工具开放训练、饮食和身体数据的只读访问。不能修改数据或读取日记。",color=Muted)
+        Label("向自己的工具开放训练、饮食和身体数据的只读访问。不能修改数据或读取日记。",size=13,color=Muted)
         LoadLife(app,refresh,{ app.get("/agent/token") as Obj }) { status ->
             val exists=status.optBoolean("exists")
-            Glass {
+            Glass(verticalInset = 12.dp) {
                 Line {
                     Label("令牌",Modifier.weight(1f),bold=true)
-                    if(!busy) Chip("刷新") { refresh++ }
+                    if(!busy) AgentLink("刷新") { refresh++ }
                 }
                 Label(when {
                     !exists -> "还没有令牌"
                     status.str("lastUsedAt").isBlank() -> "已生成，尚未使用"
                     else -> "最后使用  "+status.str("lastUsedAt").replace('T',' ').take(16)
-                },color=Muted)
+                },size=14,bold=true)
                 if(exists) Label("生成于 "+status.str("createdAt").replace('T',' ').take(16),size=13,color=Muted)
                 Line {
-                    Action(if(exists) "重新生成" else "生成令牌",enabled=!busy) { action="生成" }
+                    Box(Modifier.clip(CircleShape).background(Ember)
+                        .clickable(enabled = !busy, role = Role.Button) { action = "生成" }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        Label(if (exists) "重新生成" else "生成令牌", color = Surface, size = 13, bold = true)
+                    }
                     if(exists && !busy) Chip("吊销") { action="吊销" }
                 }
             }
         }
-        if(secret.isNotEmpty()) Glass {
+        if(secret.isNotEmpty()) Glass(verticalInset = 12.dp) {
             Label("只显示这一次，离开本页后无法再查看。仅向可信工具提供。",color=Danger)
             SelectionContainer { Label(secret) }
             Line {
@@ -52,23 +65,23 @@ internal fun AgentPage(app:FitApp) {
                 Chip("隐藏") { secret="" }
             }
         }
-        Glass {
+        Glass(verticalInset = 12.dp) {
             Line {
                 Label("接口基址",Modifier.weight(1f),bold=true)
-                Chip("复制基址") { clipboard.setText(AnnotatedString(origin)); app.toast("已复制") }
+                AgentLink("复制基址") { clipboard.setText(AnnotatedString(origin)); app.toast("已复制") }
             }
             SelectionContainer { Label(origin,size=13,color=Muted) }
         }
-        Glass {
+        Glass(verticalInset = 12.dp) {
             LoadLife(app,"agent-help",{app.text("/agent/docs")}) { doc ->
                 Line {
                     Label("接口文档",Modifier.weight(1f),bold=true)
-                    Chip("复制全文") {
+                    AgentLink("复制全文") {
                         clipboard.setText(AnnotatedString("接口基址 $origin\n\n$doc"))
                         app.toast("已复制，不含令牌")
                     }
                 }
-                LifeMarkdown(app,doc)
+                LifeMarkdown(app,doc,agentGuide=true)
             }
         }
     }

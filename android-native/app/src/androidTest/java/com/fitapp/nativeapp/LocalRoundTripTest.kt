@@ -552,6 +552,22 @@ class LocalRoundTripTest {
         main { check((get("/foods/count") as Obj).optInt("mine", -1) == 0) }
     }
 
+    @Test fun agentGuideRemainsReachableWithoutGeneratingACredential() = fixture {
+        main { go("agent") }
+        waitForLabel("还没有令牌")
+        ui.onNodeWithText("刷新").performClick()
+        waitForLabel("接口文档")
+        ui.onNodeWithText("复制全文").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("鉴权").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("食物营养字段").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("复制基址").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("生成令牌").performScrollTo().performClick()
+        waitForLabel("生成令牌？")
+        ui.onNodeWithText("取消").performClick()
+        ui.onNodeWithText("复制令牌").assertDoesNotExist()
+        main { check(!(get("/agent/token") as Obj).optBoolean("exists", true)) }
+    }
+
     @Test fun agentAccessIsShownOnceAndRevokedOnTheDisposableAccount() = fixture {
         main { go("agent") }
         waitForLabel("还没有令牌")

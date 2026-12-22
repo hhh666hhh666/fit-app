@@ -116,7 +116,7 @@ internal fun refDescription(row:Obj):String {
 }
 
 @Composable
-internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false) {
+internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentGuide:Boolean=false) {
     val doc=remember(source,diary) { parseDiary(source,diary) }
     val clipboard=LocalClipboardManager.current
     var refs by remember(doc) { mutableStateOf(emptyMap<String,Obj>()) }
@@ -137,8 +137,8 @@ internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false) {
         when(block.kind) {
             "line" -> HorizontalDivider(color=LineColor)
             "code" -> SelectionContainer {
-                Text(block.body,Modifier.fillMaxWidth().background(Wash).padding(10.dp),color=Ink,
-                    fontFamily=FontFamily.Monospace,fontSize=13.sp)
+                Text(block.body,Modifier.fillMaxWidth().background(if (agentGuide) Tint else Wash).padding(10.dp),color=Ink,
+                    fontFamily=FontFamily.Monospace,fontSize=if (agentGuide) 12.sp else 13.sp)
             }
             "photo" -> Photo(app,"/${block.body}/photos/${block.key}",Modifier.fillMaxWidth().height(218.dp)
                 .clickable { app.go("photo",block.key.toLong(),block.body) })
@@ -160,7 +160,12 @@ internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false) {
                 val marked=remember(block.body) { markup(block.body) }
                 val head=block.kind=="header"
                 val quote=block.kind=="quote"
-                val size=if(head) (26-block.key.toInt()*2).coerceAtLeast(16) else 16
+                val size = when {
+                    agentGuide && head -> (20 - block.key.toInt() * 2).coerceAtLeast(14)
+                    agentGuide -> 13
+                    head -> (26 - block.key.toInt() * 2).coerceAtLeast(16)
+                    else -> 16
+                }
                 val style=TextStyle(color=if(quote) Muted else Ink,fontSize=size.sp,lineHeight=(size+8).sp,
                     fontWeight=if(head) FontWeight.Bold else FontWeight.Normal)
                 val mod=if(quote) Modifier.fillMaxWidth().background(Wash).padding(10.dp) else Modifier.fillMaxWidth()
