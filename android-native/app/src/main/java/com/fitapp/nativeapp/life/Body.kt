@@ -75,7 +75,7 @@ internal fun measuredDays(rows:List<Obj>,key:String):List<Pair<String,Float>> {
 @Composable
 internal fun BodyPage(app: FitApp, arg: String) {
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var selected by remember { mutableStateOf(setOf<Long>()) }
+    var selected by remember(app.userId) { mutableStateOf(setOf<Long>()) }
     var selecting by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     var new by rememberSaveable { mutableStateOf(arg == "new") }
@@ -143,8 +143,8 @@ internal fun BodyPage(app: FitApp, arg: String) {
             }) { rows ->
                 if (rows.isEmpty()) Label("还没有记录", color = Muted)
                 val visible=rows.take(20).mapTo(mutableSetOf()) { it.getLong("id") }
-                if(selecting && visible.isNotEmpty()) Chip(if(selected==visible) "取消全选" else "全选本页") {
-                    selected=if(selected==visible) emptySet() else visible
+                if(selecting && visible.isNotEmpty()) Chip(if(selected.containsAll(visible)) "取消全选" else "全选本页") {
+                    selected = selected.toggleScope(visible)
                 }
                 rows.take(20).forEach { row ->
                     val id = row.getLong("id")
@@ -175,7 +175,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
                         row.str("note").takeIf { it.isNotBlank() }?.let { Label(it, size = 14) }
                     }
                 }
-                Pages(page, rows.size > 20) { page = it; selected=emptySet() }
+                Pages(page, rows.size > 20) { page = it }
             }
         }
     }

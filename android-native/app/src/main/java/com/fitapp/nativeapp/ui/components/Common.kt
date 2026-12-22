@@ -125,6 +125,10 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
 @Composable internal fun compactForm() =
     LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.15f
 
+/** Toggle just the loaded page or eligible filter, leaving other selections intact. */
+internal fun Set<Long>.toggleScope(scope: Set<Long>): Set<Long> =
+    if (containsAll(scope)) this - scope else this + scope
+
 @Composable
 internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit) {
     BasicTextField(query, change, Modifier.fillMaxWidth().glassFrame(CircleShape)
