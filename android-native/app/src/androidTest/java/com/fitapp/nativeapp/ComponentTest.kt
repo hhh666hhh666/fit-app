@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.toArgb
@@ -96,6 +97,26 @@ class ComponentTest {
         Assert.assertEquals(0xffffffff.toInt(), ViewerInk.toArgb())
         Assert.assertEquals(0xff111214.toInt(), ViewerControl.toArgb())
     }
+
+    @Test fun trendCursorTracksGesturesAndDoesNotInventMissingMeasurements() {
+        val days = (1..11).map { "日期$it" }
+        val values = List(11) { if (it == 4) Float.NaN else 70f + it }
+        ui.setContent {
+            FitTheme {
+                Trend(values, Modifier.width(300.dp).height(180.dp).testTag("trend"), labels = days, unit = " kg")
+            }
+        }
+        val chart = ui.onNodeWithTag("trend")
+        chart.performTouchInput { swipe(percentOffset(.92f, .5f), percentOffset(.24f, .5f), 500) }
+        ui.onAllNodesWithText(days.last()).assertCountEquals(1)
+        chart.performTouchInput { click(percentOffset(.5f, .5f)) }
+        ui.onNodeWithText("日期5").assertIsDisplayed()
+        ui.onNodeWithText("—").assertIsDisplayed()
+        chart.performTouchInput { swipe(percentOffset(.24f, .5f), percentOffset(.98f, .5f), 600) }
+        ui.onAllNodesWithText(days.last()).assertCountEquals(2)
+        ui.onNodeWithText("—").assertDoesNotExist()
+    }
+
 
     @Test fun trendLabelsFollowVisibleDataAndIgnoreMissingValues() {
         var values by mutableStateOf(listOf(999f,72.5f,68f)+List(28){Float.NaN})

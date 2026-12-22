@@ -32,17 +32,23 @@ fun Trend(values:List<Float>,modifier:Modifier=Modifier,color:Color=Accent,label
     var span by remember(values){mutableFloatStateOf(values.size.coerceAtMost(30).toFloat())}
     var end by remember(values){mutableFloatStateOf(values.size.toFloat())}
     var cursor by remember(values){mutableIntStateOf(values.lastIndex)}
-    val count=span.roundToInt().coerceIn(1,values.size)
-    val right=end.roundToInt().coerceIn(count,values.size)
+    val count by remember(values) { derivedStateOf { span.roundToInt().coerceIn(1,values.size) } }
+    val right by remember(values) { derivedStateOf { end.roundToInt().coerceIn(count,values.size) } }
     val left=right-count
     val window=values.subList(left,right)
     val points=window.indices.filter { window[it].isFinite() }
     val low=points.minOfOrNull { window[it] } ?: 0f
     val high=points.maxOfOrNull { window[it] } ?: low
     val range=high-low
-    val at=cursor.coerceIn(left,right-1)
+    fun selected() = cursor.coerceIn(left,right-1)
+    fun point(i: Int, width: Float, height: Float) = Offset(
+        if (count == 1) width / 2 else i * width / (count - 1),
+        if (range <= 0f) height / 2 else height * (1 - (window[i] - low) / range)
+    )
     Column(modifier.fillMaxWidth().heightIn(min=125.dp)) {
-        Line { Label(labels.getOrNull(at) ?: "第 ${at+1} 项",size=12,color=Muted)
+        Line(Modifier.graphicsLayer()) {
+            val at = selected()
+            Label(labels.getOrNull(at) ?: "第 ${at+1} 项",size=12,color=Muted)
             Num(if(values[at].isFinite()) trendLabel(values[at],unit) else "—",size=17)
             Spacer(Modifier.weight(1f));Label("双指缩放 · 拖动查看",size=11,color=Muted) }
         Row(Modifier.fillMaxWidth().weight(1f)) {
@@ -62,26 +68,36 @@ fun Trend(values:List<Float>,modifier:Modifier=Modifier,color:Color=Accent,label
                     span=(old/zoom).coerceIn(minOf(3,values.size).toFloat(),minOf(365,values.size).toFloat())
                     end=(end+(span-old)*(1-pos)-pan.x*span/size.width).coerceIn(span,values.size.toFloat())
                     cursor=(end-span+pos*(span-1)).roundToInt()
-                } }) {
+                } }
+                // 游标移动只更新读数和指示线，窗口不变时复用内层的折线与渐变。
+                .graphicsLayer()
+                .drawWithContent {
+                    drawContent()
+                    if (points.isEmpty()) return@drawWithContent
+                    val at = selected()
+                    val p = point(at - left, size.width, size.height)
+                    drawLine(color.copy(.6f), Offset(p.x, 0f), Offset(p.x, size.height), 1.dp.toPx())
+                    if (values[at].isFinite()) {
+                        drawCircle(Surface, 6.dp.toPx(), p)
+                        drawCircle(color, 4.dp.toPx(), p)
+                    }
+                }
+                .graphicsLayer()) {
                 val lines=if(range>0f) 4 else 1
                 repeat(lines) {
                     val y=if(lines==1) size.height/2 else size.height*it/(lines-1)
                     drawLine(LineColor,Offset(0f,y),Offset(size.width,y),1.dp.toPx())
                 }
-                fun point(i:Int)=Offset(if(count==1) size.width/2 else i*size.width/(count-1),
-                    if(range<=0f) size.height/2 else size.height*(1-(window[i]-low)/range))
+                fun position(i: Int) = point(i, size.width, size.height)
                 val path=Path()
                 if(points.isEmpty()) return@Canvas
-                for(i in points){val p=point(i); if(i==points.first())path.moveTo(p.x,p.y) else path.lineTo(p.x,p.y)}
+                for(i in points){val p=position(i); if(i==points.first())path.moveTo(p.x,p.y) else path.lineTo(p.x,p.y)}
                 drawPath(path,color,style=Stroke(2.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
-                path.lineTo(point(points.last()).x,size.height)
-                path.lineTo(point(points.first()).x,size.height)
+                path.lineTo(position(points.last()).x,size.height)
+                path.lineTo(position(points.first()).x,size.height)
                 path.close()
-                if(points.size<32) for(i in points) drawCircle(color,2.dp.toPx(),point(i))
+                if(points.size<32) for(i in points) drawCircle(color,2.dp.toPx(),position(i))
                 drawPath(path,Brush.verticalGradient(listOf(color.copy(.2f),Color.Transparent)))
-                val p=point(at-left)
-                drawLine(color.copy(.6f),Offset(p.x,0f),Offset(p.x,size.height),1.dp.toPx())
-                if(values[at].isFinite()){drawCircle(Surface,6.dp.toPx(),p);drawCircle(color,4.dp.toPx(),p)}
             }
         }
         Line { Label(labels.getOrNull(left).orEmpty(),size=11,color=Muted)
