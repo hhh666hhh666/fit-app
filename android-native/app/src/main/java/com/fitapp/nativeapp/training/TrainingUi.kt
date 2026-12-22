@@ -128,7 +128,7 @@ internal fun ExercisePicker(app: FitApp, dismiss: () -> Unit, pick: (Move) -> Un
 internal fun ExerciseLibrary(app: FitApp) {
     var adding by rememberSaveable { mutableStateOf(false) }
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    Page(app, "动作库", restoreList = true, actions = { Chip("＋ 新增") { adding = true } },
+    Page(app, "动作库", headerGap = 6.dp, restoreList = true, actions = { Chip("＋ 新增") { adding = true } },
         onBack = { dispatcher?.onBackPressed() ?: app.back() }) {
         ExerciseList(app)
     }
@@ -172,7 +172,7 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
     var copy by remember { mutableStateOf<Obj?>(null) }
     var busy by remember { mutableStateOf(false) }
     BackHandler(selected.isNotEmpty()) { selected = emptySet() }
-    Field(search, { search = it; limit = 40 }, "搜索动作（中英文都行）", Modifier.fillMaxWidth())
+    LibrarySearch(search, "搜索动作（中英文都行）") { search = it; limit = 40 }
     TrainingLoad(app, "exercises", { (app.get("/exercises") as Arr).objects() }) { all ->
         val counts = remember(all) { all.groupingBy { it.str("muscle") }.eachCount() }
         Row(Modifier.fillMaxWidth().glassFrame(CircleShape).padding(4.dp)
@@ -183,7 +183,7 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
                 Label(if (count > 0) "$v $count" else v,
                     Modifier.clip(CircleShape).background(if (active) Surface else androidx.compose.ui.graphics.Color.Transparent)
                         .selectable(active, role = Role.Tab) { muscle = k; limit = 40 }
-                        .padding(horizontal = 13.dp, vertical = 10.dp),
+                        .padding(horizontal = 13.dp, vertical = 7.dp),
                     size = 13, color = if (active) Ink else Muted, bold = active)
             }
         }
@@ -200,7 +200,7 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
                     (e.str("name").contains(q, true) || e.str("nameEn").contains(q, true))
             }
         }
-        Glass {
+        Glass(verticalInset = 11.dp) {
             Line(Modifier.fillMaxWidth()) {
                 Label("${muscleNames[muscle] ?: "全部"} · ${matches.size} 个", size = 13, color = Muted)
                 Spacer(Modifier.weight(1f))
@@ -225,8 +225,8 @@ private fun ExerciseList(app: FitApp, pick: ((Move) -> Unit)? = null) {
                             }
                         }, onLongClick = if (editable && pick == null) toggle else null,
                         onLongClickLabel = "选择删除"
-                    ).padding(vertical = 9.dp)) {
-                    Column(Modifier.weight(1f)) {
+                    ).padding(vertical = 5.5.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Label(e.str("name"), bold = true)
                         Label(muscleNames[e.str("muscle")] ?: e.str("muscle"), size = 13, color = Muted)
                     }

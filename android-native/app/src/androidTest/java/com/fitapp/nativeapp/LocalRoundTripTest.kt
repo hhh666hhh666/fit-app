@@ -429,6 +429,10 @@ class LocalRoundTripTest {
         waitForLabel("搜索动作（中英文都行）")
         ui.onNode(hasSetTextAction()).performTextReplacement("nosuchaction123")
         waitForLabel("没有匹配的动作")
+        ui.onNodeWithText("清空").performClick()
+        waitForLabel("搜索动作（中英文都行）")
+        ui.onNodeWithText("清空").assertDoesNotExist()
+        ui.onNodeWithText("没有匹配的动作").assertDoesNotExist()
         ui.onNode(hasSetTextAction()).performTextReplacement("BENCH press")
         waitForLabel("Fixture Bench Press")
         main { back(); go("plan-edit") }

@@ -1,13 +1,6 @@
 package com.fitapp.nativeapp
 
 import android.net.Uri
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -53,19 +46,7 @@ internal fun FoodLibrary(app: FitApp) {
             }
             Label("组合包含多种食物和各自的固定克数。记餐时可以整份加入，修改组合不影响已保存的记录。", size=13, color=Muted)
         } else {
-            BasicTextField(query, { query = it }, Modifier.fillMaxWidth().glassFrame(CircleShape)
-                .padding(horizontal = 16.dp).heightIn(min = 46.dp), singleLine = true,
-                textStyle = TextStyle(color = Ink, fontSize = 14.sp), cursorBrush = SolidColor(Accent),
-                decorationBox = { input ->
-                    Line {
-                        Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = Muted)
-                        Box(Modifier.weight(1f)) {
-                            if (query.isEmpty()) Label("搜索食物", size = 14, color = Muted)
-                            input()
-                        }
-                        if (query.isNotEmpty()) Chip("清空") { query = "" }
-                    }
-                })
+            LibrarySearch(query, "搜索食物") { query = it }
             Line {
                 Chip("拍照识别", modifier = Modifier.weight(1f)) { app.go("food-edit", arg = "recognize") }
                 Chip("导入 JSON", modifier = Modifier.weight(1f)) { dialog = "导入" }

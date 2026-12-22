@@ -14,6 +14,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.semantics
@@ -123,6 +124,23 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
 }
 @Composable internal fun compactForm() =
     LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.15f
+
+@Composable
+internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit) {
+    BasicTextField(query, change, Modifier.fillMaxWidth().glassFrame(CircleShape)
+        .padding(horizontal = 16.dp).heightIn(min = 46.dp), singleLine = true,
+        textStyle = TextStyle(color = Ink, fontSize = 14.sp), cursorBrush = SolidColor(Accent),
+        decorationBox = { input ->
+            Line {
+                Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = Muted)
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Label(hint, size = 14, color = Muted)
+                    input()
+                }
+                if (query.isNotEmpty()) Chip("清空") { change("") }
+            }
+        })
+}
 
 @Composable fun Field(value:String,onChange:(String)->Unit,hint:String="",modifier:Modifier=Modifier,
                       numeric:Boolean=false,singleLine:Boolean=true,password:Boolean=false) {
