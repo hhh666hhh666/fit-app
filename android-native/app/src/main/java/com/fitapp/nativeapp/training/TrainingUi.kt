@@ -70,26 +70,25 @@ internal fun TrainingStats(app: FitApp) {
     Page(app, "统计", back = false, actions = {
         Segments(periods.values.toList(),periods.keys.indexOf(period)) { period=periods.keys.elementAt(it) }
     }) {
-        TrainingLoad(app, period, { app.get("/stats?period=$period") as Obj }) { data ->
-            val minutes = workoutMinutes(data.optInt("durationSec"))
+        TrainingLoad(app, period, { readTrainingStats(app.get("/stats?period=$period")) }) { data ->
+            val minutes = workoutMinutes(data.durationSec)
             Glass {
                 Line {
-                    TrainingPair("${periods[period]}训练", data.str("count", "0"), "次", Modifier.weight(1f))
+                    TrainingPair("${periods[period]}训练", data.count.toString(), "次", Modifier.weight(1f))
                     TrainingPair("总训练时长", if (minutes >= 60) "${minutes / 60} 时 ${minutes % 60}" else "$minutes",
                         "分", Modifier.weight(1.35f))
                 }
             }
-            val weeks = data.arr("weekly").objects()
-            val max = (weeks.maxOfOrNull { it.optInt("count") } ?: 0).coerceAtLeast(1)
+            val weeks = data.weekly
+            val max = weeks.max().coerceAtLeast(1)
             Glass {
                 Line {
                     Label("近 4 周训练次数", Modifier.weight(1f), bold = true)
-                    val average = weeks.sumOf { it.optInt("count") } / weeks.size.coerceAtLeast(1).toFloat()
+                    val average = weeks.average()
                     Label(String.format(Locale.ROOT, "周均 %.1f 次", average), size = 13, color = Muted)
                 }
                 Row(Modifier.fillMaxWidth().heightIn(min = 152.dp), verticalAlignment = Alignment.Bottom) {
-                    weeks.forEachIndexed { i, w ->
-                        val n = w.optInt("count")
+                    weeks.forEachIndexed { i, n ->
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Num(n.toString(), size = 16)
@@ -105,17 +104,17 @@ internal fun TrainingStats(app: FitApp) {
                 }
             }
             Glass {
-                val prs = data.arr("prs").objects()
+                val prs = data.records
                 Line {
                     Label("个人最好成绩",Modifier.weight(1f),bold=true)
                     Label("${prs.size} 项",size=13,color=Muted)
                 }
                 if (prs.isEmpty()) Label("完成力量训练后，在这里查看个人纪录", color = Muted)
                 prs.forEach { pr ->
-                    Line(Modifier.clickable { app.go("exercise-detail", pr.optLong("exerciseId")) }.padding(vertical = 6.dp)) {
-                        Label(pr.str("name"),Modifier.weight(1f),bold=true)
-                        Num(Lift.fromApi(pr).display(false),size=15)
-                        Label(pr.str("performedAt").take(10).drop(5).replace("-","月")+"日",size=12,color=Muted)
+                    Line(Modifier.clickable { app.go("exercise-detail", pr.exerciseId) }.padding(vertical = 6.dp)) {
+                        Label(pr.name,Modifier.weight(1f),bold=true)
+                        Num(pr.lift.display(false),size=15)
+                        Label(pr.date.toString().drop(5).replace("-","月")+"日",size=12,color=Muted)
                     }
                 }
             }
