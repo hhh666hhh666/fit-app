@@ -49,7 +49,7 @@ fun Profile(app:FitApp) {
                         }
                     }
                     Box(Modifier.width(1.dp).height(44.dp).background(LineColor))
-                    Column(Modifier.weight(1f).padding(start=8.dp)) {
+                    Column(Modifier.weight(1f)) {
                         Label("总容量",size=13,color=Muted)
                         Line {
                             val volume=volumeLabel(totals?.optDouble("totalVolume"))
@@ -118,7 +118,7 @@ private fun ProfileHeader(app:FitApp,account:Obj?) {
 
 @Composable
 private fun ProfileRows(rows:@Composable ColumnScope.()->Unit) {
-    Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal=16.dp,vertical=2.dp),content=rows)
+    Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal = if (compactForm()) 16.dp else 20.dp, vertical = 5.dp),content=rows)
 }
 
 @Composable
@@ -129,7 +129,7 @@ private fun ProfileRow(app:FitApp,route:String,label:String,detail:String,last:B
         Label(detail,size=13,color=Muted)
         Icon(Icons.Rounded.ChevronRight,null,Modifier.size(17.dp),tint=Muted)
     }
-    if(!last) HorizontalDivider(color=LineColor)
+    if(!last) HorizontalDivider(thickness = 0.5.dp, color = LineColor)
 }
 
 @Composable
