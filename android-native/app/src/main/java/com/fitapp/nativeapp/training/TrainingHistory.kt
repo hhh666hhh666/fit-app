@@ -46,8 +46,8 @@ internal fun parseSetDuration(value: String): Int? {
 }
 
 private fun historyMetric(entry: Obj) = when {
-    entry.optBoolean("hasStrength") -> "${volumeText(entry.optDouble("totalVolume", 0.0))} kg"
-    entry.optInt("totalFloors") > 0 -> "${entry.optInt("totalFloors")} 层"
+    entry.optBoolean("hasStrength") -> "总容量 ${volumeText(entry.optDouble("totalVolume", 0.0))} kg"
+    entry.optInt("totalFloors") > 0 -> "总层数 ${volumeText(entry.optDouble("totalFloors"))} 层"
     else -> "—"
 }
 
@@ -97,12 +97,12 @@ internal fun TrainingLog(app: FitApp) {
         }
     }) {
         TrainingLoad(app, month, { app.get("/workouts/month-summary?month=$month") as Obj }, "月度汇总", clearOnError = true) { stats ->
-            Glass {
+            Glass(Modifier.padding(top = 5.dp)) {
                 Line {
                     TrainingPair("本月训练", stats.str("count"), "次", Modifier.weight(1f))
                     val volume = stats.optDouble("totalVolume", 0.0)
                     TrainingPair("总容量", if (volume > 0) volumeText(volume) else "—",
-                        if (volume > 0) "kg" else "", Modifier.weight(1.5f))
+                        if (volume > 0) "kg" else "", Modifier.weight(1f).padding(start = 4.dp))
                 }
                 if (stats.optInt("prevCount") > 0) {
                     val delta = stats.getInt("count") - stats.getInt("prevCount")
@@ -121,7 +121,8 @@ internal fun TrainingLog(app: FitApp) {
                     onDispose { pages.remove(page) }
                 }
                 if (page == 0 && rows.isEmpty()) Glass { Label("这个月还没有训练记录", color = Muted) }
-                if (rows.isNotEmpty()) Glass {
+                if (rows.isNotEmpty()) Column(Modifier.fillMaxWidth().glassFrame()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)) {
                     rows.forEachIndexed { index, item ->
                         if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
                         val id = item.getLong("id")
@@ -134,21 +135,29 @@ internal fun TrainingLog(app: FitApp) {
                         Column(Modifier.fillMaxWidth().combinedClickable(
                             onClick = { if (!selecting) app.go("detail", id) else toggle() },
                             onLongClick = toggle, onLongClickLabel = "多选训练记录"
-                        ).padding(vertical = 7.dp)) {
+                        ).padding(vertical = 16.dp)) {
+                            val compact = compactForm()
+                            val at = localTimestamp(item.getString("createdAt"))
+                            val date = "${at.monthValue}月${at.dayOfMonth}日"
+                            val time = "${at.toLocalTime().toString().take(5)} · 周${"一二三四五六日"[at.dayOfWeek.value-1]}"
+                            val detail = listOf(item.str("firstExercise"), historyMetric(item))
+                                .filter { it.isNotBlank() }.joinToString(" · ")
+                            val duration = "${workoutMinutes(item.optInt("durationSec"))} 分钟"
+                            val calories = if (item.isNull("calories")) null else "${item.str("calories")} 大卡"
                             Line {
                                 if (selecting) Label(if (id in ids) "●" else "○", color = Accent)
-                                val at=localTimestamp(item.getString("createdAt"))
-                                Column {
-                                    Num("${at.monthValue}月${at.dayOfMonth}日",size=15)
-                                    Label("${at.toLocalTime().toString().take(5)} · 周${"一二三四五六日"[at.dayOfWeek.value-1]}",size=12,color=Muted)
+                                if (!compact) Column(Modifier.width(82.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Num(date, size = 14)
+                                    Label(time, size = 12, color = Muted)
                                 }
-                                Column(Modifier.weight(1f).padding(start=6.dp)) {
-                                    Label(item.str("title"),bold=true,size=16)
-                                    Label(listOf(item.str("firstExercise"),historyMetric(item)).filter { it.isNotBlank() }.joinToString(" · "),size=12,color=Muted)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    if (compact) Label("$date  $time", size = 12, color = Muted)
+                                    Label(item.str("title"), bold = true, size = 16)
+                                    Label(detail, size = 12, color = Muted)
                                 }
-                                Column {
-                                    Label("${workoutMinutes(item.optInt("durationSec"))} 分钟",size=13,bold=true)
-                                    if (!item.isNull("calories")) Num("${item.str("calories")} 大卡",size=12)
+                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Label(duration, size = 12, color = Muted)
+                                    if (calories != null) Label(calories, size = 12, color = Muted)
                                 }
                             }
                         }
