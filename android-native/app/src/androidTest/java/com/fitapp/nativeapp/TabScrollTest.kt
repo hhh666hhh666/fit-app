@@ -21,6 +21,28 @@ import org.junit.Test
 class TabScrollTest {
     @get:Rule val ui = createComposeRule()
 
+    @Test fun scrollToMovesPageActionAboveNavigation() {
+        val scroll = ScrollState(0)
+        var clicked = false
+        ui.setContent {
+            Box(Modifier.size(220.dp, 308.dp).testTag("frame")) {
+                Column(Modifier.size(220.dp, 200.dp).tabScroll(scroll)) {
+                    Spacer(Modifier.height(980.dp))
+                    Chip("加载更多") { clicked = true }
+                    Spacer(Modifier.height(36.dp))
+                }
+                Box(Modifier.fillMaxWidth().height(108.dp).align(androidx.compose.ui.Alignment.BottomCenter)
+                    .background(Color.White).clickable { })
+            }
+        }
+        val frame = ui.onNodeWithTag("frame").getUnclippedBoundsInRoot()
+        val more = ui.onNodeWithText("加载更多").performScrollTo()
+        val button = more.getUnclippedBoundsInRoot()
+        assertTrue("button=$button viewport=$frame", button.bottom <= frame.bottom - 107.dp)
+        more.assertIsDisplayed().performTouchInput { click() }
+        ui.runOnIdle { assertTrue(clicked) }
+    }
+
     @Test fun paintsPastViewportWithoutMovingLastAction() {
         val scroll = ScrollState(0)
         var clicks = 0

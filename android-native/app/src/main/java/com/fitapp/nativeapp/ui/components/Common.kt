@@ -347,13 +347,25 @@ internal fun LoadMoreAtBottom(onLoad: () -> Unit) {
 
 // Root reserves 108 dp for controls. The last 36 dp of the 120 dp scrim are opaque.
 // Let rows paint into the fading strip, while keeping the same hit area and scroll range.
+private val TabFade = 72.dp
+private object TabViewport : Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density
+    ): Outline = Outline.Rectangle(
+        androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height + with(density) { TabFade.toPx() })
+    )
+}
+
 internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
-    val fade = 72.dp
-    return layout { measurable, constraints ->
-        val extra = fade.roundToPx()
+    // Clip the semantic viewport at the last actionable row. The custom outline
+    // extends only painting into the scrim, keeping focused controls above it.
+    return clip(TabViewport).layout { measurable, constraints ->
+        val extra = TabFade.roundToPx()
         val child = measurable.measure(constraints.offset(vertical = extra))
         layout(child.width, child.height - extra) { child.placeRelative(0, 0) }
-    }.verticalScroll(scroll).padding(bottom = fade)
+    }.verticalScroll(scroll).padding(bottom = TabFade)
 }
 
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
