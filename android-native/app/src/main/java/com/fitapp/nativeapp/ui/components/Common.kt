@@ -11,6 +11,8 @@ import androidx.compose.material3.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -343,10 +345,21 @@ internal fun LoadMoreAtBottom(onLoad: () -> Unit) {
     }
 }
 
+// Root reserves 108 dp for controls. The last 36 dp of the 120 dp scrim are opaque.
+// Let rows paint into the fading strip, while keeping the same hit area and scroll range.
+internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
+    val fade = 72.dp
+    return layout { measurable, constraints ->
+        val extra = fade.roundToPx()
+        val child = measurable.measure(constraints.offset(vertical = extra))
+        layout(child.width, child.height - extra) { child.placeRelative(0, 0) }
+    }.verticalScroll(scroll).padding(bottom = fade)
+}
+
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
                      onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,
                      dock:(@Composable ()->Unit)?=null,showHeader:Boolean=true,headerGap:Dp=10.dp,restoreList:Boolean=false,
-                     contentBottom:Dp=36.dp, content:@Composable ColumnScope.()->Unit) {
+                     contentBottom:Dp=36.dp, tabPage:Boolean=false, content:@Composable ColumnScope.()->Unit) {
     val slot = remember { PageFooter() }
     Column(Modifier.fillMaxSize()) {
         if (showHeader) PageHeader(title, back, onBack, headerGap, actions)
@@ -354,7 +367,8 @@ internal fun LoadMoreAtBottom(onLoad: () -> Unit) {
         CompositionLocalProvider(LocalPageFooter provides if (footer == null) slot else null) {
             Box(Modifier.weight(1f)) { Refreshable(app) {
                 @Composable fun body(scroll: ScrollState) {
-                    Column(Modifier.fillMaxSize().verticalScroll(scroll)
+                    val viewport = Modifier.fillMaxSize()
+                    Column((if (tabPage) viewport.tabScroll(scroll) else viewport.verticalScroll(scroll))
                         .padding(start=PageGutter,end=PageGutter,bottom=contentBottom,top=4.dp),
                         verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
                 }

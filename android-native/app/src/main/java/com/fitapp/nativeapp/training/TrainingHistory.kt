@@ -88,7 +88,7 @@ internal fun TrainingLog(app: FitApp) {
         }
     }
     BackHandler(selecting) { cancelSelection() }
-    Page(app, if (selecting) "已选 ${ids.size} 项" else "训练日志", restoreList = true, back = false, actions = {
+    Page(app, if (selecting) "已选 ${ids.size} 项" else "训练日志", restoreList = true, back = false, tabPage = true, actions = {
         if (selecting) {
             Chip(if (loaded.isNotEmpty() && ids.containsAll(loaded)) "取消全选" else "全选") {
                 if (!busy) ids = ids.toggleScope(loaded)

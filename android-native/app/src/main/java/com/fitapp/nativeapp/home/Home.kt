@@ -55,7 +55,7 @@ fun Home(app:FitApp) {
             val height=constraints.maxHeight
             var before by remember { mutableIntStateOf(0) }
             var after by remember(overview) { mutableIntStateOf(0) }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            Column(Modifier.fillMaxSize().tabScroll(rememberScrollState())
                 .padding(horizontal=20.dp),Arrangement.spacedBy(gap)) {
                 Column(Modifier.fillMaxWidth().onSizeChanged { before=it.height }.padding(top=top),
                     Arrangement.spacedBy(gap)) {

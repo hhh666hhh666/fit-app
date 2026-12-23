@@ -35,7 +35,7 @@ fun Profile(app:FitApp) {
     val fraction=if(quota!=null && quota>0 && used!=null) (used.toFloat()/quota).coerceIn(0f,1f) else 0f
 
     Refreshable(app) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+        Column(Modifier.fillMaxSize().tabScroll(rememberScrollState())
             .padding(horizontal=PageGutter,vertical=24.dp),Arrangement.spacedBy(14.dp)) {
             ProfileHeader(app,account)
             state.Feedback()

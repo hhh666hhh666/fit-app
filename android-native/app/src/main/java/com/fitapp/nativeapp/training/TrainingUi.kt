@@ -74,7 +74,7 @@ internal fun TrainingPair(label: String, value: String, suffix: String = "", mod
 internal fun TrainingStats(app: FitApp) {
     val periods = linkedMapOf("week" to "本周", "month" to "本月", "year" to "全年")
     var period by rememberSaveable { mutableStateOf("week") }
-    Page(app, "统计", back = false, actions = {
+    Page(app, "统计", back = false, tabPage = true, actions = {
         Segments(periods.values.toList(),periods.keys.indexOf(period)) { period=periods.keys.elementAt(it) }
     }) {
         TrainingLoad(app, period, { readTrainingStats(app.get("/stats?period=$period")) }) { data ->
