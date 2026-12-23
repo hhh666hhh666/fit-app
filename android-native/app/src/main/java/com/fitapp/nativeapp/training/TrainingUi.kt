@@ -249,14 +249,26 @@ private fun ExerciseList(
             }
         }
         Glass(verticalInset = 11.dp) {
-            Line(Modifier.fillMaxWidth()) {
+            val gap = if (pick == null && matches.isNotEmpty()) 9.dp else 0.dp
+            Line(Modifier.fillMaxWidth().padding(bottom = gap)) {
                 Label("${muscleNames[muscle] ?: "全部"} · ${matches.size} 个", size = 13, color = Muted)
                 Spacer(Modifier.weight(1f))
                 if (ordered != null) Label("按选择顺序添加", size = 12, color = Muted)
                 else if (pick != null) Label("点选动作后返回", size = 12, color = Muted)
                 else if (!selecting) Label("长按自定义或已下架的动作可批量删除", size = 11, color = Muted)
             }
-            if (matches.isEmpty()) Label("没有匹配的动作", color = Muted)
+            if (matches.isEmpty()) {
+                val emptyTitle = if (search.isNotBlank()) "没有匹配的动作" else "这一类还没有动作"
+                val emptyHint = when {
+                    pick != null -> "点上方「新建自定义动作」，创建后即可选用。"
+                    selecting -> "换个搜索词，或切换肌群。"
+                    else -> "点右上角「新增」，建一个自定义动作。"
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Label(emptyTitle, bold = true)
+                    Label(emptyHint, size = 13, color = Muted)
+                }
+            }
             matches.take(limit).forEachIndexed { index, e ->
                 if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
                 val id = e.getLong("id")
