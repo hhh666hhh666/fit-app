@@ -22,6 +22,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.material.icons.Icons
@@ -129,9 +133,42 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
 internal fun Set<Long>.toggleScope(scope: Set<Long>): Set<Long> =
     if (containsAll(scope)) this - scope else this + scope
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit) {
-    BasicTextField(query, change, Modifier.fillMaxWidth().glassFrame(CircleShape)
+    val focusManager = LocalFocusManager.current
+    // 搜索框可能在窗口已获得焦点后才挂载，先读取实际值，再跟踪窗口切换。
+    val view = LocalView.current
+    var windowFocused by remember(view) { mutableStateOf(view.hasWindowFocus()) }
+    DisposableEffect(view) {
+        val observer = view.viewTreeObserver
+        val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { windowFocused = it }
+        observer.addOnWindowFocusChangeListener(listener)
+        windowFocused = view.hasWindowFocus()
+        onDispose {
+            if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
+        }
+    }
+    val imeVisible = WindowInsets.isImeVisible
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var focused by remember { mutableStateOf(false) }
+    val state by lifecycle.currentStateAsState()
+    val active = focused && windowFocused && state.isAtLeast(Lifecycle.State.RESUMED)
+    // 只在本次编辑已弹出键盘后处理收起。窗口切换和硬件键盘都不应抢走焦点。
+    var sawIme by remember(active) { mutableStateOf(false) }
+    LaunchedEffect(active, imeVisible) {
+        if (!active) return@LaunchedEffect
+        if (imeVisible) {
+            sawIme = true
+        } else if (sawIme && focused && view.hasWindowFocus() &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            sawIme = false
+            focusManager.clearFocus()
+        }
+    }
+    BasicTextField(query, change, Modifier.fillMaxWidth()
+        .onFocusChanged { focused = it.isFocused }
+        .glassFrame(CircleShape)
         .padding(horizontal = 16.dp).heightIn(min = 46.dp), singleLine = true,
         textStyle = TextStyle(color = Ink, fontSize = 14.sp), cursorBrush = SolidColor(Accent),
         decorationBox = { input ->
