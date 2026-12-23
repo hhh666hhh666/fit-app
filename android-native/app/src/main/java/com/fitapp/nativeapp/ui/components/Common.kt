@@ -184,12 +184,12 @@ internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit
 }
 
 @Composable fun Field(value:String,onChange:(String)->Unit,hint:String="",modifier:Modifier=Modifier,
-                      numeric:Boolean=false,singleLine:Boolean=true,password:Boolean=false) {
+                      numeric:Boolean=false,singleLine:Boolean=true,password:Boolean=false, enabled:Boolean=true) {
     val font=if(numeric) Digits else FontFamily.Default
     val inset=if (numeric && compactForm()) 7.dp else 14.dp
     BasicTextField(value,onChange,modifier.defaultMinSize(minHeight=46.dp)
         .background(Surface,FormRound).padding(horizontal=inset,vertical=12.dp),
-        singleLine=singleLine, cursorBrush=SolidColor(Accent),
+        enabled=enabled, singleLine=singleLine, cursorBrush=SolidColor(Accent),
         visualTransformation=if(password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions=KeyboardOptions(keyboardType=when {password->KeyboardType.Password;numeric->KeyboardType.Decimal;else->KeyboardType.Text}),
         textStyle=LocalTextStyle.current.copy(color=Ink,fontSize=16.sp,fontFamily=font,fontWeight=if(numeric) FontWeight.Bold else FontWeight.Normal),

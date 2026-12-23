@@ -188,13 +188,28 @@ internal data class Workout(
     fun seconds(now: Long) = (elapsed(startedAt, now) / 1000).toInt()
 
     // 轮次优先，再按动作出现顺序。组数少的动作在后续轮次自动跳过。
-    fun next(index: Int = current): Pair<Int, Int>? {
+    private fun pending(index: Int): Sequence<Pair<Int, Int>> = sequence {
         val no = blocks[index].circuit
         val group = blocks.indices.filter { i -> i == index || no != null && blocks[i].circuit == no }
         for (round in 0 until group.maxOf { blocks[it].sets.size }) {
-            for (i in group) if (blocks[i].sets.getOrNull(round)?.done == false) return i to round
+            for (i in group) if (blocks[i].sets.getOrNull(round)?.done == false) yield(i to round)
         }
-        return null
+    }
+
+    fun next(index: Int = current): Pair<Int, Int>? = pending(index).firstOrNull()
+
+    fun circuitHint(index: Int = current): String? {
+        val move = blocks[index]
+        val number = move.circuit ?: return null
+        val prefix = "循环 ${cycleLabel(number)} · "
+        val remaining = pending(index).take(2).toList()
+        fun describe(step: Pair<Int, Int>) = "${blocks[step.first].name} 第 ${step.second + 1} 组"
+        val first = remaining.firstOrNull()
+        if (first != null && first.first != index) return prefix + "轮到 ${describe(first)}"
+        val rounds = blocks.filter { it.circuit == number }.maxOf { it.sets.size }
+        val round = first?.let { it.second + 1 } ?: move.sets.size
+        val tail = remaining.getOrNull(1)?.let { "下一组 ${describe(it)}" } ?: "循环已走完"
+        return prefix + "第 $round/$rounds 轮 · $tail"
     }
 
     fun replace(move: Move) = copy(blocks = blocks.changing(current, move))

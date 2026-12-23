@@ -41,6 +41,35 @@ class TrainingUiTest {
         compose.runOnIdle { assertEquals(0, deletes) }
     }
 
+    @Test fun pausedSetKeepsControlsInPlaceAndDisablesChangesUntilResume() {
+        val move = Move(null, "卧推", "chest", sets = listOf(Lift("20", "5")))
+        var editable by mutableStateOf(true)
+        var changes = 0
+        render { app ->
+            SessionMoveCard(app, move, 0, emptySet(), flash = null, editable = editable, saved = true,
+                onChange = { changes++ }, onComplete = { changes++ }, onUndo = { changes++ },
+                editPlan = { changes++ })
+        }
+        val complete = compose.onNodeWithContentDescription("完成第 1 组")
+        val add = compose.onNodeWithText("加一组")
+        val edit = compose.onNodeWithText("编辑本次计划")
+        val controls = listOf(complete, add, edit)
+        val before = controls.map { it.assertIsEnabled().getUnclippedBoundsInRoot() }
+        compose.runOnIdle { editable = false }
+        controls.forEachIndexed { i, node ->
+            assertEquals(before[i], node.assertIsNotEnabled().getUnclippedBoundsInRoot())
+            node.performScrollTo().performTouchInput { click() }
+        }
+        for (v in listOf("20", "5")) compose.onNodeWithText(v).assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals(0, changes)
+            editable = true
+        }
+        controls.forEach { it.assertIsEnabled() }
+        field("20").assertIsEnabled().performTextReplacement("21")
+        compose.runOnIdle { assertEquals(1, changes) }
+    }
+
     @Test fun completeSetsInOrderThenUndoFromFirst() {
         val move = Move(null, "卧推", "chest", sets = listOf(Lift(), Lift("22", "6")))
         var session by mutableStateOf(Workout("测试", 1000L, listOf(move)))

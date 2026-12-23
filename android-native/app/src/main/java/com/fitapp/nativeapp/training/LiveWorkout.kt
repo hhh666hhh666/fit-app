@@ -330,37 +330,32 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(Modifier.fillMaxSize().padding(horizontal = PageGutter).padding(top = 19.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 14.dp)) {
-        @Composable fun calories(modifier: Modifier) {
-            if (w.paused) Label(w.kcal.ifBlank { "未填" } + " 大卡", modifier, color = Muted)
-            else Field(w.kcal, { if (!model.locked) model.edit(model.work.copy(kcal = it.filter(Char::isDigit).take(5))) },
-                "消耗 · 大卡", modifier, true)
+        val canEdit = !w.paused && !model.locked && !model.processing
+        fun calories(value: String) {
+            if (canEdit) model.edit(model.work.copy(kcal = value.filter(Char::isDigit).take(5)))
         }
         if (compact) {
             SessionClock(model)
-            calories(Modifier.fillMaxWidth())
+            Field(w.kcal, ::calories, "消耗 · 大卡", Modifier.fillMaxWidth(), true, enabled = canEdit)
         } else Line {
             SessionClock(model)
             Spacer(Modifier.weight(1f))
-            if (w.paused) calories(Modifier.width(118.dp))
-            else {
-                Label("消耗", size = 12, color = Muted)
-                BasicTextField(w.kcal, { if (!model.locked) model.edit(model.work.copy(kcal = it.filter(Char::isDigit).take(5))) },
-                    Modifier.width(61.dp).glassFrame(FormRound).padding(vertical = 8.dp).semantics { contentDescription = "消耗大卡" },
-                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    textStyle = TextStyle(color = Ink, fontSize = 15.sp, fontFamily = Digits, textAlign = TextAlign.Center),
-                    decorationBox = { input -> Box(contentAlignment = Alignment.Center) {
-                        if (w.kcal.isEmpty()) Label("—", size = 13, color = Muted)
-                        input()
-                    } })
-                Label("大卡", size = 12, color = Muted)
-            }
+            Label("消耗", size = 12, color = Muted)
+            BasicTextField(w.kcal, ::calories,
+                Modifier.width(61.dp).glassFrame(FormRound).padding(vertical = 8.dp).semantics { contentDescription = "消耗大卡" },
+                enabled = canEdit, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                textStyle = TextStyle(color = Ink, fontSize = 15.sp, fontFamily = Digits, textAlign = TextAlign.Center),
+                decorationBox = { input -> Box(contentAlignment = Alignment.Center) {
+                    if (w.kcal.isEmpty()) Label("—", size = 13, color = Muted)
+                    input()
+                } })
+            Label("大卡", size = 12, color = Muted)
         }
         if (model.issue.isNotBlank()) Line {
             Label(model.issue, Modifier.weight(1f), size = 13, color = Danger)
             Chip("重试") { model.retry() }
         }
         if (w.clockWarning) Label("设备时间发生变化，请核对时长", color = Danger, size = 13)
-        if (w.paused) Label("已暂停 · 恢复计时后可继续录入", color = Muted, bold = true)
         LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(w.blocks) { i, move ->
                 val selected = index == i
@@ -375,16 +370,12 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
                 }
             }
         }
-        current.circuit?.let { number ->
-            val goal = next?.let { (i, j) -> "当前 ${w.blocks[i].name} 第 ${j+1} 组" } ?: "循环已完成"
-            Label("循环 ${cycleLabel(number)}  ·  $goal", color = Muted, size = 13)
-        }
+        w.circuitHint(index)?.let { Label(it, color = Muted, size = 13) }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             key(index) {
-                val editable = !w.paused && !model.locked && !model.processing
                 val pr = records?.let { current.records(it[current.id]) } ?: emptySet()
                 SessionMoveCard(app, current, if (next?.first == index) next.second else -1,
-                    pr, model.flash?.second, editable, !model.dirty,
+                    pr, model.flash?.second, canEdit, !model.dirty,
                     onChange = { move -> model.edit(model.work.replace(move)) },
                     onComplete = { n ->
                         val best = current.records(records?.get(current.id)).lastOrNull()?.let { current.sets[it] }
@@ -496,38 +487,35 @@ internal fun SessionMoveCard(
             val selected = active == i
             val tint by animateColorAsState(if (selected || flash == i) Wash else Wash.copy(alpha = 0f),
                 tween(300), label = "完成一组")
-            fun change(s: Lift) { onChange(move.copy(sets = move.sets.changing(i, s))) }
+            fun change(s: Lift) { if (editable) onChange(move.copy(sets = move.sets.changing(i, s))) }
             Line(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tint)
                 .combinedClickable(enabled = editable, onClick = { if (!selected) action = i },
                     onLongClick = { action = i }, onLongClickLabel = "本组操作")
                 .padding(start = 12.dp, end = 10.dp).padding(vertical = if (selected) 12.dp else 8.dp)) {
                 Num("${i + 1}", Modifier.widthIn(min = 19.dp), size = 14, color = if (selected) Deep else Muted)
-                if (selected && !editable) {
-                    Label(lift.display(move.stairs), Modifier.weight(1f), bold = true)
-                    Label("待完成", size = 12, color = Muted)
-                } else if (selected) {
+                if (selected) {
                     if (compactForm() && !move.stairs) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Line {
-                                Field(lift.weight, { change(lift.copy(weight = it)) }, "重量", Modifier.weight(1f), true)
+                                Field(lift.weight, { change(lift.copy(weight = it)) }, "重量", Modifier.weight(1f), true, enabled = editable)
                                 Label("kg", size = 12, color = Deep)
                             }
                             Line {
-                                Field(lift.reps, { change(lift.copy(reps = it)) }, "次数", Modifier.weight(1f), true)
+                                Field(lift.reps, { change(lift.copy(reps = it)) }, "次数", Modifier.weight(1f), true, enabled = editable)
                                 Label("次", size = 12, color = Deep)
                             }
                         }
-                    } else if (move.stairs) Field(lift.floors, { change(lift.copy(floors = it)) }, "层", Modifier.weight(1f), true)
+                    } else if (move.stairs) Field(lift.floors, { change(lift.copy(floors = it)) }, "层", Modifier.weight(1f), true, enabled = editable)
                     else {
-                        SetInput(lift.weight, "重量", Modifier.weight(1.25f, fill = false).width(64.dp)) { change(lift.copy(weight = it)) }
+                        SetInput(lift.weight, "重量", Modifier.weight(1.25f, fill = false).width(64.dp), editable) { change(lift.copy(weight = it)) }
                         Label("kg ×", Modifier.padding(end = 4.dp), size = 12, color = Deep)
-                        SetInput(lift.reps, "次数", Modifier.weight(1f, fill = false).width(52.dp)) { change(lift.copy(reps = it)) }
+                        SetInput(lift.reps, "次数", Modifier.weight(1f, fill = false).width(52.dp), editable) { change(lift.copy(reps = it)) }
                         Label("次", size = 12, color = Deep)
                         Spacer(Modifier.weight(.24f))
                     }
                     Box(Modifier.size(54.dp).shadow(7.dp, CircleShape, spotColor = Accent).clip(CircleShape).background(Ember)
                         .semantics { contentDescription = "完成第 ${i + 1} 组" }
-                        .clickable(enabled = saved) { onComplete(i) }, contentAlignment = Alignment.Center) {
+                        .clickable(enabled = editable && saved) { onComplete(i) }, contentAlignment = Alignment.Center) {
                         Text("✓", color = Surface, fontSize = 22.sp, textAlign = TextAlign.Center)
                     }
                 } else {
@@ -538,12 +526,12 @@ internal fun SessionMoveCard(
                 }
             }
         }
-        if (editable) Line {
+        Line {
             @Composable fun actionButton(text: String, edit: Boolean, click: () -> Unit) {
                 val showIcon = !compactForm()
                 val withPlus = showIcon && !edit
                 Row(Modifier.weight(1f).heightIn(min = 46.dp).clip(FormRound).background(Tint)
-                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = click)
+                    .clickable(enabled = editable, role = androidx.compose.ui.semantics.Role.Button, onClick = click)
                     .padding(start = 4.dp, end = if (withPlus) 10.dp else 4.dp, top = 6.dp, bottom = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(if (withPlus) 2.dp else 4.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -576,10 +564,10 @@ internal fun SessionMoveCard(
 }
 
 @Composable
-private fun SetInput(value: String, hint: String, modifier: Modifier, change: (String) -> Unit) {
+private fun SetInput(value: String, hint: String, modifier: Modifier, enabled: Boolean, change: (String) -> Unit) {
     BasicTextField(value, change, modifier.heightIn(min = 46.dp).background(Surface, FormRound)
         .border(1.dp, Protein, FormRound).semantics { contentDescription = hint }.padding(horizontal = 4.dp),
-        singleLine = true, cursorBrush = SolidColor(Accent),
+        enabled = enabled, singleLine = true, cursorBrush = SolidColor(Accent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal,
             imeAction = if (hint == "重量") ImeAction.Next else ImeAction.Done),
         textStyle = TextStyle(color = Ink, fontSize = 20.sp, fontFamily = Digits,
