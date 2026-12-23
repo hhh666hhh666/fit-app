@@ -125,6 +125,31 @@ class TrainingUiTest {
         }
     }
 
+    @Test fun historyEditorKeepsUnitsAndExplicitZerosWhenAddingASet() {
+        val data = json("title" to "原训练", "durationSec" to 125, "calories" to 60)
+        val move = Move(null, "卧推", "chest", sets = listOf(Lift("20", "5", seconds = 40)))
+        var saved: Obj? = null
+        render { app -> DetailForm(app, data, listOf(move)) { saved = it } }
+        compose.onNodeWithText("02:05").assertExists()
+        compose.onNodeWithText("100 kg").assertExists()
+        field("原训练").performTextReplacement("训练修改")
+        field("60").performTextReplacement("0")
+        field("00:40").performTextReplacement("00:00")
+        compose.onNodeWithText("＋ 加一组").performScrollTo().performClick()
+        compose.onAllNodesWithText("分:秒").assertCountEquals(2)
+        compose.onAllNodesWithText("kg").assertCountEquals(2)
+        compose.onNodeWithText("保存修改").performScrollTo().performClick()
+        compose.runOnIdle {
+            val body = requireNotNull(saved)
+            assertEquals("训练修改", body.getString("title"))
+            assertEquals(0, body.getInt("calories"))
+            val sets = body.arr("blocks").getJSONObject(0).arr("sets")
+            assertEquals(2, sets.length())
+            assertEquals(0, sets.getJSONObject(0).getInt("durationSec"))
+            assertTrue(sets.getJSONObject(1).isNull("durationSec"))
+        }
+    }
+
     @Test fun emptyDurationAndCaloriesClearValuesAfterValidation() {
         val data = json("title" to "爬楼", "calories" to 210)
         val block = Move(null, "楼梯", "cardio", metric = "floors",

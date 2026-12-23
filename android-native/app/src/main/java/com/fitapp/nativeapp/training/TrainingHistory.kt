@@ -11,6 +11,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
@@ -218,14 +224,27 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
             } finally { busy = false }
         }
     }
-    BackHandler(edit) { if (!busy) cancel = true }
+    var leaving by remember { mutableStateOf(false) }
+    fun back() {
+        if (busy) return
+        if (!edit) app.back() else {
+            leaving = true
+            cancel = true
+        }
+    }
+    fun toggleEdit() {
+        if (busy) return
+        leaving = false
+        if (edit) cancel = true else edit = true
+    }
+    BackHandler(edit) { back() }
     BackHandler(summary) { finish() }
-    Page(app, if (summary) "训练完成" else "训练详情", back = !summary && !edit,
-        showHeader = edit || heading == null, dock = {
-            if (!edit) heading?.let { (date, name) ->
+    Page(app, if (summary) "训练完成" else "训练详情", back = !summary, onBack = ::back,
+        showHeader = heading == null, dock = {
+            heading?.let { (date, name) ->
                 Line(Modifier.fillMaxWidth().padding(start = if (summary) 25.dp else 7.dp,
                     end = PageGutter, top = 18.dp, bottom = 12.dp)) {
-                    if (!summary) IconButton(onClick = app::back) {
+                    if (!summary) IconButton(onClick = ::back) {
                         Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink)
                     }
                     Column(Modifier.weight(1f)) {
@@ -247,17 +266,21 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                     if (summary) IconButton(onClick = ::finish, enabled = !busy,
                         modifier = Modifier.size(44.dp).glassFrame(CircleShape, FloatFrost)) {
                         Icon(Icons.Rounded.Close, "关闭", tint = Ink)
-                    } else Chip("编辑") { edit = true }
+                    } else Chip(if (edit) "取消" else "编辑", onClick = ::toggleEdit)
                 }
             }
         }, actions = {
-        if (!summary) Chip(if (edit) "取消" else "编辑") {
-            if (edit) cancel = true else edit = true
-        }
-    }) {
+            if (!summary) Chip(if (edit) "取消" else "编辑", onClick = ::toggleEdit)
+        }) {
         TrainingLoad(app, id to retry, { app.get("/workouts/$id") as Obj },
             if (summary) "训练已保存，汇总暂不可用" else "训练详情") { data ->
             val moves = data.arr("blocks").objects().map(Move::history)
+            val created = localTimestamp(data.getString("createdAt"))
+            val date = "${created.monthValue}月${created.dayOfMonth}日 ${created.toLocalTime().toString().take(5)}"
+            SideEffect {
+                heading = date to data.str("title")
+                savedNote = data.str("note")
+            }
             if (edit) {
                 DetailForm(app, data, moves) { body ->
                     if (!busy) {
@@ -272,12 +295,6 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                     }
                 }
             } else {
-                val created = localTimestamp(data.getString("createdAt"))
-                val date = "${created.monthValue}月${created.dayOfMonth}日 ${created.toLocalTime().toString().take(5)}"
-                SideEffect {
-                    heading = date to data.str("title")
-                    savedNote = data.str("note")
-                }
                 Glass {
                     val strength = moves.any { !it.cardio }
                     val total = data.optDouble("totalVolume", 0.0)
@@ -347,7 +364,11 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
             }
         }
     }
-    if (cancel) Confirm("放弃修改？", "未保存的修改将丢失。", { cancel = false }, "放弃", true) { cancel = false; edit = false }
+    if (cancel) Confirm("放弃修改？", "未保存的修改将丢失。", { cancel = false }, "放弃", true) {
+        cancel = false
+        edit = false
+        if (leaving) app.back()
+    }
     if (remove) Confirm("删除这次训练？", "移入回收站，30 天内可恢复。", { remove = false }, "删除", true) {
         remove = false
         if (!busy) {
@@ -360,6 +381,26 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
 }
 
 @Composable
+private fun HistoryInput(
+    value: String, unit: String, hint: String, modifier: Modifier,
+    keyboard: KeyboardType = KeyboardType.Number, change: (String) -> Unit
+) {
+    Row(modifier.heightIn(min = 36.dp).background(Surface, FormRound).padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(value, change, Modifier.weight(1f).semantics { contentDescription = hint }
+            .padding(vertical = 7.dp), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+            textStyle = TextStyle(color = Ink, fontSize = 15.sp, fontFamily = Digits),
+            decorationBox = { input ->
+                Box {
+                    if (value.isEmpty()) Label(hint, color = Muted, size = 12)
+                    input()
+                }
+            })
+        Label(unit, color = Muted, size = 12)
+    }
+}
+
+@Composable
 internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj) -> Unit) {
     var title by rememberSaveable { mutableStateOf(data.str("title")) }
     var note by rememberSaveable { mutableStateOf(data.str("note")) }
@@ -367,44 +408,91 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
     var moves by rememberSaveable(stateSaver = moveSaver) { mutableStateOf(original) }
     var pending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    Field(title, { title = it.take(64) }, "训练名称")
+    Glass(verticalInset = 14.dp) {
+        Label("标题", size = 12, color = Muted)
+        Field(title, { title = it.take(64) }, "训练标题", Modifier.fillMaxWidth())
+    }
+    val compact = compactForm()
     Glass {
-        Label("共 ${moves.sumOf { it.sets.size }} 组  ·  ${score(moves)}", bold = true)
-        Field(calories, { calories = it.filter(Char::isDigit).take(5) }, "消耗（大卡，可清空）", numeric = true)
+        val metric = when {
+            moves.any { !it.cardio } -> "总容量"
+            moves.any { it.stairs } -> "总层数"
+            else -> "成绩"
+        }
+        Line {
+            TrainingPair("时长", workoutClock(data.optInt("durationSec")), modifier = Modifier.weight(1.2f))
+            TrainingPair("组数", moves.sumOf { it.sets.size }.toString(), "组", Modifier.weight(.8f))
+            if (!compact) TrainingPair(metric, score(moves), modifier = Modifier.weight(1.3f))
+        }
+        if (compact) TrainingPair(metric, score(moves))
+        androidx.compose.material3.HorizontalDivider(color = LineColor)
+        Line {
+            Label("消耗", Modifier.weight(1f), size = 13, color = Muted)
+            HistoryInput(calories, "大卡", "未填", Modifier.width(140.dp)) {
+                calories = it.filter(Char::isDigit).take(5)
+            }
+        }
     }
     moves.forEachIndexed { i, move ->
         fun apply(m: Move) { moves = moves.changing(i, m) }
-        Glass {
+        Glass(verticalInset = 14.dp) {
             Line {
-                Field(move.name, { apply(move.copy(name = it.take(64))) }, "动作名", Modifier.weight(1f))
-                if (moves.size > 1) Chip("移除") { moves = moves.filterIndexed { n, _ -> n != i } }
+                BasicTextField(move.name, { apply(move.copy(name = it.take(64))) },
+                    Modifier.weight(1f).semantics { contentDescription = "动作名" },
+                    singleLine = true, textStyle = TextStyle(color = Ink, fontSize = 15.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                    decorationBox = { input ->
+                        Box {
+                            if (move.name.isEmpty()) Label("动作名", color = Muted)
+                            input()
+                        }
+                    })
+                Label("${move.sets.size} 组 · ${score(listOf(move))}", size = 12, color = Muted)
+                if (moves.size > 1) Label("移除", Modifier.clickable {
+                    moves = moves.filterIndexed { n, _ -> n != i }
+                }.padding(vertical = 4.dp), size = 12, color = Danger)
             }
             move.sets.forEachIndexed { j, row ->
                 fun change(s: Lift) { apply(move.copy(sets = move.sets.changing(j, s))) }
-                val compact = compactForm()
-                @Composable fun duration(modifier: Modifier) {
-                    Field(row.durationEdit ?: row.seconds?.let(::workoutClock).orEmpty(), {
-                        change(row.copy(durationEdit = it))
-                    }, "分:秒", modifier)
+                androidx.compose.material3.HorizontalDivider(color = LineColor)
+                @Composable fun values() {
+                    Line {
+                        if (move.stairs) HistoryInput(row.floors, "层", "层数", Modifier.weight(1f)) {
+                            change(row.copy(floors = it))
+                        } else {
+                            HistoryInput(row.weight, "kg", "重量", Modifier.weight(1f), KeyboardType.Decimal) {
+                                change(row.copy(weight = it))
+                            }
+                            Label("×", color = Muted, size = 12)
+                            HistoryInput(row.reps, "次", "次数", Modifier.weight(1f)) {
+                                change(row.copy(reps = it))
+                            }
+                        }
+                    }
                 }
                 Line {
-                    Num((j+1).toString(), size = 14)
-                    if (move.stairs) Field(row.floors, { change(row.copy(floors = it)) }, "层", Modifier.weight(1f), true)
-                    else {
-                        Field(row.weight, { change(row.copy(weight = it)) }, "kg", Modifier.weight(1f), true)
-                        Field(row.reps, { change(row.copy(reps = it)) }, "次", Modifier.weight(1f), true)
-                    }
-                    if (!compact) duration(Modifier.weight(1.4f))
-                    if (move.sets.size > 1) Chip("－") {
+                    Label("第 ${j + 1} 组", if (compact) Modifier.weight(1f) else Modifier.widthIn(min = 52.dp),
+                        size = 13, color = Muted)
+                    if (!compact) Box(Modifier.weight(1f)) { values() }
+                    IconButton(onClick = {
                         apply(move.copy(sets = move.sets.filterIndexed { n, _ -> n != j }))
+                    }, enabled = move.sets.size > 1, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.Close, "删除第 ${j + 1} 组", Modifier.size(16.dp),
+                            tint = if (move.sets.size > 1) Muted else LineColor)
                     }
                 }
-                if (compact) Line {
-                    Label("用时", size = 13, color = Muted)
-                    duration(Modifier.weight(1f))
+                if (compact) values()
+                Line {
+                    Label("用时", Modifier.widthIn(min = 52.dp), size = 13, color = Muted)
+                    HistoryInput(row.durationEdit ?: row.seconds?.let(::workoutClock).orEmpty(),
+                        "分:秒", "01:42", Modifier.weight(1f), KeyboardType.Text) {
+                        change(row.copy(durationEdit = it))
+                    }
                 }
             }
-            Chip("＋ 一组") { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) }
+            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(FormRound).border(1.dp, LineColor, FormRound)
+                .clickable { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) },
+                contentAlignment = Alignment.Center) { Label("＋ 加一组", size = 14) }
         }
     }
     Chip("＋ 添加动作") { pending = true }
