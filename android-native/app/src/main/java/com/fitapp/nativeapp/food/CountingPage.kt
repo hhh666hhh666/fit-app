@@ -9,16 +9,38 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.RamenDining
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import android.animation.ValueAnimator
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
-import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -55,17 +77,63 @@ fun CountBar(app: FitApp) {
     }
 }
 
+private val CountHueIndices = listOf(1, 4, 2, 5, 3)
+
+private fun countHue(index: Int): Pair<Color, Color> {
+    val slot = CountHueIndices[index % CountHueIndices.size]
+    return MealInks[slot] to MealTints[slot]
+}
+
+private fun Modifier.dashedFrame(radius: Dp, color: Color = Muted.copy(alpha = 0.4f)) = drawBehind {
+    val stroke = 2.dp.toPx()
+    val half = stroke / 2f
+    val r = radius.toPx()
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(half, half),
+        size = Size(size.width - stroke, size.height - stroke),
+        cornerRadius = CornerRadius(r, r),
+        style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())))
+    )
+}
+
 @Composable
 internal fun ChooseCountMeal(dismiss: () -> Unit, choose: (String) -> Unit) {
     val guessed = remember { mealByClock(LocalDateTime.now().toLocalTime()) }
-    Sheet("记进哪一餐？", dismiss) {
-        mealNames.forEach { (key, name) ->
-            Box(Modifier.fillMaxWidth().clickable { choose(key) }.padding(vertical = 10.dp),
+    MealChoiceSheet(guessed, dismiss, choose)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MealChoiceSheet(activeMeal: String, dismiss: () -> Unit, choose: (String) -> Unit) {
+    val ordered = mealNames.keys.sortedByDescending { it == activeMeal }
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.Transparent,
+        scrimColor = Ink.copy(alpha = .32f),
+        dragHandle = null
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().clip(FitRound).background(Surface)) {
+                ordered.forEachIndexed { index, key ->
+                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = LineColor)
+                    Box(Modifier.fillMaxWidth().heightIn(min = 51.dp)
+                        .clickable(role = Role.Button) { choose(key) }.padding(10.dp),
+                        contentAlignment = Alignment.Center) {
+                        val name = mealNames.getValue(key)
+                        Label(if (key == activeMeal) "$name（现在）" else name, size = 16)
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().heightIn(min = 51.dp)
+                .clip(FitRound).background(Surface)
+                .clickable(role = Role.Button, onClick = dismiss),
                 contentAlignment = Alignment.Center) {
-                Label(if (key == guessed) "$name（现在）" else name)
+                Label("取消", size = 16, color = Muted)
             }
         }
-        Chip("取消", modifier = Modifier.fillMaxWidth(), onClick = dismiss)
     }
 }
 
@@ -178,15 +246,26 @@ internal fun CountingPage(app: FitApp, arg: String) {
     }
     val editable = current?.takeIf { loaded && !readError && !saving && !it.pending }
     Page(app, "边吃边数", actions = {
-        if (editable != null) Chip(mealNames[editable.meal] ?: "选择餐次", true) { dialog = "meal" }
+        if (editable != null) {
+            val mealIdx = mealNames.keys.indexOf(editable.meal)
+            val tint = if (mealIdx >= 0) MealInks[mealIdx] else Accent
+            Row(
+                Modifier.glassFrame(CircleShape, FloatFrost)
+                    .clickable(role = Role.Button, onClickLabel = "切换餐次") { dialog = "meal" }
+                    .heightIn(min = 38.dp)
+                    .padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (mealIdx >= 0) FitIcon(Glyph.entries[mealIdx + 6], tint, Modifier.size(16.dp))
+                Label(mealNames[editable.meal] ?: "选择餐次", size = 14, color = tint, bold = true)
+            }
+        }
     }, footer = if (editable != null && editable.foods.isNotEmpty()) ({
         val counted = editable.counted
-        Line(Modifier.fillMaxWidth().glassFrame(FitRound, FloatFrost).padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Column(Modifier.weight(1f)) { CounterSummary(counted) }
-            Action("吃完了", enabled = counted.isNotEmpty()) {
-                index = editable.foods.indexOfFirst { it.count > 0 && it.grams == null }
-                dialog = if (index >= 0) "piece" else "finish"
-            }
+        CountFooter(counted) {
+            index = editable.foods.indexOfFirst { it.count > 0 && it.grams == null }
+            dialog = if (index >= 0) "piece" else "finish"
         }
     }) else null) {
         if (readError) {
@@ -207,66 +286,63 @@ internal fun CountingPage(app: FitApp, arg: String) {
             }
         } else {
             Line {
-                Label("${current.time} 开始", Modifier.weight(1f), color = Muted, size = 13)
-                Chip(if (haptic) "震动开" else "震动关", haptic) {
-                    app.setPref("count-haptic", if (haptic) "0" else "1")
+                Label("${current.time} 开始", Modifier.weight(1f), color = Muted, size = 12)
+                Row(
+                    Modifier.clip(CircleShape).background(Tint)
+                        .semantics {
+                            role = Role.Switch
+                            stateDescription = if (haptic) "已开启" else "已关闭"
+                        }
+                        .clickable { app.setPref("count-haptic", if (haptic) "0" else "1") }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(7.dp).background(if (haptic) MealInks[5] else Muted.copy(alpha = 0.45f), CircleShape))
+                    Label(if (haptic) "震动开" else "震动关", size = 12, color = if (haptic) Ink else Muted)
                 }
             }
-            current.foods.forEachIndexed { i, item ->
-                fun increment(delta: Int) {
-                    val latest = state ?: return
-                    val count = (latest.foods.getOrNull(i)?.count ?: return) + delta
-                    if (count < 0 || latest.pending || saving) return
-                    change(latest.replace(i, latest.foods[i].copy(count = count)), true)
-                    if (haptic) view.performHapticFeedback(
-                        if (delta > 0 && count % 10 == 0) HapticFeedbackConstants.LONG_PRESS
-                        else HapticFeedbackConstants.CLOCK_TICK
+            if (current.foods.isEmpty()) {
+                CountEmptyCard { dialog = "add" }
+                undo?.let { previous ->
+                    Box(Modifier.align(Alignment.CenterHorizontally)) {
+                        Chip("撤销") { change(previous) }
+                    }
+                }
+            } else {
+                current.foods.forEachIndexed { i, item ->
+                    fun increment(delta: Int) {
+                        val latest = state ?: return
+                        val count = (latest.foods.getOrNull(i)?.count ?: return) + delta
+                        if (count < 0 || latest.pending || saving) return
+                        change(latest.replace(i, latest.foods[i].copy(count = count)), true)
+                        if (haptic) view.performHapticFeedback(
+                            if (delta > 0 && count % 10 == 0) HapticFeedbackConstants.LONG_PRESS
+                            else HapticFeedbackConstants.CLOCK_TICK
+                        )
+                    }
+                    CountCard(
+                        item = item,
+                        hueIndex = i,
+                        thumb = if (item.id > 0 && item.food.str("imageKey").isNotBlank()) ({
+                            Photo(app, "/foods/${item.id}/image?kind=thumb&v=${Uri.encode(item.food.str("imageKey"))}",
+                                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)))
+                        }) else null,
+                        onIncrement = ::increment,
+                        onEditPiece = { index = i; dialog = "piece" },
+                        onLongClick = { index = i; dialog = "manage" }
                     )
                 }
-                Column(Modifier.fillMaxWidth().glassFrame().combinedClickable(
-                    onLongClick = { index = i; dialog = "manage" },
-                    onClick = { increment(1) }
-                ).padding(CardInset), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Line {
-                        if (item.id > 0 && item.food.str("imageKey").isNotBlank()) {
-                            Photo(app, "/foods/${item.id}/image?kind=thumb&v=${Uri.encode(item.food.str("imageKey"))}",
-                                Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Label(item.name, bold = true)
-                            val unit = item.food.foodUnit()
-                            val piece = item.piece?.let { "1${item.unit} ${it.foodNumber()}$unit" }
-                            Label(piece ?: "一${item.unit}多少 $unit？", Modifier.clickable {
-                                index = i
-                                dialog = "piece"
-                            }.padding(vertical = 6.dp), size = 13, color = if (piece == null) Sun else Muted)
-                        }
-                    }
-                    key(item.food) { CountDots(item.count) }
-                    Line {
-                        val amount = item.grams?.let { "共 ${it.foodNumber()}${item.food.foodUnit()}" }
-                        Label(if (item.count == 0) "吃一个，点一下" else amount ?: "还没填重量",
-                            Modifier.weight(1f), color = Muted, size = 13)
-                        CountStep(item.name, false, item.count > 0) { increment(-1) }
-                        AnimatedContent(item.count, Modifier.weight(1.3f, fill = false), label = "食物个数",
-                            transitionSpec = {
-                                val direction = if (targetState > initialState) 1 else -1
-                                (slideInVertically(tween(180)) { it * direction } + fadeIn()) togetherWith
-                                    (slideOutVertically(tween(180)) { -it * direction } + fadeOut())
-                            }) { n -> Num("$n${item.unit}", size = 24) }
-                        CountStep(item.name, true, true) { increment(1) }
-                    }
-                }
+                CountAddRow(
+                    undoLabel = undo?.let { "撤销" },
+                    onAdd = { dialog = "add" },
+                    onUndo = { undo?.let { change(it) } }
+                )
+                Label("长按卡片可以改单位、清零或不数这一种",
+                    Modifier.align(Alignment.CenterHorizontally), size = 13, color = Muted)
             }
-            Line {
-                Chip(if (current.foods.isEmpty()) "＋ 添加食物" else "＋ 再数一种",
-                    modifier = Modifier.weight(1f)) { dialog = "add" }
-                undo?.let { previous -> Chip("撤销") { change(previous) } }
-            }
-            if (current.foods.isNotEmpty()) Label("长按卡片可以改单位、清零或不数这一种",
-                Modifier.align(Alignment.CenterHorizontally), size = 13, color = Muted)
             Label("放弃这次计数", Modifier.align(Alignment.CenterHorizontally)
-                .clickable { dialog = "discard" }.padding(12.dp), size = 14, color = Danger)
+                .clickable(role = Role.Button) { dialog = "discard" }.padding(12.dp), size = 14, color = Danger)
         }
     }
     if (mismatch) Confirm("正在数${mealNames[current?.meal]}", "同一时间只能数一场，继续已有的计数？",
@@ -278,7 +354,7 @@ internal fun CountingPage(app: FitApp, arg: String) {
     }
     if (current == null || saving) return
     when (dialog) {
-        "meal" -> ChooseCountMeal(close) { meal ->
+        "meal" -> MealChoiceSheet(current.meal, close) { meal ->
             if (meal != current.meal) change(current.copy(meal = meal))
             close()
         }
@@ -291,7 +367,13 @@ internal fun CountingPage(app: FitApp, arg: String) {
             change(current.copy(pending = false))
             close()
         }
-        "add" -> Sheet("要数什么？", close) {
+        "add" -> Sheet("数哪一种", close, header = {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Label("数哪一种", size = 19, bold = true)
+                Label("食物库的食物和吃过的临时条目都能数",
+                    size = 12, color = Muted)
+            }
+        }) {
             MealCandidates(app) { food ->
                 val add = CountFood(food)
                 if (current.foods.any { it.sameFood(add) }) app.toast("已经在数${add.name}")
@@ -339,6 +421,198 @@ private fun PieceEditor(item: CountFood, close: () -> Unit, save: (CountFood) ->
 }
 
 @Composable
+internal fun CountEmptyCard(onAdd: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(FitRound).dashedFrame(25.dp)
+            .clickable(role = Role.Button, onClick = onAdd)
+            .padding(horizontal = 20.dp, vertical = 44.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            Modifier.size(64.dp).clip(CircleShape).background(Surface),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Add, null, Modifier.size(32.dp), tint = Ink)
+        }
+        Label("选第一种要数的食物", size = 16, bold = true)
+        Label("之后吃一个，点一下", size = 13, color = Muted)
+    }
+}
+
+@Composable
+internal fun CountAddRow(undoLabel: String?, onAdd: () -> Unit, onUndo: () -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = undoLabel != null && (maxWidth < 300.dp || fontScale >= 1.35f)
+        val addBox: @Composable (Modifier) -> Unit = { mod ->
+            Row(
+                mod.heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp))
+                    .dashedFrame(16.dp).clickable(role = Role.Button, onClick = onAdd)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp), tint = Muted)
+                Label("再数一种", size = 14, color = Muted)
+            }
+        }
+        if (stacked) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                addBox(Modifier.fillMaxWidth())
+                Box(Modifier.align(Alignment.End)) {
+                    Chip(undoLabel, onClick = onUndo)
+                }
+            }
+        } else {
+            Line(Modifier.fillMaxWidth()) {
+                addBox(Modifier.weight(1f))
+                if (undoLabel != null) Chip(undoLabel, onClick = onUndo)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun CountCard(
+    item: CountFood,
+    hueIndex: Int,
+    thumb: (@Composable () -> Unit)? = null,
+    onIncrement: (Int) -> Unit,
+    onEditPiece: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val (hueFg, hueBg) = countHue(hueIndex)
+    val unit = item.food.foodUnit()
+    val piece = item.piece?.let { "1${item.unit} ${it.foodNumber()}$unit" }
+    val amount = item.grams?.let { "共 ${it.foodNumber()}$unit" }
+    val fontScale = LocalDensity.current.fontScale
+    Column(
+        Modifier.fillMaxWidth().glassFrame().combinedClickable(
+            onLongClick = onLongClick,
+            onClick = { onIncrement(1) }
+        ).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (thumb != null) thumb()
+            else Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(hueBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.RamenDining, null, Modifier.size(22.dp), tint = hueFg)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Label(item.name, size = 16, bold = true)
+                val pieceColor = if (piece == null) hueFg else Muted
+                Row(
+                    Modifier.clip(CircleShape)
+                        .background(if (piece == null) hueBg else Color.Transparent)
+                        .clickable(role = Role.Button, onClick = onEditPiece)
+                        .padding(horizontal = if (piece == null) 8.dp else 0.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Label(piece ?: "一${item.unit}多少 $unit？", size = 12, color = pieceColor, bold = piece == null)
+                    Icon(Icons.Rounded.Edit, null, Modifier.size(12.dp), tint = pieceColor)
+                }
+            }
+            if (item.count > 0 && item.grams != null) {
+                // Keep value and unit separate so per-card kcal never collides with footer "X 大卡" text queries.
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Num(item.nutrient("kcal").foodNumber(0), size = 16, color = Ink)
+                    Label("大卡", size = 11, color = Muted)
+                }
+            }
+        }
+        key(item.food) { CountDots(item.count, hueFg, hueBg) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = maxWidth < 300.dp || fontScale >= 1.25f || item.unit.length > 2 || item.count >= 100
+            val hint: @Composable () -> Unit = {
+                Label(
+                    if (item.count == 0) "吃一个，点一下" else amount ?: "还没填重量",
+                    color = Muted, size = 12
+                )
+            }
+            val stepper: @Composable () -> Unit = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CountStep(item.name, false, item.count > 0, hueFg) { onIncrement(-1) }
+                    AnimatedContent(
+                        item.count,
+                        Modifier.widthIn(min = 66.dp),
+                        label = "食物个数",
+                        contentAlignment = Alignment.Center,
+                        transitionSpec = {
+                            val direction = if (targetState > initialState) 1 else -1
+                            (slideInVertically(tween(180)) { it * direction } + fadeIn()) togetherWith
+                                (slideOutVertically(tween(180)) { -it * direction } + fadeOut())
+                        }
+                    ) { n ->
+                        Num("$n${item.unit}", size = 24, color = if (n == 0) Muted.copy(alpha = 0.7f) else Ink)
+                    }
+                    CountStep(item.name, true, true, hueFg) { onIncrement(1) }
+                }
+            }
+            if (stacked) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    hint()
+                    Box(Modifier.align(Alignment.End)) { stepper() }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.weight(1f)) { hint() }
+                    stepper()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CountFooter(counted: List<CountFood>, onFinish: () -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < 300.dp || fontScale >= 1.4f
+        val shape = RoundedCornerShape(if (stacked) 25.dp else 32.dp)
+        if (stacked) {
+            Column(
+                Modifier.fillMaxWidth().glassFrame(shape, FloatFrost)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CounterSummary(counted)
+                Action("吃完了", Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = counted.isNotEmpty(), onClick = onFinish)
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().glassFrame(shape, FloatFrost)
+                    .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) { CounterSummary(counted) }
+                Action("吃完了", Modifier.heightIn(min = 48.dp), enabled = counted.isNotEmpty(), onClick = onFinish)
+            }
+        }
+    }
+}
+
+@Composable
 private fun CountTotals(current: Eating) {
     val counted = current.counted
     counted.forEach { item ->
@@ -349,11 +623,21 @@ private fun CountTotals(current: Eating) {
 }
 
 @Composable
-private fun CountStep(name: String, add: Boolean, enabled: Boolean, click: () -> Unit) {
-    Box(Modifier.size(44.dp).semantics { contentDescription = name + if (add) "加一" else "减一" }
-        .clip(RoundedCornerShape(12.dp)).background(if (add) Sun else Tint)
-        .clickable(enabled = enabled, onClick = click), contentAlignment = Alignment.Center) {
-        Label(if (add) "＋" else "−", size = 22, color = if (add) Surface else if (enabled) Ink else Muted)
+private fun CountStep(name: String, add: Boolean, enabled: Boolean, hueFg: Color, click: () -> Unit) {
+    Box(
+        Modifier.size(44.dp)
+            .semantics { contentDescription = name + if (add) "加一" else "减一" }
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (add) hueFg else Tint)
+            .clickable(enabled = enabled, role = Role.Button, onClick = click),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            if (add) Icons.Rounded.Add else Icons.Rounded.Remove,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = if (add) Surface else if (enabled) Muted else Muted.copy(alpha = 0.35f)
+        )
     }
 }
 
@@ -362,14 +646,15 @@ private fun CounterSummary(counted: List<CountFood>) {
     if (counted.any { it.grams == null }) Label("仅合计已核对重量的食物", size = 12, color = Muted)
     val energy by animateFloatAsState(counted.sumOf { it.nutrient("kcal") }.toFloat(),
         animationSpec = tween(220), label = "总热量")
-    Num("${energy.toDouble().foodNumber(1)} 大卡", color = Ink)
+    Num("${energy.toDouble().foodNumber(1)} 大卡", size = 22, color = Ink)
     Label(listOf("protein" to "蛋白", "carb" to "碳水", "fat" to "脂肪").joinToString(" · ") { (key, label) ->
         "$label ${counted.sumOf { it.nutrient(key) }.foodNumber(1)}g"
-    }, size = 12, color = Muted)
+    }, size = 11, color = Muted)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CountDots(count: Int) {
+private fun CountDots(count: Int, hueFg: Color = Accent, hueBg: Color = Tint) {
     var previous by remember { mutableIntStateOf(count) }
     var merging by remember { mutableStateOf(false) }
     LaunchedEffect(count) {
@@ -380,19 +665,47 @@ private fun CountDots(count: Int) {
             merging = false
         }
     }
-    val scale by animateFloatAsState(if (merging) 1.45f else 1f, tween(180), label = "满十")
-    val tens = count / 10 - if (merging) 1 else 0
+    val scale by animateFloatAsState(if (merging) 1.3f else 1f, tween(180), label = "满十")
+    val tens = (count / 10 - if (merging) 1 else 0).coerceAtLeast(0)
     val ones = if (merging) 10 else count % 10
-    Row(Modifier.height(20.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        repeat(10) { n ->
-            Box(Modifier.size(8.dp).graphicsLayer { scaleX = scale; scaleY = scale }
-                .background(if (n < ones) Accent else LineColor, CircleShape))
+    FlowRow(
+        Modifier.fillMaxWidth().heightIn(min = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        if (tens > 0) {
+            if (tens > 6) {
+                Box(
+                    Modifier.clip(CircleShape).background(hueBg).padding(horizontal = 7.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Label("× $tens 组", size = 11, color = hueFg, bold = true)
+                }
+            } else repeat(tens) {
+                Box(
+                    Modifier.size(22.dp).background(hueFg, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Label("10", size = 10, color = Surface, bold = true)
+                }
+            }
         }
-        if (merging) Label("$count！", size = 13, color = Accent, bold = true)
-        else if (tens > 0) {
-            if (tens > 6) Label("× $tens 组", size = 12, color = Accent)
-            else repeat(tens) { Box(Modifier.size(13.dp).background(Accent, CircleShape)) }
+        Row(
+            Modifier.height(22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            repeat(10) { n ->
+                val filled = n < ones
+                Box(
+                    Modifier.size(11.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+                        .then(
+                            if (filled) Modifier.background(hueFg, CircleShape)
+                            else Modifier.border(1.5.dp, Muted.copy(alpha = 0.35f), CircleShape)
+                        )
+                )
+            }
         }
+        if (merging) Label("$count！", size = 13, color = hueFg, bold = true)
     }
 }

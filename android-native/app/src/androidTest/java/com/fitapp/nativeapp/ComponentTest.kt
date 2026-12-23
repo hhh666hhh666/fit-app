@@ -158,8 +158,10 @@ class ComponentTest {
                 if (open) ChooseCountMeal({ open = false }) { selected = it }
             }
         }
+        ui.onNodeWithText("（现在）", substring = true).assertIsDisplayed()
         ui.onNodeWithText("取消").performClick()
-        ui.onNodeWithText("记进哪一餐？").assertDoesNotExist()
+        ui.onNodeWithText("（现在）", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("取消").assertDoesNotExist()
         ui.onNodeWithText("原页面").assertIsDisplayed()
         Assert.assertEquals("", selected)
     }
