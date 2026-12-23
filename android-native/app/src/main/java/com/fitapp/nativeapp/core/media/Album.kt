@@ -40,7 +40,7 @@ internal data class AlbumRow(
 ) {
     init { require(kind == "diary" || kind == "diet"); require(id > 0) }
     val path get() = "/$kind/photos/$id"
-    val title get() = listOf(date, mealNames[meal].orEmpty()).filter(String::isNotEmpty).joinToString(" · ")
+    val title get() = listOf(date, if (kind == "diary") "日记" else mealNames[meal].orEmpty()).filter(String::isNotEmpty).joinToString(" · ")
 }
 
 internal fun albumPage(kind: String, entries: Arr): List<AlbumRow> = entries.objects().map {
@@ -100,7 +100,7 @@ fun Album(app: FitApp, d: Destination) {
         val row = selected
         if (row == null) {
             Column(Modifier.fillMaxSize()) {
-                PageHeader("照片", true, app::back) {
+                PageHeader("照片", true, app::back, bottomGap = 5.dp) {
                     HeaderSegments(listOf("餐照", "日记"), if (kind == "diet") 0 else 1) {
                         kind = if (it == 0) "diet" else "diary"
                     }
@@ -113,9 +113,9 @@ fun Album(app: FitApp, d: Destination) {
                                 val day = java.time.LocalDate.parse(date)
                                 "${day.monthValue}月${day.dayOfMonth}日 周${WEEKDAYS[day.dayOfWeek.value-1]}"
                             }.getOrDefault(date.ifBlank { "日期未知" })
-                            Label(caption, Modifier.fillMaxWidth().padding(top = 10.dp)
+                            Label(caption, Modifier.fillMaxWidth().padding(top = if (date == rows.first().date) 0.dp else 14.dp)
                                 .background(Frost, FitRound.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)))
-                                .padding(start = 16.dp, top = 13.dp, bottom = 8.dp), bold = true)
+                                .padding(start = 18.dp, top = 13.dp, bottom = 11.dp), bold = true)
                         }
                         // Keep rows lazy even when a single day spans several pages.
                         val lines = entries.chunked(3)
@@ -229,6 +229,11 @@ private fun AlbumViewer(
     app: FitApp, row: AlbumRow, index: Int, size: Int, move: (Int) -> Unit,
     close: () -> Unit, deleted: () -> Unit
 ) {
+    val viewer = LocalViewerVisible.current
+    DisposableEffect(viewer) {
+        viewer?.value = true
+        onDispose { viewer?.value = false }
+    }
     val epoch = remember { app.epoch }
     var original by remember { mutableStateOf<AlbumLocal?>(null) }
     var playback by remember { mutableStateOf(false) }
@@ -263,7 +268,8 @@ private fun AlbumViewer(
                     val position = if (size > 1) "${index + 1} / $size" else ""
                     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380 ||
                         androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
-                    Label(if (compact && size > 1) position else listOf(row.title, position).filter { it.isNotBlank() }.joinToString("  "),
+                    val caption = if (compact && size > 1) row.title.substringAfterLast(" · ") else row.title
+                    Label(listOf(caption, position).filter { it.isNotBlank() }.joinToString("  "),
                         Modifier.weight(1f, fill = false).padding(6.dp), color = ViewerInk, size = 13)
                     if (index < size - 1) ViewerAction("下一张", Icons.Rounded.ChevronRight) { stop(); move(1) }
                 }
@@ -327,8 +333,17 @@ internal fun photoPanLimit(width: Int, height: Int, image: Size, scale: Float): 
     )
 }
 
+// 旧端以导航栏上方的整块窗口为中心。仅移动可用黑边，竖长照片不侵入状态栏。
+internal fun photoCenterShift(width: Float, height: Float, image: Size, topInset: Float, scale: Float): Float {
+    if (image.width <= 0f || image.height <= 0f) return 0f
+    val fittedHeight = minOf(height, width * image.height / image.width)
+    return -minOf(topInset, (height - fittedHeight * scale).coerceAtLeast(0f)) / 2f
+}
+
 @Composable
 internal fun Zoomable(app: FitApp, file: File, move: (Int) -> Unit, close: () -> Unit) {
+    val status = WindowInsets.statusBars
+    val inViewer = LocalViewerVisible.current != null
     var imageSize by remember(file) { mutableStateOf(Size.Zero) }
     var scale by remember(file) { mutableFloatStateOf(1f) }
     var offset by remember(file) { mutableStateOf(Offset.Zero) }
@@ -388,7 +403,9 @@ internal fun Zoomable(app: FitApp, file: File, move: (Int) -> Unit, close: () ->
                 scaleY = scale
                 val limit = photoPanLimit(size.width.toInt(), size.height.toInt(), imageSize, scale)
                 translationX = offset.x.coerceIn(-limit.x, limit.x) + displacement
-                translationY = offset.y.coerceIn(-limit.y, limit.y)
+                val top = if (inViewer) status.getTop(this).toFloat() else 0f
+                translationY = offset.y.coerceIn(-limit.y, limit.y) +
+                    photoCenterShift(size.width, size.height, imageSize, top, scale)
             })
 }
 

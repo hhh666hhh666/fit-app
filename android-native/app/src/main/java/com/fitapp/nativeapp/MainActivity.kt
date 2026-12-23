@@ -40,6 +40,25 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 
+internal val LocalViewerVisible = staticCompositionLocalOf<MutableState<Boolean>?> { null }
+
+@Composable
+private fun MainActivity.SystemBarFrame(content: @Composable BoxScope.() -> Unit) {
+    val viewer = remember { mutableStateOf(false) }
+    val status = WindowInsets.statusBars
+    val controller = remember { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView) }
+    LaunchedEffect(viewer.value) {
+        controller.isAppearanceLightStatusBars = !viewer.value
+    }
+    CompositionLocalProvider(LocalViewerVisible provides viewer) {
+        Box(Modifier.fillMaxSize().drawBehind {
+            if (viewer.value) drawRect(Viewer, size = androidx.compose.ui.geometry.Size(
+                size.width, status.getTop(this).toFloat()
+            ))
+        }.systemBarsPadding().imePadding(), content = content)
+    }
+}
+
 class MainActivity:ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +69,7 @@ class MainActivity:ComponentActivity() {
         setContent {
             FitTheme {
                 LaunchedEffect(Unit){ while(true){app.tick(); delay(15000)} }
-                Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                SystemBarFrame {
                     key(app.epoch) {
                         when {
                             !app.ready -> CircularProgressIndicator(Modifier.align(Alignment.Center))
