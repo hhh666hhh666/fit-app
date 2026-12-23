@@ -26,6 +26,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 
@@ -80,8 +82,17 @@ internal fun BowelPage(app: FitApp, arg: String) {
                 Label("统计", Modifier.weight(1f), bold = true)
                 PeriodPicker()
             }
-            LoadLife(app, period to app.day, { app.get("/bowel/stats?days=$period") as Obj }) {
-                BowelStats(it)
+            // 切换周期只保留原图表高度，避免滚动范围缩短把快捷记录移到手指下。
+            val density = LocalDensity.current
+            var chartHeight by remember(app.userId, density) { mutableIntStateOf(0) }
+            Column(Modifier.fillMaxWidth().heightIn(min = with(density) { chartHeight.toDp() })) {
+                val range = period
+                LoadLife(app, range to app.day, { app.get("/bowel/stats?days=$range") as Obj }) { stats ->
+                    Column(Modifier.fillMaxWidth().onSizeChanged { chartHeight = it.height },
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BowelStats(stats)
+                    }
+                }
             }
         }
         Glass {
