@@ -53,8 +53,14 @@ class LocalRoundTripTest {
         val item = main { (get(url) as Arr).objects()[20] }
         val name = item.getString("name")
         main { go(route) }
-        waitForLabel(name)
-        ui.onNodeWithText(name).performScrollTo().assertIsDisplayed()
+        if (route == "foods") {
+            ui.waitUntil(15000) { ui.onAllNodesWithText(" 种", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(name))
+        } else {
+            waitForLabel(name)
+            ui.onNodeWithText(name).performScrollTo()
+        }
+        ui.onNodeWithText(name).assertIsDisplayed()
         val before = ui.onNodeWithText(name).getUnclippedBoundsInRoot().top
         val instance = main { stack.last().instance }
         main { go(detail, item.getLong("id")) }
@@ -62,7 +68,8 @@ class LocalRoundTripTest {
         waitForLabel(if (detail == "exercise-detail") "动作详情" else "食物详情")
         ui.waitForIdle()
         main { back() }
-        waitForLabel(if (route == "library") "动作库" else "食物库")
+        // 食物库标题跟随列表滚动，返回时应直接停在原条目。
+        if (route == "library") waitForLabel("动作库")
         ui.waitForIdle()
         waitForLabel(name)
         ui.waitForIdle()
@@ -77,7 +84,7 @@ class LocalRoundTripTest {
     }
 
     @Test fun foodListKeepsPositionAfterDetails() = fixture {
-        checkListReturn("foods", "/foods?lite=1&limit=30&offset=0&q=", "food-detail")
+        checkListReturn("foods", "/foods?lite=1&limit=100&offset=0&q=", "food-detail")
     }
 
     @Test fun previewCancellationLeavesThePlanIntact()=fixture {

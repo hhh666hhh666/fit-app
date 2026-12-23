@@ -23,11 +23,14 @@ internal fun FoodLibrary(app: FitApp) {
     var dialog by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<Obj?>(null) }
     var combo by remember { mutableStateOf<Obj?>(null) }
-    Page(app, if (combos) "食物组合" else "食物库", restoreList = true, actions = {
-        Chip(if (combos) "＋ 新建" else "＋ 新增") { if (combos) combo = Obj() else app.go("food-edit") }
-    }) {
-        Segments(listOf("食物","组合"),if(combos)1 else 0,Modifier.fillMaxWidth()) { combos=it==1 }
-        if (combos) {
+    val foods = androidx.compose.foundation.lazy.rememberLazyListState()
+    if (!combos) {
+        FoodCatalog(app, foods, query, { query = it }, { combos = true }, { dialog = it })
+    } else {
+        Page(app, "食物组合", restoreList = true, actions = {
+            Chip("＋ 新建") { combo = Obj() }
+        }) {
+            Segments(listOf("食物", "组合"), 1, Modifier.fillMaxWidth()) { combos = it == 1 }
             NutritionLoad(app,"combos",request = { (app.get("/combos") as Arr).objects() }) { rows ->
                 if (rows.isEmpty()) EmptyCard("还没有组合", "点右上角「新建」，或在记录一餐时点「存为组合」。")
                 rows.forEach { c ->
@@ -45,15 +48,6 @@ internal fun FoodLibrary(app: FitApp) {
                 }
             }
             Label("组合包含多种食物和各自的固定克数。记餐时可以整份加入，修改组合不影响已保存的记录。", size=13, color=Muted)
-        } else {
-            LibrarySearch(query, "搜索食物") { query = it }
-            Line {
-                Chip("拍照识别", modifier = Modifier.weight(1f)) { app.go("food-edit", arg = "recognize") }
-                Chip("导入 JSON", modifier = Modifier.weight(1f)) { dialog = "导入" }
-                Chip("导出 JSON", modifier = Modifier.weight(1f)) { dialog = "导出" }
-            }
-            FoodSearch(app, query, withCount = true)
-            Chip("识别记录") { app.go("recognition-log") }
         }
     }
     if (dialog.isNotEmpty()) DataExchange(app,dialog) { dialog = "" }
@@ -68,30 +62,24 @@ internal fun FoodLibrary(app: FitApp) {
 }
 
 @Composable
-internal fun FoodSearch(app: FitApp, query: String, withCount: Boolean = false, choose: ((Obj) -> Unit)? = null) {
+internal fun FoodSearch(app: FitApp, query: String, choose: (Obj) -> Unit) {
     var page by rememberSaveable(query) { mutableIntStateOf(0) }
     val q = Uri.encode(query.trim())
     val size = 30
     NutritionLoad(app, q to page, 200, request = {
-        (app.get("/foods?lite=1&limit=$size&offset=${page * size}&q=$q") as Arr).objects() to
-            if (withCount) app.get("/foods/count?q=$q") as Obj else null
-    }) { (rows, count) ->
+        (app.get("/foods?lite=1&limit=$size&offset=${page * size}&q=$q") as Arr).objects()
+    }) { rows ->
         Glass {
-            if (count != null) Label(if (query.isBlank()) "共 ${count.str("total")} 种"
-                else "找到 ${count.str("total")} 项", color = Muted, size = 13)
-            if (rows.isEmpty()) Label("没有匹配的食物",color=Muted)
+            if (rows.isEmpty()) Label("没有匹配的食物", color = Muted)
             rows.forEachIndexed { i, item ->
-                if (i > 0 && !withCount) FoodRule()
-                FoodLine(app,item,library = withCount, onOpen = {
-                    if (choose != null) choose(item) else app.go("food-detail",item.getLong("id"))
-                }, onAdd = choose?.let { fn -> { fn(item) } })
+                if (i > 0) FoodRule()
+                FoodLine(app, item, onOpen = { choose(item) }, onAdd = { choose(item) })
             }
         }
         Line {
             if (page > 0) Chip("上一页") { page-- }
-            Label("第 ${page + 1} 页",Modifier.weight(1f),color=Muted)
-            if (rows.size == size && (count == null || (page + 1) * size < count.optInt("total")))
-                Chip("下一页") { page++ }
+            Label("第 ${page + 1} 页", Modifier.weight(1f), color = Muted)
+            if (rows.size == size) Chip("下一页") { page++ }
         }
     }
 }
