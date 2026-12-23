@@ -14,6 +14,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
@@ -72,11 +79,30 @@ internal fun TrainingStats(app: FitApp) {
     }) {
         TrainingLoad(app, period, { readTrainingStats(app.get("/stats?period=$period")) }) { data ->
             val minutes = workoutMinutes(data.durationSec)
-            Glass {
+            val compact = compactForm()
+            val numberSize = if (compact) 24 else 31
+            Glass(Modifier.padding(top = 5.dp), verticalInset = 18.dp) {
                 Line {
-                    TrainingPair("${periods[period]}训练", data.count.toString(), "次", Modifier.weight(1f))
-                    TrainingPair("总训练时长", if (minutes >= 60) "${minutes / 60} 时 ${minutes % 60}" else "$minutes",
-                        "分", Modifier.weight(1.35f))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Label("${periods[period]}训练", size = 13, color = Muted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Num(data.count.toString(), Modifier.alignByBaseline(), numberSize)
+                            Label("次", Modifier.alignByBaseline(), size = 13, color = Muted)
+                        }
+                    }
+                    Column(Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Label("总训练时长", size = 13, color = Muted)
+                        val digits = SpanStyle(fontFamily = Digits, color = Ink,
+                            fontWeight = FontWeight.ExtraBold, fontSize = numberSize.sp)
+                        Text(buildAnnotatedString {
+                            if (minutes >= 60) {
+                                withStyle(digits) { append((minutes / 60).toString()) }
+                                append(" 小时 ")
+                            }
+                            withStyle(digits) { append((minutes % 60).toString()) }
+                            append(if (minutes >= 60) " 分" else " 分钟")
+                        }, color = Muted, fontSize = 13.sp, lineHeight = (numberSize * 1.19f).sp)
+                    }
                 }
             }
             val weeks = data.weekly
@@ -87,12 +113,12 @@ internal fun TrainingStats(app: FitApp) {
                     val average = weeks.average()
                     Label(String.format(Locale.ROOT, "周均 %.1f 次", average), size = 13, color = Muted)
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min = 152.dp), verticalAlignment = Alignment.Bottom) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 140.dp), verticalAlignment = Alignment.Bottom) {
                     weeks.forEachIndexed { i, n ->
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Num(n.toString(), size = 16)
-                            Box(Modifier.width(28.dp).height((n * 105f / max).coerceAtLeast(2f).dp)
+                            Num(n.toString(), size = 12)
+                            Box(Modifier.width(28.dp).height((n * 78f / max).coerceAtLeast(2f).dp)
                                 .background(if (i == weeks.lastIndex) Ink else Muted.copy(alpha = 0.35f), RoundedCornerShape(8.dp)))
                             Label(when (val ago = weeks.lastIndex - i) {
                                 0 -> "本周"
@@ -110,11 +136,15 @@ internal fun TrainingStats(app: FitApp) {
                     Label("${prs.size} 项",size=13,color=Muted)
                 }
                 if (prs.isEmpty()) Label("完成力量训练后，在这里查看个人纪录", color = Muted)
-                prs.forEach { pr ->
-                    Line(Modifier.clickable { app.go("exercise-detail", pr.exerciseId) }.padding(vertical = 6.dp)) {
-                        Label(pr.name,Modifier.weight(1f),bold=true)
-                        Num(pr.lift.display(false),size=15)
-                        Label(pr.date.toString().drop(5).replace("-","月")+"日",size=12,color=Muted)
+                else Column(Modifier.padding(top = 2.dp)) {
+                    prs.forEach { pr ->
+                        HorizontalDivider(color = LineColor, thickness = 0.5.dp)
+                        Line(Modifier.fillMaxWidth().clickable { app.go("exercise-detail", pr.exerciseId) }
+                            .padding(vertical = 14.dp)) {
+                            Label(pr.name, Modifier.weight(1f), bold = true)
+                            Num(pr.lift.display(false), size = 14)
+                            Label(pr.date.toString().drop(5).replace("-", "月") + "日", size = 12, color = Muted)
+                        }
                     }
                 }
             }
