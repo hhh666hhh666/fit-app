@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import kotlinx.coroutines.launch
@@ -30,40 +32,46 @@ import kotlin.math.roundToInt
 // 单指只查数值，纵向滑动交给页面。双指操作结束时忽略最后抬起的手指。
 private suspend fun PointerInputScope.trendGestures(
     inspect: (Float) -> Unit,
+    release: () -> Unit,
     transform: (position: Float, pan: Float, zoom: Float) -> Unit
 ) = awaitEachGesture {
     val first = awaitFirstDown(requireUnconsumed = false)
     if (size.width <= 0) return@awaitEachGesture
     val width = size.width.toFloat()
-    inspect((first.position.x / width).coerceIn(0f, 1f))
-    var dragging = false
-    var transforming = false
-    while (true) {
-        val event = awaitPointerEvent()
-        if (event.changes.any { it.isConsumed }) break
-        val fingers = event.changes.count { it.pressed }
-        if (fingers == 0) {
-            if (!transforming) inspect((event.changes.first().position.x / width).coerceIn(0f, 1f))
-            break
-        }
-        if (fingers >= 2) {
-            transforming = true
-            val zoom = event.calculateZoom()
-            val pan = event.calculatePan().x
-            if (zoom != 1f || pan != 0f) {
-                val center = event.calculateCentroid(useCurrent = false)
-                transform((center.x / width).coerceIn(0f, 1f), pan / width, zoom)
+    try {
+        inspect((first.position.x / width).coerceIn(0f, 1f))
+        var dragging = false
+        var transforming = false
+        while (true) {
+            val event = awaitPointerEvent()
+            if (event.changes.any { it.isConsumed }) break
+            val fingers = event.changes.count { it.pressed }
+            if (fingers == 0) {
+                if (!transforming) inspect((event.changes.first().position.x / width).coerceIn(0f, 1f))
+                break
             }
-        } else if (!transforming) {
-            val current = event.changes.first { it.pressed }.position
-            val delta = current - first.position
-            if (!dragging && delta.getDistance() > viewConfiguration.touchSlop) {
-                if (kotlin.math.abs(delta.y) > kotlin.math.abs(delta.x)) break
-                dragging = true
+            if (fingers >= 2) {
+                if (!transforming) release()
+                transforming = true
+                val zoom = event.calculateZoom()
+                val pan = event.calculatePan().x
+                if (zoom != 1f || pan != 0f) {
+                    val center = event.calculateCentroid(useCurrent = false)
+                    transform((center.x / width).coerceIn(0f, 1f), pan / width, zoom)
+                }
+            } else if (!transforming) {
+                val current = event.changes.first { it.pressed }.position
+                val delta = current - first.position
+                if (!dragging && delta.getDistance() > viewConfiguration.touchSlop) {
+                    if (kotlin.math.abs(delta.y) > kotlin.math.abs(delta.x)) break
+                    dragging = true
+                }
+                if (dragging) inspect((current.x / width).coerceIn(0f, 1f))
             }
-            if (dragging) inspect((current.x / width).coerceIn(0f, 1f))
+            if (dragging || transforming) event.changes.forEach { it.consume() }
         }
-        if (dragging || transforming) event.changes.forEach { it.consume() }
+    } finally {
+        release()
     }
 }
 
@@ -87,12 +95,21 @@ internal class TrendReadouts(private val values: List<Float>, private val unit: 
 fun Trend(
     values: List<Float>, modifier: Modifier = Modifier, color: Color = Accent,
     labels: List<String> = emptyList(), unit: String = "", target: Float? = null, zeroBased: Boolean = false,
-    inlineHint: Boolean = true
+    inlineHint: Boolean = true,
+    tooltip: ((Int) -> String)? = null
 ) {
     if(values.none { it.isFinite() }){ Label("暂无记录",modifier,color=Muted); return }
     val readouts = remember(values, unit) { TrendReadouts(values, unit) }
     var span by remember(values){mutableFloatStateOf(values.size.coerceAtMost(30).toFloat())}
     var end by remember(values){mutableFloatStateOf(values.size.toFloat())}
+    var inspecting by remember(values) { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val paint = remember(density, tooltip != null) {
+        if (tooltip == null) null else android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = Surface.toArgb()
+            textSize = with(density) { 11.sp.toPx() }
+        }
+    }
     var cursor by remember(values){mutableIntStateOf(values.lastIndex)}
     val count by remember(values) { derivedStateOf { span.roundToInt().coerceIn(1,values.size) } }
     val right by remember(values) { derivedStateOf { end.roundToInt().coerceIn(count,values.size) } }
@@ -110,7 +127,7 @@ fun Trend(
         if (range <= 0f) height / 2 else height * (1 - (window[i] - low) / range)
     )
     Column(modifier.fillMaxWidth().heightIn(min=125.dp)) {
-        Line(Modifier.graphicsLayer()) {
+        if (tooltip == null) Line(Modifier.graphicsLayer()) {
             val at = selected()
             Label(labels.getOrNull(at) ?: "第 ${at+1} 项",size=12,color=Muted)
             Num(readouts[at],size=17)
@@ -129,9 +146,14 @@ fun Trend(
                 }
             }
             Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical=12.dp,horizontal=5.dp)
+                .semantics {
+                    if (tooltip != null && inspecting) stateDescription = tooltip(selected())
+                }
                 .pointerInput(values) {
                     trendGestures(
+                        release = { inspecting = false },
                         inspect = { fraction ->
+                            inspecting = true
                             cursor = right - count + ((count - 1) * fraction).roundToInt()
                         },
                         transform = { pos, pan, zoom ->
@@ -146,13 +168,25 @@ fun Trend(
                 .graphicsLayer()
                 .drawWithContent {
                     drawContent()
-                    if (points.isEmpty()) return@drawWithContent
+                    if (points.isEmpty() || (tooltip != null && !inspecting)) return@drawWithContent
                     val at = selected()
                     val p = point(at - left, size.width, size.height)
                     drawLine(color.copy(.6f), Offset(p.x, 0f), Offset(p.x, size.height), 1.dp.toPx())
                     if (values[at].isFinite()) {
                         drawCircle(Surface, 6.dp.toPx(), p)
                         drawCircle(color, 4.dp.toPx(), p)
+                    }
+                    // 身体趋势的查值气泡只重绘游标层，不让日期和数字的宽度触发整卡重新测量。
+                    if (tooltip != null && paint != null) {
+                        val text = tooltip(at)
+                        val pad = 8.dp.toPx()
+                        val width = (paint.measureText(text) + 2 * pad).coerceAtMost(size.width)
+                        val height = paint.descent() - paint.ascent() + pad
+                        val x = (p.x - width / 2).coerceIn(0f, size.width - width)
+                        val anchor = if (p.y.isFinite()) p.y else size.height / 2
+                        val y = (anchor - height - pad).coerceIn(0f, (size.height - height).coerceAtLeast(0f))
+                        drawRect(Ink, Offset(x, y), androidx.compose.ui.geometry.Size(width, height))
+                        drawContext.canvas.nativeCanvas.drawText(text, x + pad, y + pad / 2 - paint.ascent(), paint)
                     }
                 }
                 .graphicsLayer()) {

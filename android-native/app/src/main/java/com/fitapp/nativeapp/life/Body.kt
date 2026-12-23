@@ -102,7 +102,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
             Glass {
                 Line {
                     Label("个人档案", Modifier.weight(1f), bold = true)
-                    Chip(if (person.optBoolean("complete")) "编辑" else "去填写") { profile = person }
+                    if (person.optBoolean("complete")) Chip("编辑") { profile = person }
                 }
                 if (person.optBoolean("complete")) {
                     val sex = if (person.str("sex") == "female") "女" else "男"
@@ -114,7 +114,14 @@ internal fun BodyPage(app: FitApp, arg: String) {
                             Chip("今日消耗怎么算") { energy = info }
                         }
                     } else Label("记录体重后可估算每日消耗", color = Muted)
-                } else Label("填写性别、生日、身高和活动量，就能算出每天消耗。", color = Muted, size = 13)
+                } else {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Label("还没填个人档案", bold = true)
+                        Label("填一下性别、生日、身高和活动量，就能算出每天消耗。", color = Muted, size = 13)
+                        Chip("去填写", selected = true) { profile = person }
+                    }
+                }
             }
         }
         LoadLife(app, "body", { app.get("/body") as Obj }) { overview ->
@@ -206,66 +213,124 @@ internal fun BodyPage(app: FitApp, arg: String) {
     }
 }
 
+private fun Obj.measurementDate(): String {
+    val raw = str("date").take(10)
+    val day = runCatching { LocalDate.parse(raw) }.getOrNull() ?: return raw
+    return "${day.monthValue}月${day.dayOfMonth}日"
+}
+
 @Composable
-private fun BodyCards(overview: Obj, jin: Boolean, toggle: () -> Unit) {
+internal fun BodyCards(overview: Obj, jin: Boolean, toggle: () -> Unit) {
     val unit = if (jin) "斤" else "kg"
     val latest = overview.obj("latest")
+    val mass = displayMass(latest.str("weight"), jin)
+    val fat = overview.obj("bodyFat")
+    val girth = overview.obj("girth")
     Glass {
         Line {
             Label("当前体重", Modifier.weight(1f), bold = true)
-            Chip("切换至" + if (jin) "千克" else "斤") { toggle() }
+            if (overview.optBoolean("isLowest")) Label("阶段最低 · PR", size = 12, color = Accent)
+            Chip(if (jin) "切换至千克" else "切换至斤", onClick = toggle)
         }
-        Line {
-            Column(Modifier.weight(1f)) {
-                Line {
-                    Num(displayMass(latest.str("weight"), jin).ifBlank { "–" }, size = 32)
-                    Label(unit, size = 14, color = Muted)
+        if (mass.isEmpty()) Label("还没有体重记录", color = Muted, size = 13)
+        else {
+            Line {
+                Num(mass, size = 36)
+                Label(unit, size = 14, color = Muted)
+            }
+            val date = latest.measurementDate()
+            val difference = displayMass(overview.str("weekDiff"), jin)
+            Line {
+                Label(if (date.isEmpty()) "最近一次" else "$date · 最近一次",
+                    Modifier.weight(1f), color = Muted, size = 12)
+                if (difference.isNotEmpty()) {
+                    val sign = if (difference.toDouble() > 0) "+" else ""
+                    Label("较上周 $sign$difference $unit", color = Muted, size = 12)
                 }
-                Label(latest.str("date").take(10).ifBlank { "暂无记录" }, color = Muted, size = 12)
-            }
-            Column {
-                Label("体脂率", color = Muted, size = 12)
-                Num(overview.obj("bodyFat").str("value").takeIf { it.isNotBlank() }?.let { "$it%" } ?: "—")
             }
         }
-        if (!overview.isNull("weekDiff")) Label("较上周 ${displayMass(overview.str("weekDiff"), jin)} $unit", color = Muted)
-        if (overview.optBoolean("isLowest")) Label("历史最低", color = Accent)
+        if (!fat.isNull("value")) {
+            HorizontalDivider(color = LineColor)
+            Line {
+                Label("体脂", size = 13, color = Muted)
+                Num("${fat.amount("value", 1)}%", Modifier.weight(1f), size = 17)
+                Label(fat.measurementDate(), color = Muted, size = 12)
+            }
+        }
     }
     Glass {
-        Label("基础围度 · cm", bold = true)
         Line {
-            girths.forEach { (key,name) ->
-                Column(Modifier.weight(1f)) {
-                    Label(name, color = Muted)
-                    Num(overview.obj("girth").str(key,"–"), size = 18)
+            Label("基础围度", Modifier.weight(1f), bold = true)
+            val measured = girth.measurementDate()
+            if (measured.isNotEmpty()) Label("$measured 测定", color = Muted, size = 12)
+        }
+        if (girths.keys.all { girth.isNull(it) }) {
+            Label("还没有围度记录，「记录今天的数据」里可以一起量", color = Muted, size = 13)
+        } else girths.entries.chunked(if (compactForm()) 2 else 4).forEach { line ->
+            Line {
+                line.forEach { (key, name) ->
+                    Column(Modifier.weight(1f)) {
+                        Label(name, color = Muted, size = 12)
+                        Num(if (girth.isNull(key)) "—" else "${girth.amount(key, 1)} cm", size = 14)
+                    }
                 }
             }
         }
     }
-    SeriesCard(overview, "身体趋势", mapOf("weight" to "体重", "bodyFat" to "体脂率"), jin)
-    SeriesCard(overview, "围度趋势", girths, false)
+    SeriesCard(overview, mapOf("weight" to "体重", "bodyFat" to "体脂"), jin)
+    SeriesCard(overview, girths, false)
 }
 
 @Composable
-private fun SeriesCard(overview: Obj, title: String, fields: Map<String,String>, jin: Boolean) {
+private fun SeriesCard(overview: Obj, fields: Map<String,String>, jin: Boolean) {
     var picked by rememberSaveable { mutableStateOf(fields.keys.first()) }
+    val girth = picked in girths
+    val series = if (girth) "girthSeries" else "${picked}Series"
+    val points = remember(overview, picked) { measuredDays(overview.arr(series).objects(), picked) }
+    val unit = when (picked) { "weight" -> if (jin) "斤" else "kg"; "bodyFat" -> "%"; else -> "cm" }
+    val values = remember(points, unit) { points.map { it.second * if (unit == "斤") 2f else 1f } }
+    val labels = remember(points) { points.map { it.first } }
+    fun shown(i: Int): String {
+        val value = values[i]
+        if (!value.isFinite()) return "—"
+        if (girth) return value.toString().removeSuffix(".0")
+        return value.toString().toBigDecimal().setScale(if (unit == "kg") 2 else 1, RoundingMode.HALF_UP).toPlainString()
+    }
+    val range = if (values.size >= 2) "${shown(0)} → ${shown(values.lastIndex)} $unit" else ""
+    val selected = fields.keys.indexOf(picked)
+    val names = fields.values.toList()
     Glass {
-        Label(title, bold = true)
-        LifeOptions {
-            fields.forEach { (key, label) -> Chip(label, key == picked) { picked = key } }
+        if (girth) {
+            Line {
+                Label("围度趋势", Modifier.weight(1f), bold = true)
+                Label(range, size = 12, color = Muted)
+            }
+            if (compactForm()) LifeOptions {
+                names.forEachIndexed { i, name -> Chip(name, i == selected) { picked = fields.keys.elementAt(i) } }
+            } else Segments(names, selected, Modifier.fillMaxWidth()) { picked = fields.keys.elementAt(it) }
+        } else {
+            Line {
+                Segments(names, selected) { picked = fields.keys.elementAt(it) }
+                Spacer(Modifier.weight(1f))
+                if (!compactForm()) Label(range, size = 12, color = Muted)
+            }
+            if (compactForm() && range.isNotEmpty()) Label(range, size = 12, color = Muted)
         }
-        val series = if (picked in girths) "girthSeries" else "${picked}Series"
-        val points=remember(overview,picked) { measuredDays(overview.arr(series).objects(),picked) }
-        val unit=when(picked) { "weight" -> if(jin) "斤" else "kg"; "bodyFat" -> "%"; else -> "cm" }
-        if (points.isEmpty()) Label("暂无记录", color = Muted)
-        else {
-            Trend(points.map { it.second * if (jin && picked == "weight") 2f else 1f },
-                Modifier.fillMaxWidth().height(160.dp), labels = points.map { it.first },unit=unit)
-            Label("每日取最低值", color = Muted, size = 12)
+        if (values.size < 2) {
+            Label(if (girth) "这个部位再量一次，就能看到趋势线" else "再记一次${fields[picked]}，就能看到趋势线",
+                color = Muted, size = 13)
+        } else key(picked) {
+            val tips = remember(values, labels, unit) { android.util.LruCache<Int, String>(365) }
+            Trend(values, Modifier.fillMaxWidth().height(180.dp), labels = labels, unit = unit, tooltip = { i ->
+                tips[i] ?: run {
+                    val date = LocalDate.parse(labels[i])
+                    "${date.monthValue}/${date.dayOfMonth} · ${shown(i)}".also { tips.put(i, it) }
+                }
+            })
+            Label("同一天${if (girth) "量" else "记"}多次取最小值 · 单指按住看数值 · 双指捏合缩放", color = Muted, size = 12)
         }
     }
 }
-
 
 @Composable
 private fun BodyForm(app: FitApp, row: Obj, jin: Boolean, dismiss: () -> Unit, saved: () -> Unit) {
