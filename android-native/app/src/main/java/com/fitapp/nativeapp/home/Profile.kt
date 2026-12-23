@@ -40,7 +40,7 @@ fun Profile(app:FitApp) {
             ProfileHeader(app,account)
             state.Feedback()
             Glass {
-                Line {
+                Line(Modifier.padding(top = 3.dp)) {
                     Column(Modifier.weight(1f)) {
                         Label("累计训练",size=13,color=Muted)
                         Line {
@@ -125,8 +125,9 @@ private fun ProfileRows(rows:@Composable ColumnScope.()->Unit) {
 private fun ProfileRow(app:FitApp,route:String,label:String,detail:String,last:Boolean=false) {
     Line(Modifier.fillMaxWidth().clickable { app.go(route) }.padding(vertical=14.dp)) {
         Label(label,bold=true)
-        Spacer(Modifier.weight(1f))
-        Label(detail,size=13,color=Muted)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Label(detail, size = 13, color = Muted)
+        }
         Icon(Icons.Rounded.ChevronRight,null,Modifier.size(17.dp),tint=Muted)
     }
     if(!last) HorizontalDivider(thickness = 0.5.dp, color = LineColor)
