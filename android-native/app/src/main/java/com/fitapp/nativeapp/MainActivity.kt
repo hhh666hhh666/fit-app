@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -42,7 +43,9 @@ import kotlinx.coroutines.CancellationException
 class MainActivity:ComponentActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // 晴窗始终使用浅色背景，即使系统主题为深色也需要深色系统图标。
+        val lightBar = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK)
+        enableEdgeToEdge(statusBarStyle = lightBar, navigationBarStyle = lightBar)
         val app=(application as FitApplication).app
         setContent {
             FitTheme {
