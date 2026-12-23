@@ -78,7 +78,9 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
     val busy=d.saving
     val issue=d.uncertain && !busy
     val typing = edit && !busy && WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    Page(app,if(id==0L) "写日记" else d.at.toLocalDate().toString(),showHeader = !typing,
+    val date = d.at.toLocalDate()
+    val timestamp = "$date ${d.at.toLocalTime().toString().take(5)}"
+    Page(app,if(id==0L) "写日记" else "${date.monthValue}月${date.dayOfMonth}日",showHeader = !typing,
         headerGap = if (edit) 3.dp else 10.dp, actions={
         if (!busy) HeaderSegments(listOf("编辑","预览"), if(edit) 0 else 1) { edit = it == 0 }
     }, dock = {
@@ -88,11 +90,14 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             Line {
                 Box(Modifier.weight(1f)) {
                     if (edit) DateLine(d.at, arrows = !compactForm()) { d.at=it; d.changed() }
-                    else Label(d.at.toString().replace('T',' '), color=Muted, size=13)
+                    else Label(timestamp, color=Muted, size=13)
                 }
                 if (!issue && d.dirty) Chip("保存", true) { d.save() }
             }
             if (edit) EditorTools(app,d)
+        } else if (!edit || busy) {
+            Label(timestamp, Modifier.padding(horizontal = PageGutter + 8.dp).padding(bottom = 8.dp),
+                color = Muted, size = 14)
         }
     }) {
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
@@ -131,11 +136,11 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             if (d.value.text.isNotEmpty()) Label("${d.value.text.length} / 20000", size = 12,
                 color = if (d.value.text.length > 20000) Danger else Muted)
         }
-        else Glass {
-            if (!d.dirty || busy) Label(d.at.toString().replace('T',' '),color=Muted,size=13)
-            if(d.title.isNotBlank()) Label(d.title,bold=true,size=21)
-            if(d.value.text.isBlank() && d.title.isBlank()) Label("还没写内容",color=Muted)
-            LifeMarkdown(app,d.value.text,diary=true)
+        else Column(Modifier.fillMaxWidth().glassFrame().padding(19.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (d.title.isNotBlank()) Label(d.title, bold = true, size = 22)
+            if (d.value.text.isNotBlank()) LifeMarkdown(app, d.value.text, diary = true)
+            else if (d.title.isBlank()) Label("还没有内容", color = Muted)
         }
         if(!busy && (d.dirty || waiting)) Line {
             Label(if(d.failed)"草稿尚未落盘" else "草稿仅保留在这台设备上",Modifier.weight(1f),color=Muted,size=13)
