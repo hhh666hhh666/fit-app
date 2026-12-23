@@ -62,7 +62,7 @@ internal fun SettingsPage(app: FitApp) {
             val goals = remember { mutableStateMapOf<String,String>().apply {
                 for (k in targetNames.keys) put(k,base.str(k))
             } }
-            Page(app, "设置",footer={
+            Page(app, "设置", contentBottom = 13.dp, footer={
                 SaveAction(app) {
                     val payload = try { settingsPayload(base, quality, small, threshold, goals) }
                     catch (e: RuntimeException) { app.toast(e.message ?: "请检查目标数值"); return@SaveAction }
@@ -125,7 +125,7 @@ internal fun SettingsPage(app: FitApp) {
                 Glass {
                     Label("训练进行中动效", bold = true)
                     Label("训练没结束时，底栏中间圆钮外圈的动效。仅本机生效，点选即存", size = 13, color = Muted)
-                    Column {
+                    Column(Modifier.padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val effect = app.pref("resumeFx", "meteor")
                         PreferenceOption("流星", effect == "meteor", "一颗流星绕着圆钮匀速跑（默认）") {
                             app.setPref("resumeFx", "meteor")

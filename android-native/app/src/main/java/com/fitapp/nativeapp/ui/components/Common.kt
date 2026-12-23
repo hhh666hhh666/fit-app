@@ -346,7 +346,7 @@ internal fun LoadMoreAtBottom(onLoad: () -> Unit) {
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
                      onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,
                      dock:(@Composable ()->Unit)?=null,showHeader:Boolean=true,headerGap:Dp=10.dp,restoreList:Boolean=false,
-                     content:@Composable ColumnScope.()->Unit) {
+                     contentBottom:Dp=36.dp, content:@Composable ColumnScope.()->Unit) {
     val slot = remember { PageFooter() }
     Column(Modifier.fillMaxSize()) {
         if (showHeader) PageHeader(title, back, onBack, headerGap, actions)
@@ -355,7 +355,7 @@ internal fun LoadMoreAtBottom(onLoad: () -> Unit) {
             Box(Modifier.weight(1f)) { Refreshable(app) {
                 @Composable fun body(scroll: ScrollState) {
                     Column(Modifier.fillMaxSize().verticalScroll(scroll)
-                        .padding(start=PageGutter,end=PageGutter,bottom=36.dp,top=4.dp),
+                        .padding(start=PageGutter,end=PageGutter,bottom=contentBottom,top=4.dp),
                         verticalArrangement=Arrangement.spacedBy(14.dp),content=content)
                 }
                 if (restoreList) RestorableList { body(it) } else body(rememberScrollState())
