@@ -127,7 +127,7 @@ internal fun LastSession(
     Layout(modifier=Modifier.fillMaxWidth().glassFrame().then(change).animateContentSize()
         .padding(horizontal=if (overview) 18.dp else 20.dp, vertical=padding),
         content={
-            Line(Modifier.fillMaxWidth().padding(top = if (overview) 0.dp else 2.dp, bottom = if (overview) 5.dp else 3.dp)) {
+            Line(Modifier.fillMaxWidth().padding(top = if (overview) 0.dp else 2.dp, bottom = if (overview) 5.dp else 6.dp)) {
                 Label("上次训练 · ${last.str("title")}",Modifier.weight(1f),16,bold=true)
                 Label(date.calendarLabel(),size=12,color=Muted)
             }
@@ -135,7 +135,7 @@ internal fun LastSession(
             for((index,row) in rows.withIndex()) {
                 Column(Modifier.fillMaxWidth()) {
                     if(index>0) HorizontalDivider(color=LineColor)
-                    Line(Modifier.padding(vertical=if(tight)4.dp else if(overview)6.dp else 11.dp)) {
+                    Line(Modifier.padding(vertical=if(tight)4.dp else if(overview)6.dp else 10.25.dp)) {
                         Row(Modifier.weight(1f), verticalAlignment=Alignment.CenterVertically,
                             horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             Label(row.name,Modifier.weight(1f, fill=false),15)

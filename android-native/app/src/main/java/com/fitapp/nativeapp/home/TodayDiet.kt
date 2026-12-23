@@ -29,9 +29,11 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
     var choosing by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal=CardInset,vertical=padding)) {
+    Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal=CardInset)
+        .padding(top = if (classic) padding + 5.dp else padding,
+            bottom = if (classic) padding + 3.dp else padding)) {
         Column(Modifier.fillMaxWidth().clickable { app.go("diet") },
-            Arrangement.spacedBy(when { tight -> 3.dp; classic -> 10.dp; else -> 5.dp })) {
+            Arrangement.spacedBy(when { tight -> 3.dp; classic -> 1.dp; else -> 5.dp })) {
             val kcal=data?.obj("totals")?.optDouble("kcal",0.0)?.roundToLong()
             val target=data?.obj("targets")?.optDouble("kcal")?.takeIf { it.isFinite() }?.roundToLong()?.takeIf { it>0 }
             Line {
@@ -42,17 +44,20 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
                 }
             }
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                Num(kcal?.countLabel() ?: "—",Modifier.alignByBaseline(),when { tight -> 36; classic -> 48; else -> 41 })
+                Num(kcal?.countLabel() ?: "—",Modifier.alignByBaseline(),when { tight -> 36; classic -> 42; else -> 41 })
                 Label("/ ${target?.countLabel() ?: "--"} 大卡",Modifier.alignByBaseline(),15,Muted)
             }
-            Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Tint)) {
+            Box(Modifier.fillMaxWidth().padding(top = if (classic) 5.dp else 0.dp).height(10.dp).clip(CircleShape).background(Tint)) {
                 if(target!=null && kcal!=null) Box(Modifier.fillMaxHeight()
                     .fillMaxWidth((kcal.toFloat()/target).coerceIn(0f,1f))
                     .background(Brush.horizontalGradient(listOf(Protein,Accent)),CircleShape))
             }
-            if(data!=null) NutrientRows(data)
+            if (data != null) {
+                if (classic) Spacer(Modifier.height(8.dp))
+                NutrientRows(data)
+            }
         }
-        val margin=when { tight -> 3.dp; classic -> 11.dp; else -> 6.dp }
+        val margin=when { tight -> 3.dp; classic -> 16.5.dp; else -> 6.dp }
         HorizontalDivider(Modifier.padding(vertical=margin),color=LineColor.copy(alpha=.04f))
         Shortcuts(app) { key ->
             when(key) {
