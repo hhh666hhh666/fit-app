@@ -77,7 +77,7 @@ internal fun AgentPage(app:FitApp) {
                 Line {
                     Label("接口文档",Modifier.weight(1f),bold=true)
                     AgentLink("复制全文") {
-                        clipboard.setText(AnnotatedString("接口基址 $origin\n\n$doc"))
+                        clipboard.setText(AnnotatedString("接口基址：$origin\n\n$doc"))
                         app.toast("已复制，不含令牌")
                     }
                 }
