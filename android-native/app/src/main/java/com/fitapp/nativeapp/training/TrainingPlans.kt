@@ -6,12 +6,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 
 internal fun planRequest(title: String, moves: List<Move>): Obj {
@@ -46,29 +52,30 @@ internal fun TrainingWeek(app: FitApp) {
         TrainingLoad(app, "schedule", {
             (app.get("/plans") as Arr).objects() to (app.get("/schedule") as Arr).objects()
         }) { (plans, days) ->
-            Label("按周重复，开练时优先推荐当天的计划。", color = Muted, size = 13)
-            Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal = CardInset, vertical = 8.dp)) {
+            val note = Modifier.padding(horizontal = 5.dp)
+            Label("设置每周安排，开始训练时自动按当天执行", note, color = Muted, size = 12)
+            Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal = 16.dp, vertical = 4.dp)) {
                 week.forEachIndexed { i, label ->
                     val slot = days.find { it.optInt("day") == i }
                     val plan = plans.find { it.getLong("id") == slot?.optLong("planId") }
                     val today = app.day.dayOfWeek.value == i + 1
-                    if (i > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
+                    if (i > 0) androidx.compose.material3.HorizontalDivider(thickness = .75.dp, color = LineColor)
                     Line(Modifier.fillMaxWidth().clickable { setting = i }.heightIn(min = 52.dp)) {
-                        Box(Modifier.size(8.dp).background(if (plan != null) Accent else Tint, CircleShape))
-                        Label("周$label", bold = true)
-                        if (today) Label("今天", Modifier.background(Surface, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp), color = Ink, size = 12)
+                        val dot = Modifier.size(8.dp)
+                        Box(if (plan == null) dot.border(1.dp, Muted, CircleShape) else dot.background(Ink, CircleShape))
+                        Label("周$label", size = 14, bold = true)
+                        if (today) Label("今天", Modifier.background(Surface, CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 3.dp), size = 12)
+                        val name = plan?.str("name") ?: if (slot?.optBoolean("isRest") == true) "休息" else "未安排"
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                            when {
-                                plan != null -> Label(plan.str("name"), bold = true)
-                                slot?.optBoolean("isRest") == true -> Label("休息", color = Muted)
-                                else -> Label("未安排", color = Muted)
-                            }
+                            Text(name, fontSize = 14.sp, color = if (plan != null) Ink else Muted,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Label("›", size = 20, color = Muted)
+                        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = Muted)
                     }
                 }
             }
-            Label("计划内容在「训练计划」里编辑", color = Muted, size = 13)
+            Label("计划内容在「训练计划」里编辑", note, color = Muted, size = 12)
             if (setting in week.indices) {
                 val day = setting
                 fun change(id: Long?) {
