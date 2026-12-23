@@ -343,6 +343,107 @@ class ComponentTest {
     }
 
 
+    @Test fun viewerGesturesKeepTapAndShortDragsAndRespectDirectionThresholds() {
+        val app = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
+        val file = java.io.File.createTempFile("viewer-gestures", ".png", app.context.cacheDir)
+        val moves = mutableListOf<Int>()
+        var closed = 0
+        var doubleTapTimeoutMs = 300L
+        try {
+            val bitmap = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(Color.Red.toArgb())
+                val canvas = android.graphics.Canvas(bitmap)
+                val paint = android.graphics.Paint()
+                paint.color = Color.Cyan.toArgb()
+                canvas.drawRect(100f, 100f, 200f, 200f, paint)
+                paint.color = Color.Green.toArgb()
+                canvas.drawRect(0f, 0f, 300f, 100f, paint)
+                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            } finally {
+                bitmap.recycle()
+            }
+            ui.setContent {
+                val timeout = androidx.compose.ui.platform.LocalViewConfiguration.current.doubleTapTimeoutMillis
+                androidx.compose.runtime.SideEffect { doubleTapTimeoutMs = timeout }
+                Box(Modifier.testTag("viewer").size(300.dp)) {
+                    AlbumViewport(playback = false, controls = {}) {
+                        Zoomable(app, file, move = { moves.add(it) }, close = { closed++ })
+                    }
+                }
+            }
+            val viewer = ui.onNodeWithTag("viewer")
+            fun frame() = viewer.captureToImage().toPixelMap()
+            fun PixelMap.at(x: Float, y: Float) = this[(width * x).toInt(), (height * y).toInt()]
+            fun settle() {
+                ui.mainClock.advanceTimeBy(maxOf(doubleTapTimeoutMs, 300L) + 100L)
+                ui.waitForIdle()
+            }
+            fun assertUnzoomed(stage: String) {
+                val pixels = frame()
+                Assert.assertEquals("$stage center", Color.Cyan, pixels.at(.5f, .5f))
+                Assert.assertEquals("$stage top", Color.Green, pixels.at(.5f, .15f))
+                Assert.assertEquals("$stage bottom", Color.Red, pixels.at(.5f, .85f))
+            }
+            fun dragDp(fromX: Float, fromY: Float, toX: Float, toY: Float) {
+                viewer.performTouchInput {
+                    swipe(Offset(fromX.dp.toPx(), fromY.dp.toPx()), Offset(toX.dp.toPx(), toY.dp.toPx()), 300)
+                }
+                settle()
+            }
+
+            ui.waitUntil(5000) { frame().at(.5f, .5f) == Color.Cyan }
+            assertUnzoomed("initial")
+
+            // Single tap must not dismiss; advance past the double-tap window and move the next touch away.
+            viewer.performTouchInput { click(Offset(75.dp.toPx(), 150.dp.toPx())) }
+            settle()
+            Assert.assertEquals("tap should not dismiss", 0, closed)
+            Assert.assertEquals("tap should not navigate", emptyList<Int>(), moves)
+            assertUnzoomed("after tap")
+
+            // Vertical drags shorter than the 90dp threshold must not dismiss.
+            dragDp(225f, 115f, 225f, 185f)
+            Assert.assertEquals("short down swipe should not dismiss", 0, closed)
+            Assert.assertEquals("short down swipe should not navigate", emptyList<Int>(), moves)
+            assertUnzoomed("after short down swipe")
+
+            dragDp(200f, 185f, 200f, 115f)
+            Assert.assertEquals("short up swipe should not dismiss", 0, closed)
+            Assert.assertEquals("short up swipe should not navigate", emptyList<Int>(), moves)
+            assertUnzoomed("after short up swipe")
+
+            // Horizontal drags above the 60dp threshold must navigate in matching directions.
+            dragDp(80f, 150f, 220f, 150f)
+            Assert.assertEquals("right swipe should not dismiss", 0, closed)
+            Assert.assertEquals("right swipe direction", listOf(-1), moves)
+
+            dragDp(220f, 180f, 80f, 180f)
+            Assert.assertEquals("left swipe should not dismiss", 0, closed)
+            Assert.assertEquals("left swipe direction", listOf(-1, 1), moves)
+
+            // Horizontal-dominant drags with vertical travel beyond 90dp must only navigate.
+            dragDp(60f, 90f, 240f, 210f)
+            Assert.assertEquals("down-right diagonal swipe should not dismiss", 0, closed)
+            Assert.assertEquals("down-right diagonal swipe direction", listOf(-1, 1, -1), moves)
+
+            dragDp(240f, 210f, 60f, 90f)
+            Assert.assertEquals("up-left diagonal swipe should not dismiss", 0, closed)
+            Assert.assertEquals("up-left diagonal swipe direction", listOf(-1, 1, -1, 1), moves)
+
+            // Vertical drags beyond the 90dp threshold must dismiss in both directions without navigating.
+            dragDp(150f, 215f, 150f, 85f)
+            Assert.assertEquals("up swipe should dismiss", 1, closed)
+            Assert.assertEquals("up swipe should not navigate", listOf(-1, 1, -1, 1), moves)
+
+            dragDp(150f, 85f, 150f, 215f)
+            Assert.assertEquals("down swipe should dismiss", 2, closed)
+            Assert.assertEquals("down swipe should not navigate", listOf(-1, 1, -1, 1), moves)
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun viewerActionsAreReadableAndDisabledActionsStayInactive() {
         var selected = ""
         ui.setContent {

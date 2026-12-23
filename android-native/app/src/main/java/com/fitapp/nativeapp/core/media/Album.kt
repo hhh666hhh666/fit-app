@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -316,26 +317,41 @@ private fun AlbumViewer(
     }
 }
 
+// Fit 留下的黑边不参与缩放平移范围。某个方向仍放得下整张图时，保持该方向居中。
+internal fun photoPanLimit(width: Int, height: Int, image: Size, scale: Float): Offset {
+    if (scale <= 1f || image.width <= 0f || image.height <= 0f) return Offset.Zero
+    val fit = minOf(width / image.width, height / image.height)
+    return Offset(
+        (image.width * fit * scale - width).coerceAtLeast(0f) / 2f,
+        (image.height * fit * scale - height).coerceAtLeast(0f) / 2f
+    )
+}
+
 @Composable
 internal fun Zoomable(app: FitApp, file: File, move: (Int) -> Unit, close: () -> Unit) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    var drag by remember { mutableFloatStateOf(0f) }
+    var imageSize by remember(file) { mutableStateOf(Size.Zero) }
+    var scale by remember(file) { mutableFloatStateOf(1f) }
+    var offset by remember(file) { mutableStateOf(Offset.Zero) }
+    var drag by remember(file) { mutableFloatStateOf(0f) }
     val displacement by animateFloatAsState(drag, label = "照片位移")
     val navigate by rememberUpdatedState(move)
     val dismiss by rememberUpdatedState(close)
-    var invalid by remember { mutableStateOf(false) }
+    var invalid by remember(file) { mutableStateOf(false) }
     if (invalid) {
         Label("图片无法解码，可尝试保存原件", color = Surface)
         return
     }
     AsyncImage(model = file, contentDescription = "照片", imageLoader = app.images, contentScale = ContentScale.Fit,
+        onSuccess = { state ->
+            val drawable = state.result.drawable
+            imageSize = Size(drawable.intrinsicWidth.toFloat(), drawable.intrinsicHeight.toFloat())
+        },
         onError = { invalid = true }, modifier = Modifier.fillMaxSize()
             .pointerInput(file) {
                 detectTapGestures(onDoubleTap = {
                     scale = if (scale == 1f) 2.5f else 1f
                     offset = Offset.Zero
-                }, onTap = { dismiss() })
+                })
             }
             .pointerInput(file) {
                 awaitEachGesture {
@@ -348,30 +364,31 @@ internal fun Zoomable(app: FitApp, file: File, move: (Int) -> Unit, close: () ->
                         motion += pan
                         zooming = zooming || event.changes.size > 1
                         if (zooming) {
-                            val next = (scale * event.calculateZoom()).coerceIn(1f, 6f)
+                            val next = (scale * event.calculateZoom()).coerceIn(1f, 4f)
                             val center = Offset(size.width / 2f, size.height / 2f)
                             val origin = event.calculateCentroid(useCurrent = false)
                             if (origin != Offset.Unspecified) {
                                 val moved = (offset + center - origin) * (next / scale) + origin - center + pan
-                                val limit = center * (next - 1)
+                                val limit = photoPanLimit(size.width, size.height, imageSize, next)
                                 offset = Offset(moved.x.coerceIn(-limit.x, limit.x), moved.y.coerceIn(-limit.y, limit.y))
                             }
                             scale = next
-                        } else drag = motion.x * 0.6f
+                        } else drag = if (abs(motion.x) > abs(motion.y)) motion.x * 0.6f else 0f
                         if (motion.getDistance() > viewConfiguration.touchSlop || event.changes.size > 1)
                             event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
                     drag = 0f
-                    if (!zooming && abs(motion.x) > size.width * 0.16f && abs(motion.x) > abs(motion.y))
+                    if (!zooming && abs(motion.x) > 60.dp.toPx() && abs(motion.x) > abs(motion.y))
                         navigate(if (motion.x > 0) -1 else 1)
-                    else if (!zooming && motion.y > size.height * 0.18f) dismiss()
+                    else if (!zooming && abs(motion.y) > 90.dp.toPx() && abs(motion.y) > abs(motion.x)) dismiss()
                 }
             }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                translationX = offset.x + displacement
-                translationY = offset.y
+                val limit = photoPanLimit(size.width.toInt(), size.height.toInt(), imageSize, scale)
+                translationX = offset.x.coerceIn(-limit.x, limit.x) + displacement
+                translationY = offset.y.coerceIn(-limit.y, limit.y)
             })
 }
 
