@@ -8,13 +8,26 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import java.time.*
 import kotlin.math.roundToInt
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 
 private val bowelKinds = mapOf("stool" to "大便", "urine" to "小便")
 private val bristol = listOf("一颗颗的硬球","结块的香肠状","有裂纹的香肠状","光滑的香肠状","边缘清楚的软团","糊状","水样")
@@ -174,46 +187,207 @@ private fun Stacked(data: List<Pair<Int,Int>>) {
 }
 
 @Composable
-private fun UrineSwatch(index:Int) {
-    Box(Modifier.size(19.dp).background(UrineSwatches[index],CircleShape).border(1.dp,LineColor,CircleShape))
+private fun UrineSwatch(index:Int, size:Int = 19) {
+    Box(Modifier.size(size.dp).background(UrineSwatches[index],CircleShape).border(1.dp,LineColor,CircleShape))
+}
+
+internal data class BowelDraft(
+    val kind: String,
+    val at: LocalDateTime,
+    val bristolType: Int = 0,
+    val urineColor: Int = 0,
+    val note: String = "",
+) {
+    fun withKind(nextKind: String): BowelDraft =
+        if (nextKind == kind || nextKind !in bowelKinds) this else copy(kind = nextKind)
+
+    fun toggleBristol(value: Int): BowelDraft =
+        if (value !in 1..bristol.size) this
+        else copy(bristolType = if (bristolType == value) 0 else value)
+
+    fun toggleColor(value: Int): BowelDraft =
+        if (value !in 1..colors.size) this
+        else copy(urineColor = if (urineColor == value) 0 else value)
+
+    fun withNote(nextNote: String): BowelDraft = copy(note = nextNote.take(200))
+
+    fun toPayload(): Obj = json(
+        "occurredAt" to at.format(minuteFormat),
+        "kind" to kind,
+        "bristol" to (if (kind == "stool" && bristolType in 1..bristol.size) bristolType else null),
+        "color" to (if (kind == "urine" && urineColor in 1..colors.size) urineColor else null),
+        "note" to note.trim().ifBlank { null },
+    )
+
+    companion object {
+        fun from(row: Obj): BowelDraft = BowelDraft(
+            kind = row.getString("kind"),
+            at = row.str("occurredAt").toMinute(),
+            bristolType = row.optInt("bristol").takeIf { it in 1..bristol.size } ?: 0,
+            urineColor = row.optInt("color").takeIf { it in 1..colors.size } ?: 0,
+            note = row.str("note").take(200),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit) {
+    val id = row.getLong("id")
+    var draft by remember(id) { mutableStateOf(BowelDraft.from(row)) }
+    var deleting by remember(id) { mutableStateOf(false) }
+    var busy by remember(id) { mutableStateOf(false) }
+    val path = "/bowel/$id"
+    val stool = draft.kind == "stool"
+    val context = LocalContext.current
+    val title = if (fresh) "已记一次${bowelKinds[row.str("kind")]}" else "编辑记录"
+    Sheet(title, { if (!busy) done() }, footer = {
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BowelDangerButton("删除", enabled = !busy, modifier = Modifier.weight(1f)) {
+                if (!busy) deleting = true
+            }
+            Box(Modifier.weight(2f)) {
+                SaveAction(app, enabled = !busy) {
+                    if (busy) return@SaveAction
+                    if (draft.at.isAfter(LocalDateTime.now())) {
+                        app.toast("时刻不能选未来")
+                        return@SaveAction
+                    }
+                    busy = true
+                    try {
+                        app.put(path, draft.toPayload())
+                        done()
+                    } finally { busy = false }
+                }
+            }
+        }
+    }) {
+        if (fresh) Label(if (stool) "可以改时刻、补形态和备注；不用改就直接关掉"
+            else "可以改时刻、补颜色和备注；不用改就直接关掉", size = 13, color = Muted)
+        BowelEditorGroup {
+            Line(Modifier.heightIn(min = 48.dp)) {
+                Label("类型", Modifier.weight(1f), color = Muted)
+                val kinds = bowelKinds.keys.toList()
+                Segments(bowelKinds.values.toList(), kinds.indexOf(draft.kind)) {
+                    if (!busy) draft = draft.withKind(kinds[it])
+                }
+            }
+            val at = draft.at
+            BowelPickerRow("日期", at.toLocalDate().toString(), !busy) {
+                DatePickerDialog(context, { _, y, m, d ->
+                    if (!busy) draft = draft.copy(at = LocalDate.of(y, m + 1, d).atTime(at.toLocalTime()))
+                }, at.year, at.monthValue - 1, at.dayOfMonth).apply {
+                    datePicker.maxDate = System.currentTimeMillis()
+                }.show()
+            }
+            BowelPickerRow("时刻", at.toLocalTime().toString().take(5), !busy) {
+                TimePickerDialog(context, { _, h, m ->
+                    if (!busy) draft = draft.copy(at = at.toLocalDate().atTime(h, m))
+                }, at.hour, at.minute, true).show()
+            }
+        }
+        BowelEditorGroup {
+            Label(if (stool) "形态（选填，再点一下取消）" else "颜色（选填，再点一下取消）",
+                Modifier.padding(top = 10.dp, bottom = 6.dp), size = 13, color = Muted)
+            FlowRow(Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                (if (stool) bristol else colors).forEachIndexed { i, desc ->
+                    val active = (if (stool) draft.bristolType else draft.urineColor) == i + 1
+                    val type = if (stool) 0 else 1
+                    BowelOptionChip(
+                        label = if (stool) "${i + 1}  $desc" else desc,
+                        selected = active, tint = MealTints[type], ink = MealInks[type], enabled = !busy,
+                        leading = { if (!stool) UrineSwatch(i, 14) }
+                    ) {
+                        if (!busy) draft = if (stool) draft.toggleBristol(i + 1) else draft.toggleColor(i + 1)
+                    }
+                }
+            }
+        }
+        BowelEditorGroup {
+            Line(Modifier.heightIn(min = 48.dp)) {
+                Label("备注", color = Muted)
+                BasicTextField(draft.note, { draft = draft.withNote(it) }, Modifier.weight(1f),
+                    enabled = !busy, singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(fontSize = 16.sp, color = Ink, textAlign = TextAlign.End),
+                    decorationBox = { inner ->
+                        Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.CenterEnd) {
+                            if (draft.note.isEmpty()) Label("选填", color = Muted)
+                            inner()
+                        }
+                    })
+            }
+        }
+    }
+    if (deleting) Confirm("移到回收站？", "30 天内可以恢复。", { deleting = false }, "移到回收站", true) {
+        if (busy) return@Confirm
+        deleting = false
+        busy = true
+        app.run { try { app.delete(path); done() } finally { busy = false } }
+    }
 }
 
 @Composable
-private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit) {
-    var at by remember { mutableStateOf(row.str("occurredAt").toMinute()) }
-    val kind = row.getString("kind")
-    val stool = kind == "stool"
-    val field = if (stool) "bristol" else "color"
-    var n by remember { mutableIntStateOf(row.optInt(field)) }
-    var note by remember { mutableStateOf(row.str("note")) }
-    var delete by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    val path = "/bowel/${row.getLong("id")}"
-    Sheet((if (fresh) "已记录" else "编辑") + bowelKinds[kind], done) {
-        DateLine(at) { at = it }
-        Label(if (stool) "布里斯托形态 · 选填" else "小便颜色 · 选填",color = Muted)
-        (if (stool) bristol else colors).forEachIndexed { i, desc ->
-            Line(Modifier.fillMaxWidth().clickable { n=if(n==i+1)0 else i+1 }) {
-                if(!stool) UrineSwatch(i)
-                Label("${i+1}  $desc",Modifier.weight(1f),color=if(n==i+1) Deep else Ink,bold=n==i+1)
-                RadioButton(n==i+1,onClick=null)
-            }
-        }
-        Field(note, { note = it.take(200) }, "备注（选填）", singleLine = false)
-        SaveAction(app,enabled=!busy) {
-            if(at.isAfter(LocalDateTime.now())) { app.toast("时刻不能选未来"); return@SaveAction }
-            busy=true
-            try {
-                app.put(path, json("occurredAt" to at.format(minuteFormat),"kind" to kind,
-                    field to n.takeIf { it > 0 }, "note" to note.trim().ifBlank { null }))
-                done()
-            } finally { busy=false }
-        }
-        if(!busy) Chip("删除这条记录") { delete = true }
+private fun BowelPickerRow(label: String, value: String, enabled: Boolean, open: () -> Unit) {
+    HorizontalDivider(color = LineColor)
+    Line(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, onClick = open)) {
+        Label(label, Modifier.weight(1f), color = Muted)
+        Label(value, size = 16)
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = Muted)
     }
-    if (delete) Confirm("移到回收站？", "30 天内可以恢复。", { delete = false }, "移到回收站", true) {
-        delete = false
-        busy=true
-        app.run { try { app.delete(path); done() } finally { busy=false } }
+}
+
+@Composable
+private fun BowelEditorGroup(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Surface, FitRound)
+        .padding(horizontal = 14.dp, vertical = 2.dp), content = content)
+}
+
+@Composable
+private fun BowelOptionChip(
+    label: String,
+    selected: Boolean,
+    tint: Color,
+    ink: Color,
+    enabled: Boolean,
+    leading: @Composable () -> Unit,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.clip(CircleShape)
+            .background(if (selected) tint else Tint)
+            .then(if (selected) Modifier.border(1.dp, ink, CircleShape) else Modifier)
+            .alpha(if (enabled) 1f else .6f)
+            .semantics { this.selected = selected }
+            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading()
+        Label(label, size = 13, color = if (selected) ink else Ink, bold = selected)
+    }
+}
+
+@Composable
+private fun BowelDangerButton(
+    text: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier.defaultMinSize(minHeight = ButtonHeight)
+            .alpha(if (enabled) 1f else .48f)
+            .clip(CircleShape)
+            .background(Surface.copy(alpha = .5f))
+            .border(1.dp, Danger.copy(alpha = .28f), CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Label(text, color = Danger, bold = true)
     }
 }
