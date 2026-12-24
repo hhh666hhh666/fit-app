@@ -25,6 +25,17 @@ internal data class MdBlock(val kind:String,val body:String,val key:String="")
 
 private val imageLine=Regex("""!\[[^]]*]\((diary|meal)-photo:(\d+)\)\s*""")
 private val refLine=Regex("""\[([^]]*)]\(fit-ref:([^\s)]+)\)\s*""")
+
+/** An asynchronous insertion must never turn a complete local attachment into plain text. */
+internal fun attachmentBoundary(text:String, at:Int):Int {
+    if(at==0 || at==text.length || text[at-1]=='\n' || text[at]=='\n') return at
+    val start=text.lastIndexOf('\n',at-1)+1
+    if(text[start]!='!' && text[start]!='[') return at
+    val end=text.indexOf('\n',at).let { if(it<0) text.length else it }
+    val line=text.substring(start,end)
+    return if(imageLine.matches(line) || refLine.matches(line)) start else at
+}
+
 private val inline=Regex("""`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|\[([^]\n]+)]\(((?:https?://|mailto:)[^\s)]+)\)""")
 private val heading=Regex("""(#{1,6}) (.*)""")
 

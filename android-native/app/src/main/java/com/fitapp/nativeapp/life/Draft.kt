@@ -12,17 +12,62 @@ import kotlinx.coroutines.sync.withLock
 internal class Anchors(var text:String) {
     class Anchor(var position:Int)
     private val anchors=mutableListOf<Anchor>()
-    fun track(at:Int)=Anchor(at.coerceIn(0,text.length)).also { anchors.add(it) }
+    fun track(at:Int)=Anchor(attachmentBoundary(text,at.coerceIn(0,text.length))).also { anchors.add(it) }
     fun remove(anchor:Anchor) { anchors.remove(anchor) }
-    fun update(next:String) {
+    fun update(next:String)=update(next,null,null)
+    fun update(next:String,oldSelection:TextRange?,newSelection:TextRange?) {
         if(text==next) return
-        var left=0
-        while(left < minOf(text.length,next.length) && text[left]==next[left]) left++
+        if(anchors.isEmpty()) { text=next; return }
         val shift=next.length-text.length
-        var right=text.length
-        while(right>left && right+shift>left && text[right-1]==next[right+shift-1]) right--
+        fun matches(left:Int,right:Int):Boolean {
+            val nextRight=right+shift
+            return left>=0 && right>=left && right<=text.length &&
+                nextRight>=left && nextRight<=next.length &&
+                text.regionMatches(0,next,0,left) &&
+                text.regionMatches(right,next,nextRight,text.length-right)
+        }
+        var left=-1
+        var right=-1
+        if(oldSelection!=null && newSelection!=null) {
+            val oldStart=oldSelection.min
+            val oldEnd=oldSelection.max
+            val newStart=newSelection.min
+            val newEnd=newSelection.max
+            val valid=oldStart>=0 && oldEnd<=text.length && newStart>=0 && newEnd<=next.length
+            if(valid) when {
+                // Replace, delete, paste, wrapper format, or insert anchored at the previous selection.
+                newStart>=oldStart && newEnd<=oldEnd+shift &&
+                    (newEnd==oldEnd+shift || oldSelection.collapsed || !newSelection.collapsed) &&
+                    matches(oldStart,oldEnd) -> {
+                    left=oldStart; right=oldEnd
+                }
+                // Backspace ending at the previous selection end.
+                newSelection.collapsed && newStart<oldStart && newEnd==oldEnd+shift &&
+                    matches(newStart,oldEnd) -> {
+                    left=newStart; right=oldEnd
+                }
+                // Forward delete starting at the collapsed caret.
+                oldSelection.collapsed && newSelection.collapsed && newStart==oldStart && shift<0 &&
+                    matches(oldStart,oldStart-shift) -> {
+                    left=oldStart; right=oldStart-shift
+                }
+            }
+        }
+        if(left<0) {
+            left=0
+            val limit=minOf(text.length,next.length)
+            while(left<limit && text[left]==next[left]) left++
+            right=text.length
+            while(right>left && right+shift>left && text[right-1]==next[right+shift-1]) right--
+        }
         anchors.forEach {
-            if(it.position>left) it.position=if(it.position>=right) it.position+shift else left
+            val at=when {
+                it.position<=left -> it.position
+                it.position>=right -> it.position+shift
+                else -> left
+            }
+            // With stale IME selections, the longest shared prefix can stop inside a surviving link.
+            it.position=attachmentBoundary(next,at)
         }
         text=next
     }
@@ -89,7 +134,7 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
     fun edit(input:TextFieldValue) {
         if(saving || !current) return
         val modified=value.text!=input.text
-        positions.update(input.text)
+        positions.update(input.text,value.selection,input.selection)
         value=input
         if(modified) changed()
     }
