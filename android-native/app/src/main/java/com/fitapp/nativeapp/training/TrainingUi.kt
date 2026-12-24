@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.SpanStyle
@@ -261,6 +262,7 @@ private fun ExerciseList(
             }
         }
         if (selecting) {
+            val focusManager = LocalFocusManager.current
             val scope = matches.filter { !it.optBoolean("preset") || it.optBoolean("archived") }
                 .mapTo(mutableSetOf()) { it.getLong("id") }
             LaunchedEffect(all) {
@@ -274,7 +276,10 @@ private fun ExerciseList(
             PageBottom {
                 SelectionControls(selected.size, scope.isNotEmpty() && selected.containsAll(scope),
                     { if (!busy) selected = selected.toggleScope(scope) }, { if (!busy) cancelSelection() }) {
-                    if (selected.isNotEmpty() && !busy) Chip("删除") { confirm = true }
+                    if (selected.isNotEmpty() && !busy) Chip("删除") {
+                        focusManager.clearFocus()
+                        confirm = true
+                    }
                 }
             }
         }

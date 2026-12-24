@@ -480,10 +480,20 @@ class LocalRoundTripTest {
         ui.onNodeWithText("清空").performClick()
         ui.onNodeWithText("全选").performClick()
         waitForLabel("已选 3 项")
-        ui.onNodeWithText("删除").performClick()
+        // Open the keyboard before deletion. Dismissing the dialog must not move the
+        // selection bar back above the IME or take a second tap to clear all three.
+        search.performTouchInput { click() }
+        val decor = ui.activity.window.decorView
+        fun imeVisible() = ViewCompat.getRootWindowInsets(decor)?.isVisible(WindowInsetsCompat.Type.ime())
+        ui.waitUntil(5000) { imeVisible() == true }
+        ui.onNodeWithText("删除").assertIsDisplayed().performClick()
         waitForLabel("删除 3 个动作？")
         ui.onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
-        ui.waitUntil(5000) { ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus() }
+        ui.waitUntil(5000) {
+            ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() &&
+                ui.activity.hasWindowFocus() && imeVisible() == false
+        }
+        search.assertIsNotFocused()
         ui.onNodeWithText("已选 3 项").assertIsDisplayed()
         ui.onNodeWithText("取消全选").assertIsDisplayed().performClick()
         ui.waitForIdle()
