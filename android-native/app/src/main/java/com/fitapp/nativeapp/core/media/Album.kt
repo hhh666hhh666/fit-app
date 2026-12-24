@@ -32,6 +32,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -580,9 +581,28 @@ private fun sizeWithBytes(bytes: Long): String? = if (bytes <= 0) null else
 
 @Composable
 private fun PhotoProperty(name: String, value: String?) {
-    Line {
-        Label(name, Modifier.width(96.dp), 13, Muted)
-        Label(value?.takeIf { it.isNotBlank() } ?: "未知", Modifier.weight(1f), 14)
+    val display = value?.takeIf { it.isNotBlank() } ?: "未知"
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = name,
+            modifier = Modifier.widthIn(max = 96.dp),
+            color = Muted,
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
+        Text(
+            text = display,
+            modifier = Modifier.weight(1f),
+            color = Ink,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.End
+        )
     }
 }
 
