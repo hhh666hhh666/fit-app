@@ -294,7 +294,11 @@ private fun UsageRow(
     }
     val valWeight = if (numeric && !indent) FontWeight.Bold else FontWeight.Normal
     Layout(
-        modifier = Modifier.fillMaxWidth().then(clickMod).padding(start = startPad, top = 7.dp, bottom = 7.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(clickMod)
+            .heightIn(min = 39.dp)
+            .padding(start = startPad, top = 9.dp, bottom = 9.dp),
         content = {
             Text(label, color = Muted, fontSize = keySize, lineHeight = (keySize.value * 1.38f).sp)
             Text(
@@ -320,7 +324,7 @@ private fun UsageRow(
             val valPlaceable = measurables[1].measure(
                 loose.copy(maxWidth = (maxW - key.width - gap).coerceAtLeast(0))
             )
-            val h = maxOf(key.height, valPlaceable.height)
+            val h = maxOf(key.height, valPlaceable.height, constraints.minHeight)
             val alignTop = valPlaceable.height > key.height * 1.5f
             layout(maxW, h) {
                 key.placeRelative(0, if (alignTop) 0 else (h - key.height) / 2)
@@ -328,7 +332,8 @@ private fun UsageRow(
             }
         } else {
             val valPlaceable = measurables[1].measure(loose.copy(maxWidth = maxW))
-            layout(maxW, key.height + stackGap + valPlaceable.height) {
+            val h = maxOf(key.height + stackGap + valPlaceable.height, constraints.minHeight)
+            layout(maxW, h) {
                 key.placeRelative(0, 0)
                 valPlaceable.placeRelative(maxW - valPlaceable.width, key.height + stackGap)
             }
@@ -976,7 +981,7 @@ internal fun RecognitionStatsContent(
         }
         FoodRule()
         if (compact) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Num(stats.recognitionCount("totalTokens", "0"), size = 21)
                     Label("总 token", size = 12, color = Muted)
@@ -991,7 +996,7 @@ internal fun RecognitionStatsContent(
                 }
             }
         } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Num(stats.recognitionCount("totalTokens", "0"), size = 21)
                     Label("总 token", size = 12, color = Muted)
