@@ -111,6 +111,8 @@ fun Trend(
         }
     }
     var cursor by remember(values){mutableIntStateOf(values.lastIndex)}
+    var pointerFraction by remember(values) { mutableFloatStateOf(Float.NaN) }
+    val trackPointer by rememberUpdatedState(tooltip != null)
     val count by remember(values) { derivedStateOf { span.roundToInt().coerceIn(1,values.size) } }
     val right by remember(values) { derivedStateOf { end.roundToInt().coerceIn(count,values.size) } }
     val left=right-count
@@ -151,9 +153,13 @@ fun Trend(
                 }
                 .pointerInput(values) {
                     trendGestures(
-                        release = { inspecting = false },
+                        release = {
+                            inspecting = false
+                            if (trackPointer) pointerFraction = Float.NaN
+                        },
                         inspect = { fraction ->
                             inspecting = true
+                            if (trackPointer) pointerFraction = fraction
                             cursor = right - count + ((count - 1) * fraction).roundToInt()
                         },
                         transform = { pos, pan, zoom ->
@@ -171,7 +177,9 @@ fun Trend(
                     if (points.isEmpty() || (tooltip != null && !inspecting)) return@drawWithContent
                     val at = selected()
                     val p = point(at - left, size.width, size.height)
-                    drawLine(color.copy(.6f), Offset(p.x, 0f), Offset(p.x, size.height), 1.dp.toPx())
+                    if (tooltip == null) {
+                        drawLine(color.copy(.6f), Offset(p.x, 0f), Offset(p.x, size.height), 1.dp.toPx())
+                    }
                     if (values[at].isFinite()) {
                         drawCircle(Surface, 6.dp.toPx(), p)
                         drawCircle(color, 4.dp.toPx(), p)
@@ -189,6 +197,16 @@ fun Trend(
                         drawContext.canvas.nativeCanvas.drawText(text, x + pad, y + pad / 2 - paint.ascent(), paint)
                     }
                 }
+                .then(
+                    if (tooltip == null) Modifier
+                    else Modifier.graphicsLayer().drawWithContent {
+                        drawContent()
+                        if (inspecting && points.isNotEmpty() && pointerFraction.isFinite()) {
+                            val x = pointerFraction.coerceIn(0f, 1f) * size.width
+                            drawLine(color.copy(.6f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                        }
+                    }
+                )
                 .graphicsLayer()) {
                 val lines=if(range>0f) 4 else 1
                 repeat(lines) {
