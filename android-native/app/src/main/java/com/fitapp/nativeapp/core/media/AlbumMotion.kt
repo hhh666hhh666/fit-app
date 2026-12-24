@@ -1,8 +1,16 @@
 package com.fitapp.nativeapp
 
+import android.content.Context
+import android.graphics.Matrix
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -17,7 +25,9 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.TimeBar
 import java.io.*
+import kotlin.math.abs
 
 /** Re-open only the logical cursor on seek. The descriptor stays pinned until player release. */
 internal class AlbumVideo(file: File, private val clip: Clip) : Closeable {
@@ -106,12 +116,194 @@ internal fun albumTracks(file: File, clip: Clip): AlbumTracks {
     }
 }
 
+private const val SWIPE_DISTANCE_DP = 60f
+private const val EDGE_GUARD_DP = 24f
+private const val HORIZONTAL_RATIO = 1.25f
+
+internal class AlbumSwipeGesture(
+    private val touchSlop: Float,
+    private val swipeThreshold: Float
+) {
+    enum class MoveResult { PASS, INTERCEPT, CONSUME }
+    enum class UpResult { PASS, CONSUME, SWIPE_PREV, SWIPE_NEXT }
+
+    private enum class Phase { PASS, TRACKING, DRAG, CANCELLED }
+
+    private var phase = Phase.PASS
+    private var pointer = MotionEvent.INVALID_POINTER_ID
+    private var downX = 0f
+    private var downY = 0f
+    val consumed get() = phase == Phase.DRAG || phase == Phase.CANCELLED
+
+    fun down(pointerId: Int, x: Float, y: Float, blocked: Boolean) {
+        phase = if (blocked) Phase.PASS else Phase.TRACKING
+        pointer = pointerId
+        downX = x
+        downY = y
+    }
+
+    fun reject() {
+        phase = if (consumed) Phase.CANCELLED else Phase.PASS
+    }
+
+    fun checkPointer(event: MotionEvent) {
+        if (event.pointerCount != 1 || event.getPointerId(0) != pointer) reject()
+    }
+
+    fun move(x: Float, y: Float): MoveResult {
+        if (consumed) return MoveResult.CONSUME
+        if (phase != Phase.TRACKING) return MoveResult.PASS
+        val dx = abs(x - downX)
+        val dy = abs(y - downY)
+        if (dy > touchSlop && dy >= dx) reject()
+        if (dx <= touchSlop || dx <= dy * HORIZONTAL_RATIO) return MoveResult.PASS
+        phase = Phase.DRAG
+        return MoveResult.INTERCEPT
+    }
+
+    fun up(x: Float, y: Float): UpResult {
+        val drag = phase == Phase.DRAG
+        if (!cancel()) return UpResult.PASS
+        val dx = x - downX
+        if (!drag || abs(dx) < swipeThreshold || abs(dx) <= abs(y - downY) * HORIZONTAL_RATIO)
+            return UpResult.CONSUME
+        return if (dx > 0f) UpResult.SWIPE_PREV else UpResult.SWIPE_NEXT
+    }
+
+    fun cancel(): Boolean {
+        val claimed = consumed
+        phase = Phase.PASS
+        return claimed
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal class AlbumSwipePlayerView(context: Context) : PlayerView(context) {
+    var canMove: ((Int) -> Boolean)? = null
+    var onSwipe: ((Int) -> Unit)? = null
+    private val gesture = AlbumSwipeGesture(
+        touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+        swipeThreshold = SWIPE_DISTANCE_DP * resources.displayMetrics.density
+    )
+
+    // Let Media3 own taps and seeking. Send one cancel when a horizontal drag takes over.
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked != MotionEvent.ACTION_DOWN) gesture.checkPointer(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> gesture.down(ev.getPointerId(0), ev.x, ev.y,
+                isEdgeTouch(ev.x) || isTouchOnControl(ev.x, ev.y))
+            MotionEvent.ACTION_MOVE -> when (gesture.move(ev.x, ev.y)) {
+                AlbumSwipeGesture.MoveResult.INTERCEPT -> {
+                    val cancel = MotionEvent.obtain(ev)
+                    try {
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel)
+                    } finally {
+                        cancel.recycle()
+                    }
+                    return true
+                }
+                AlbumSwipeGesture.MoveResult.CONSUME -> return true
+                AlbumSwipeGesture.MoveResult.PASS -> Unit
+            }
+            MotionEvent.ACTION_UP -> {
+                val delta = when (gesture.up(ev.x, ev.y)) {
+                    AlbumSwipeGesture.UpResult.PASS -> return super.dispatchTouchEvent(ev)
+                    AlbumSwipeGesture.UpResult.CONSUME -> return true
+                    AlbumSwipeGesture.UpResult.SWIPE_PREV -> -1
+                    AlbumSwipeGesture.UpResult.SWIPE_NEXT -> 1
+                }
+                if (canMove?.invoke(delta) == true) onSwipe?.invoke(delta)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> if (gesture.cancel()) return true
+            else -> if (gesture.consumed) return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun isEdgeTouch(x: Float): Boolean {
+        val guard = EDGE_GUARD_DP * resources.displayMetrics.density
+        val insets = ViewCompat.getRootWindowInsets(this)?.getInsets(WindowInsetsCompat.Type.systemGestures())
+        return x < maxOf(guard, insets?.left?.toFloat() ?: 0f) ||
+            x > width - maxOf(guard, insets?.right?.toFloat() ?: 0f)
+    }
+
+    private fun isTouchOnControl(x: Float, y: Float): Boolean =
+        hasControlAt(this, x, y, width, height)
+
+    private fun hasControlAt(parent: ViewGroup, x: Float, y: Float, rootW: Int, rootH: Int): Boolean {
+        for (i in parent.childCount - 1 downTo 0) {
+            val child = parent.getChildAt(i)
+            if (child.visibility != View.VISIBLE || child.alpha <= 0f || child.width <= 0 || child.height <= 0) {
+                continue
+            }
+            // Media3 also installs a click listener on the video surface to toggle the controller.
+            if (child === videoSurfaceView) continue
+            val point = mapToChild(parent, child, x, y) ?: continue
+            if (child is ViewGroup) {
+                if (hasControlAt(child, point[0], point[1], rootW, rootH)) return true
+                val fullScreen = rootW > 0 && rootH > 0 && child.width >= rootW && child.height >= rootH
+                if (!fullScreen && isInteractiveControl(child)) return true
+            } else if ((child.width < rootW || child.height < rootH) && isInteractiveControl(child)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun mapToChild(parent: ViewGroup, child: View, x: Float, y: Float): FloatArray? {
+        val point = floatArrayOf(x + parent.scrollX - child.left, y + parent.scrollY - child.top)
+        if (!child.matrix.isIdentity) {
+            val inverse = Matrix()
+            if (!child.matrix.invert(inverse)) return null
+            inverse.mapPoints(point)
+        }
+        val cx = point[0]
+        val cy = point[1]
+        return if (cx >= 0f && cx < child.width && cy >= 0f && cy < child.height) point else null
+    }
+
+    private fun isInteractiveControl(view: View): Boolean {
+        if (!view.isEnabled) return false
+        return view is TimeBar ||
+            view.isClickable ||
+            view.isLongClickable ||
+            view.hasOnClickListeners()
+    }
+}
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun AlbumPlayer(app: FitApp, epoch: Int, file: File, clip: Clip, muted: Boolean, stop: () -> Unit) {
+internal fun AlbumPlayer(
+    app: FitApp,
+    epoch: Int,
+    file: File,
+    clip: Clip,
+    muted: Boolean,
+    stop: () -> Unit,
+    canPrevious: Boolean = false,
+    canNext: Boolean = false,
+    move: (Int) -> Unit = {}
+) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     val finish by rememberUpdatedState(stop)
+    val canPrev by rememberUpdatedState(canPrevious)
+    val canFwd by rememberUpdatedState(canNext)
+    val moveAction by rememberUpdatedState(move)
+    var navigated by remember(file, clip) { mutableStateOf(false) }
+    fun canMove(delta: Int): Boolean = when {
+        delta < 0 -> canPrev
+        delta > 0 -> canFwd
+        else -> false
+    }
+    fun navigate(delta: Int) {
+        if (navigated || !canMove(delta)) return
+        navigated = true
+        finish()
+        moveAction(delta)
+    }
     DisposableEffect(file, clip, lifecycle, app.epoch) {
         var source: AlbumVideo? = null
         fun release() {
@@ -165,11 +357,20 @@ internal fun AlbumPlayer(app: FitApp, epoch: Int, file: File, clip: Clip, muted:
         }
     }
     player?.let { active ->
-        AndroidView(factory = { PlayerView(it).apply { useController = true } },
-            modifier = Modifier.fillMaxSize(), update = {
+        AndroidView(
+            factory = { AlbumSwipePlayerView(it).apply { useController = true } },
+            modifier = Modifier.fillMaxSize(),
+            update = {
                 active.volume = if (muted) 0f else 1f
                 if (it.player !== active) it.player = active
+                it.canMove = ::canMove
+                it.onSwipe = ::navigate
             },
-            onRelease = { it.player = null })
+            onRelease = {
+                it.onSwipe = null
+                it.canMove = null
+                it.player = null
+            }
+        )
     }
 }

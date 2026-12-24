@@ -283,7 +283,7 @@ private fun AlbumViewer(
     }) {
         when {
             playback && local != null && video != null ->
-                AlbumPlayer(app, epoch, local.file, video.clip, muted, ::stop)
+                AlbumPlayer(app, epoch, local.file, video.clip, muted, ::stop, index > 0, index < size - 1, move)
             local != null -> Zoomable(app, local.file, move, close)
             failure -> {
                 RemoteImage(app, row.path + "/thumb", Modifier.fillMaxSize(), fit = true)
