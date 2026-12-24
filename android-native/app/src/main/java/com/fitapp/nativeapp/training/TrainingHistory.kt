@@ -13,8 +13,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.Icons
@@ -354,8 +365,12 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                     }
                 }
                 if (summary) {
-                    Field(note ?: data.str("note"), { note = it.take(500) }, "添加备注…",
-                        Modifier.fillMaxWidth().heightIn(min = 68.dp), singleLine = false)
+                    SummaryNoteField(
+                        value = note ?: data.str("note"),
+                        onChange = { note = it },
+                        hint = "添加备注…",
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
+                    )
                     PageAction("完成", !busy) { finish() }
                 } else {
                     if (data.str("note").isNotEmpty()) Glass { Label("备注", bold = true); Label(data.str("note")) }
@@ -378,6 +393,111 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
             }
         }
     }
+}
+
+internal fun limitNoteValue(incoming: TextFieldValue, maxLength: Int = 500): TextFieldValue {
+    if (incoming.text.length <= maxLength) return incoming
+    val end = if (maxLength > 0 && incoming.text[maxLength - 1].isHighSurrogate() &&
+        incoming.text[maxLength].isLowSurrogate()) maxLength - 1 else maxLength
+    val text = incoming.text.take(end)
+    return TextFieldValue(
+        text = text,
+        selection = TextRange(
+            incoming.selection.start.coerceIn(0, text.length),
+            incoming.selection.end.coerceIn(0, text.length)
+        ),
+        composition = incoming.composition?.let {
+            TextRange(
+                it.start.coerceIn(0, text.length),
+                it.end.coerceIn(0, text.length)
+            )
+        }
+    )
+}
+
+@Composable
+internal fun SummaryNoteField(
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    hint: String = "添加备注…",
+    maxLength: Int = 500
+) {
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val pad = with(LocalDensity.current) { 12.dp.toPx() }
+    var state by remember { mutableStateOf(TextFieldValue(value)) }
+    val textFieldValue = if (state.text == value) state else state.copy(text = value, composition = null)
+    SideEffect { if (state != textFieldValue) state = textFieldValue }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var pendingEdit by remember { mutableStateOf(false) }
+
+    // 首次聚焦与选区移动由输入框处理。仅在文字变化后，等新排版就绪再露出整行。
+    LaunchedEffect(bringIntoViewRequester, pad) {
+        snapshotFlow {
+            val result = layout
+            if (!pendingEdit || result == null || result.layoutInput.text.text != state.text) null
+            else result to state.selection.end
+        }.collect { request ->
+            if (request == null) return@collect
+            withFrameNanos { }
+            val (result, offset) = request
+            if (!pendingEdit || layout !== result || state.text != result.layoutInput.text.text ||
+                state.selection.end != offset) return@collect
+            pendingEdit = false
+            val line = result.getLineForOffset(offset)
+            val caret = result.getCursorRect(offset)
+            bringIntoViewRequester.bringIntoView(caret.copy(
+                right = caret.left + 1f,
+                top = result.getLineTop(line) - pad,
+                bottom = result.getLineBottom(line) + pad
+            ))
+        }
+    }
+
+    BasicTextField(
+        value = textFieldValue,
+        onValueChange = { incoming ->
+            val accepted = limitNoteValue(incoming, maxLength)
+            val textChanged = accepted.text != value
+            state = accepted
+            if (textChanged) {
+                pendingEdit = true
+                onChange(accepted.text)
+            }
+        },
+        modifier = modifier
+            .defaultMinSize(minHeight = 46.dp)
+            .onFocusChanged { if (!it.isFocused) pendingEdit = false }
+            .background(Surface, FormRound)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        enabled = true,
+        singleLine = false,
+        cursorBrush = SolidColor(Accent),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+        onTextLayout = { layout = it },
+        textStyle = androidx.compose.material3.LocalTextStyle.current.copy(
+            color = Ink,
+            fontSize = 16.sp,
+            fontFamily = FontFamily.Default,
+            fontWeight = FontWeight.Normal
+        ),
+        decorationBox = { inner ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (textFieldValue.text.isEmpty()) {
+                    androidx.compose.material3.Text(
+                        hint,
+                        fontSize = 14.sp,
+                        color = Muted,
+                        maxLines = Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(Modifier.bringIntoViewRequester(bringIntoViewRequester)) {
+                    inner()
+                }
+            }
+        }
+    )
 }
 
 @Composable
