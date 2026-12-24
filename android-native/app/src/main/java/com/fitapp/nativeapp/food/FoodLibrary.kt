@@ -13,7 +13,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 
 @Composable
@@ -120,6 +122,298 @@ private fun DataExchange(app: FitApp, mode: String, close: () -> Unit) {
     }
 }
 
+private val MainNutrientFields = linkedMapOf(
+    "kcal" to "热量（大卡）",
+    "protein" to "蛋白质（g）",
+    "fat" to "脂肪（g）",
+    "carb" to "碳水化合物（g）",
+    "sodium" to "钠（mg）"
+)
+
+internal data class FoodDetailMetric(val label: String, val value: String)
+
+internal data class FoodDetailGroup(val title: String, val rows: List<FoodDetailMetric>)
+
+@Composable
+internal fun FoodDetailFavoriteButton(
+    favorite: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    // 保持 48dp 无障碍触控热区，视觉玻璃圆收为 40dp，避免撑高页头使标题下移。
+    androidx.compose.material3.IconButton(
+        modifier = Modifier.size(48.dp).testTag("food_detail_favorite"),
+        enabled = enabled,
+        onClick = onClick
+    ) {
+        Box(Modifier.size(40.dp).glassFrame(CircleShape), contentAlignment = Alignment.Center) {
+            Label(
+                if (favorite) "★" else "☆",
+                Modifier.semantics { contentDescription = if (favorite) "取消收藏" else "收藏" },
+                size = 22,
+                color = if (favorite) Accent else Ink
+            )
+        }
+    }
+}
+
+@Composable
+internal fun FoodDetailHeroCard(
+    name: String,
+    preset: Boolean,
+    archived: Boolean,
+    category: String,
+    servingText: String,
+    referenceNote: Boolean,
+    aliases: List<String>,
+    modifier: Modifier = Modifier,
+    cooking: String = ""
+) {
+    Column(
+        modifier.fillMaxWidth()
+            .testTag("food_detail_hero")
+            .glassFrame()
+            .padding(horizontal = CardInset, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (archived) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Label(name, Modifier.weight(1f, fill = false), size = 20, bold = true)
+                Box(
+                    Modifier.clip(CircleShape)
+                        .background(Tint)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Label("已下架", size = 11, color = Muted)
+                }
+            }
+        } else {
+            Label(name, size = 20, bold = true)
+        }
+        if (cooking.isNotBlank()) Label(cooking, size = 12, color = Muted, bold = true)
+        Label(if (preset) "来源：系统预置（只读）" else "来源：自定义", size = 12, color = Muted)
+        if (aliases.isNotEmpty()) Label("别名 · ${aliases.joinToString("、")}", size = 12, color = Muted)
+        if (category.isNotBlank()) Label(category, size = 12, color = Muted)
+        Label(servingText, size = 12, color = Muted)
+        if (referenceNote) Label("营养数据来自公开资料补全，供参考", size = 12, color = Muted)
+        if (archived) Label("预置已下架，可以复制一份留用或移除。", size = 12, color = Muted)
+    }
+}
+
+@Composable
+internal fun FoodDetailMetricRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier.fillMaxWidth()
+            .heightIn(min = 40.dp)
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Label(label, Modifier.weight(1f), size = 13, color = Muted)
+        Num(value, size = 14)
+    }
+}
+
+@Composable
+internal fun FoodDetailSection(
+    title: String,
+    rows: List<FoodDetailMetric>,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier.fillMaxWidth()
+            .testTag("food_detail_section_$title")
+            .glassFrame()
+            .padding(start = CardInset, end = CardInset, top = 14.dp, bottom = 6.dp)
+    ) {
+        Label(title, Modifier.padding(bottom = 4.dp).testTag("food_detail_title_$title"), size = 15, bold = true)
+        rows.forEachIndexed { index, row ->
+            if (index > 0) HorizontalDivider(thickness = 0.5.dp, color = LineColor)
+            FoodDetailMetricRow(
+                label = row.label,
+                value = row.value,
+                modifier = Modifier.testTag("food_detail_row_${title}_${row.label}")
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FoodDetailConverterCard(
+    raw: String,
+    onRawChange: (String) -> Unit,
+    unit: String,
+    portionName: String?,
+    portions: Boolean,
+    totalText: String?,
+    onSelectUnit: () -> Unit,
+    onSelectPortion: () -> Unit,
+    modifier: Modifier = Modifier,
+    servingDescription: String? = null
+) {
+    val stacked = compactForm()
+    Column(
+        modifier.fillMaxWidth()
+            .testTag("food_detail_converter")
+            .glassFrame()
+            .padding(horizontal = CardInset, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Label("营养换算", size = 15, bold = true)
+        servingDescription?.let { Label(it, size = 13, color = Muted) }
+        if (stacked) {
+            Field(raw, onRawChange, "份量", Modifier.fillMaxWidth(), numeric = true)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Chip(unit, !portions, onClick = onSelectUnit)
+                if (portionName != null) Chip(portionName, portions, onClick = onSelectPortion)
+            }
+        } else {
+            Line {
+                Field(raw, onRawChange, "份量", Modifier.weight(1f), numeric = true)
+                Chip(unit, !portions, onClick = onSelectUnit)
+                if (portionName != null) Chip(portionName, portions, onClick = onSelectPortion)
+            }
+        }
+        if (totalText != null) Label(totalText, size = 12, color = Muted)
+    }
+}
+
+@Composable
+internal fun FoodDetailCopyAction(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    text: String = "复制为自定义"
+) {
+    Box(
+        modifier.fillMaxWidth()
+            .testTag("food_detail_copy_action")
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Label(text, size = 12, color = Muted)
+    }
+}
+
+@Composable
+internal fun FoodDetailActionBar(
+    primaryText: String,
+    onPrimary: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val stacked = compactForm()
+    val shape = if (stacked) FitRound else CircleShape
+    val container = modifier.fillMaxWidth()
+        .testTag("food_detail_action_bar")
+        .glassFrame(shape, FloatFrost)
+        .padding(8.dp)
+    val deleteButton: @Composable (Modifier) -> Unit = { m ->
+        Box(
+            m.testTag("food_detail_delete")
+                .heightIn(min = ButtonHeight)
+                .clip(CircleShape)
+                .background(Tint)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onDelete)
+                .padding(horizontal = 22.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Label("删除", size = 15, color = Danger, bold = true)
+        }
+    }
+    if (stacked) {
+        Column(container, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Action(primaryText, Modifier.fillMaxWidth().testTag("food_detail_primary"), onClick = onPrimary)
+            deleteButton(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(
+            container,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            deleteButton(Modifier)
+            Action(primaryText, Modifier.weight(1f).testTag("food_detail_primary"), onClick = onPrimary)
+        }
+    }
+}
+
+@Composable
+internal fun FoodDetailContent(
+    name: String,
+    preset: Boolean,
+    archived: Boolean,
+    category: String,
+    servingText: String,
+    referenceNote: Boolean,
+    aliases: List<String>,
+    mainRows: List<FoodDetailMetric>,
+    giValue: String?,
+    groups: List<FoodDetailGroup>,
+    raw: String,
+    onRawChange: (String) -> Unit,
+    unit: String,
+    portionName: String?,
+    portions: Boolean,
+    totalText: String?,
+    onSelectUnit: () -> Unit,
+    onSelectPortion: () -> Unit,
+    onCopy: () -> Unit,
+    modifier: Modifier = Modifier,
+    cooking: String = "",
+    servingDescription: String? = null,
+    cover: (@Composable () -> Unit)? = null
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        cover?.invoke()
+        FoodDetailHeroCard(
+            name = name,
+            preset = preset,
+            archived = archived,
+            category = category,
+            servingText = servingText,
+            referenceNote = referenceNote,
+            aliases = aliases,
+            cooking = cooking
+        )
+        FoodDetailSection("主要营养", mainRows)
+        if (giValue != null) {
+            FoodDetailSection("升糖指数（GI）", listOf(FoodDetailMetric("葡萄糖＝100 基准", giValue)))
+        }
+        groups.forEach { group ->
+            if (group.rows.isNotEmpty()) FoodDetailSection(group.title, group.rows)
+        }
+        FoodDetailConverterCard(
+            servingDescription = servingDescription,
+            raw = raw,
+            onRawChange = onRawChange,
+            unit = unit,
+            portionName = portionName,
+            portions = portions,
+            totalText = totalText,
+            onSelectUnit = onSelectUnit,
+            onSelectPortion = onSelectPortion
+        )
+        if (preset && !archived) {
+            FoodDetailCopyAction(onClick = onCopy)
+        }
+    }
+}
+
 @Composable
 internal fun FoodDetail(app: FitApp, id: Long) {
     var deleting by remember { mutableStateOf(false) }
@@ -134,9 +428,9 @@ internal fun FoodDetail(app: FitApp, id: Long) {
     }
     var favorite by remember(id) { mutableStateOf<Boolean?>(null) }
     var updating by remember { mutableStateOf(false) }
-    Page(app, "食物详情", actions = {
+    Page(app, "食物详情", headerGap = 8.dp, contentBottom = 32.dp, actions = {
         favorite?.let { starred ->
-            androidx.compose.material3.IconButton(modifier = Modifier.size(54.dp).padding(5.dp).glassFrame(CircleShape), enabled = !updating, onClick = {
+            FoodDetailFavoriteButton(starred, enabled = !updating) {
                 if (!updating) {
                     updating = true
                     app.run {
@@ -146,84 +440,80 @@ internal fun FoodDetail(app: FitApp, id: Long) {
                         } finally { updating = false }
                     }
                 }
-            }) {
-                Label(if (starred) "★" else "☆", Modifier.semantics {
-                    contentDescription = if (starred) "取消收藏" else "收藏"
-                }, size = 24, color = if (starred) Accent else Ink)
             }
         }
     }) {
-        NutritionLoad(app,id,request = { app.get("/foods/$id") as Obj }) { food ->
+        NutritionLoad(app, id, request = { app.get("/foods/$id") as Obj }) { food ->
             val preset = food.optBoolean("preset")
             val archived = food.optBoolean("archived")
             val unit = food.foodUnit()
-            val serving = food.optDouble("portionGrams",0.0)
-            val grams = portionWeight(raw,portions,serving)
+            val serving = food.optDouble("portionGrams", 0.0)
+            val grams = portionWeight(raw, portions, serving)
             val ratio = grams?.div(100)
-            Glass {
-                LaunchedEffect(food) { favorite = food.optBoolean("favorite") }
-                Label(food.str("name"), size = 21, bold = true)
-                Label(if (preset) "来源：系统预置（只读）" else "来源：自定义", size = 13, color = Muted)
-                if (food.str("category").isNotBlank()) Label(food.str("category"), size = 13, color = Muted)
-                Label(if (grams == null) "请选择有效份量" else "以下数值为每 ${grams.foodNumber()}$unit",
-                    size = 13, color = Muted)
-                if (food.str("name").endsWith('*')) Label("营养数据来自公开资料补全，供参考", size = 13, color = Muted)
-                if (food.str("imageKey").isNotBlank()) {
-                    Photo(app,"/foods/$id/image?kind=full&v=${Uri.encode(food.str("imageKey"))}",
-                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)))
-                }
-                val aliases = food.arr("aliases").texts()
-                if (aliases.isNotEmpty()) Label("别名 · ${aliases.joinToString("、")}",color=Muted)
-                if (archived) Label("预置已下架，可以复制一份留用或移除。",color=Muted)
+            val name = food.str("name")
+            fun metricValue(key: String): String =
+                if (ratio == null || food.isNull(key)) "—"
+                else (ratio * food.getDouble(key)).foodNumber()
+            val mainRows = MainNutrientFields.map { (key, title) ->
+                FoodDetailMetric(title, metricValue(key))
             }
-            @Composable fun values(fields: Map<String, String>) {
-                fields.forEach { (key, title) ->
-                    if (key != fields.keys.first()) FoodRule()
-                    Line(Modifier.padding(vertical = 1.dp)) {
-                        Label(title, Modifier.weight(1f), size = 14, color = Muted)
-                        Num(if (ratio == null || food.isNull(key)) "—"
-                            else (ratio * food.getDouble(key)).foodNumber(), size = 16)
-                    }
-                }
-            }
-            Glass {
-                Label("主要营养", bold = true)
-                values(linkedMapOf("kcal" to "热量（大卡）", "protein" to "蛋白质（g）",
-                    "fat" to "脂肪（g）", "carb" to "碳水化合物（g）", "sodium" to "钠（mg）"))
-            }
-            if (!food.isNull("gi")) Glass {
-                Label("升糖指数（GI）", bold = true)
-                Line(Modifier.padding(vertical = 6.dp)) {
-                    Label("葡萄糖＝100 基准", Modifier.weight(1f), size = 14, color = Muted)
-                    Num(food.amount("gi"), size = 16)
-                }
-            }
-            nutrientGroups.forEach { (group, fields) ->
+            val extraGroups = nutrientGroups.mapNotNull { (group, fields) ->
                 val present = fields.filterKeys { !food.isNull(it) }
-                if (present.isNotEmpty()) Glass {
-                    Label(group, bold = true)
-                    values(present)
-                }
+                if (present.isEmpty()) null else FoodDetailGroup(
+                    group,
+                    present.map { (key, title) -> FoodDetailMetric(title, metricValue(key)) }
+                )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                if (!preset) Chip("编辑") { app.go("food-edit",id) }
-                else Chip("复制为自定义") { app.go("food-edit",id,"copy") }
-                if (!preset || archived) Chip("删除") { deleting = true }
-            }
-            Glass {
-                Label("营养换算",bold=true)
-                Line {
-                    Field(raw,{raw=it},"份量",Modifier.weight(1f),numeric=true)
-                    Chip(unit,!portions) { if (portions) { raw=grams?.foodNumber().orEmpty(); portions=false } }
-                    if (serving > 0) Chip(food.portionName(),portions) {
-                        if (!portions) { raw=grams?.let { (it / serving).foodNumber(4) }.orEmpty(); portions=true }
+            LaunchedEffect(food) { favorite = food.optBoolean("favorite") }
+            FoodDetailContent(
+                name = name,
+                preset = preset,
+                archived = archived,
+                category = food.str("category"),
+                servingText = if (grams == null) "请选择有效份量" else "以下数值为每 ${grams.foodNumber()}$unit",
+                referenceNote = name.endsWith('*'),
+                aliases = food.arr("aliases").texts(),
+                cooking = food.cookLabel(),
+                servingDescription = if (serving > 0) "1${food.portionName()} ＝ ${serving.foodNumber()}$unit" else null,
+                mainRows = mainRows,
+                giValue = if (food.isNull("gi")) null else food.amount("gi"),
+                groups = extraGroups,
+                raw = raw,
+                onRawChange = { raw = it },
+                unit = unit,
+                portionName = if (serving > 0) food.portionName() else null,
+                portions = portions,
+                totalText = grams?.let { "共 ${it.foodNumber()}$unit" },
+                onSelectUnit = { if (portions) { raw = grams?.foodNumber().orEmpty(); portions = false } },
+                onSelectPortion = {
+                    if (!portions) { raw = grams?.let { (it / serving).foodNumber(4) }.orEmpty(); portions = true }
+                },
+                onCopy = { app.go("food-edit", id, "copy") },
+                cover = if (food.str("imageKey").isNotBlank()) {
+                    {
+                        Photo(
+                            app,
+                            "/foods/$id/image?kind=full&v=${Uri.encode(food.str("imageKey"))}",
+                            Modifier.fillMaxWidth().aspectRatio(1f).clip(FitRound)
+                        )
                     }
+                } else null
+            )
+            if (!preset || archived) {
+                PageBottom {
+                    FoodDetailActionBar(
+                        primaryText = if (!preset) "编辑" else "复制为自定义",
+                        onPrimary = {
+                            if (!preset) app.go("food-edit", id)
+                            else app.go("food-edit", id, "copy")
+                        },
+                        onDelete = { deleting = true }
+                    )
                 }
-                if (grams != null) Label("共 ${grams.foodNumber()}$unit",color=Muted)
             }
-            if (deleting) Confirm("删除食物", "「${food.str("name")}」将移入回收站，历史餐次仍保留。",
-                { deleting=false }, "删除", true) {
-                deleting=false
+            if (deleting) Confirm("删除食物", "「$name」将移入回收站，历史餐次仍保留。",
+                { deleting = false }, "删除", true) {
+                deleting = false
                 app.run { app.delete("/foods/$id"); app.back() }
             }
         }
