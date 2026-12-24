@@ -13,8 +13,15 @@ import java.time.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val deletionNotice =
@@ -39,38 +46,21 @@ internal fun AccountPage(app: FitApp) {
             val current = user.optLong("avatarId")
             val username = user.str("username")
             val nickname = user.str("nickname")
-            Glass {
-                val name = nickname.ifEmpty { username }
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (current > 0) Photo(app,"/account/avatars/$current/image?kind=crop",
-                        Modifier.size(80.dp).clip(CircleShape))
-                    else Box(Modifier.size(80.dp).background(Wash, CircleShape),contentAlignment=Alignment.Center) {
-                        Label(name.take(1),size=26,bold=true,color=Accent)
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Label(name,bold=true,size=19)
-                        Label("@$username",size=13,color=Muted)
-                    }
-                    Chip("更换") { if (pending) app.toast("请先完成或移除上传") else pick() }
-                }
-                LifeOptions {
-                    Chip("历史头像") { sheet = "历史头像" }
-                    if (current > 0 && !pending) {
-                        Chip("重新裁剪") { recrop = current }
-                        Chip("不用头像") { sheet = "不用头像" }
-                    }
-                }
+            val name = nickname.ifEmpty { username }
+            AccountHeaderCard(
+                displayName = name,
+                hasAvatar = current > 0,
+                pendingUpload = pending,
+                onChangeAvatar = { if (pending) app.toast("请先完成或移除上传") else pick() },
+                onOpenHistory = { sheet = "历史头像" },
+                onRecrop = { recrop = current },
+                onClearAvatar = { sheet = "不用头像" }
+            ) {
+                if (current > 0) Photo(app, "/account/avatars/$current/image?kind=crop",
+                    Modifier.fillMaxSize().clip(CircleShape))
+                else Num(accountInitial(name), size = 34, color = Ink)
             }
-            Glass {
-                for ((key,value) in mapOf("昵称" to nickname.ifEmpty { "未设置" },"用户名" to username,"密码" to "修改")) {
-                    Line(Modifier.fillMaxWidth().clickable { sheet=key }.padding(vertical=12.dp)) {
-                        Label(key,bold=true)
-                        Spacer(Modifier.weight(1f))
-                        Label("$value  ›",color=Muted)
-                    }
-                }
-            }
+            AccountProfileCard(nickname = nickname, username = username) { sheet = it }
             if (sheet=="历史头像") Sheet("历史头像",{sheet=""}) {
                 LoadLife(app, "avatars",{(app.get("/account/avatars") as Arr).objects()}) { all ->
                     if (all.isEmpty()) Label("暂无历史头像",color=Muted)
@@ -121,6 +111,106 @@ internal fun AccountPage(app: FitApp) {
     if(sheet=="退出登录") Confirm("退出登录？","上传将停止。未提交的本机草稿保留至下次登录同一账号。",{sheet=""}, "退出登录", true) {
         sheet=""
         app.logout()
+    }
+}
+
+internal fun accountInitial(name: String): String {
+    if (name.isEmpty()) return "L"
+    val codePoint = name.codePointAt(0)
+    return String(Character.toChars(codePoint)).uppercase()
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AccountHeaderCard(
+    displayName: String,
+    hasAvatar: Boolean,
+    pendingUpload: Boolean,
+    onChangeAvatar: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onRecrop: () -> Unit,
+    onClearAvatar: () -> Unit,
+    avatar: @Composable BoxScope.() -> Unit
+) {
+    Glass(verticalInset = 0.dp) {
+        Column(
+            Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(92.dp)
+                    .glassFrame(CircleShape, FloatFrost)
+                    .semantics { contentDescription = "更换头像" }
+                    .clickable(role = Role.Button, onClickLabel = "更换头像", onClick = onChangeAvatar),
+                contentAlignment = Alignment.Center,
+                content = avatar
+            )
+            Text(
+                text = displayName,
+                color = Ink,
+                fontSize = 19.sp,
+                lineHeight = (19 * 1.36f).sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Chip("更换", onClick = onChangeAvatar)
+                Chip("历史头像", onClick = onOpenHistory)
+                if (hasAvatar && !pendingUpload) {
+                    Chip("重新裁剪", onClick = onRecrop)
+                    Chip("不用头像", onClick = onClearAvatar)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AccountProfileCard(
+    nickname: String,
+    username: String,
+    onOpen: (String) -> Unit
+) {
+    Glass(verticalInset = 4.dp) {
+        Column(Modifier.fillMaxWidth()) {
+            val entries = listOf(
+                "昵称" to nickname.ifEmpty { "未设置" },
+                "用户名" to username,
+                "密码" to "修改"
+            )
+            for ((key, value) in entries) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpen(key) }
+                        .heightIn(min = 49.dp)
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Label(key, bold = true)
+                    Text(
+                        text = value,
+                        modifier = Modifier.weight(1f),
+                        color = Muted,
+                        fontSize = 13.sp,
+                        lineHeight = (13 * 1.36f).sp,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Label("›", color = Muted)
+                }
+            }
+        }
     }
 }
 
