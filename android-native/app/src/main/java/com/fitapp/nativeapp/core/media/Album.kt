@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -28,7 +30,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.exifinterface.media.ExifInterface
 import coil.compose.AsyncImage
 import kotlinx.coroutines.*
@@ -224,6 +231,117 @@ internal fun AlbumViewport(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AlbumFooter(
+    title: String,
+    index: Int,
+    size: Int,
+    removing: Boolean,
+    onMove: (Int) -> Unit,
+    onDetails: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val hasPrev = index > 0
+    val hasNext = index < size - 1
+    val hasTitle = title.isNotBlank()
+    val position = if (size > 1) "${index + 1} / $size" else ""
+    val hasPosition = position.isNotEmpty()
+    val hasInfo = hasTitle || hasPosition
+    val deleteLabel = if (removing) "删除中…" else "删除"
+    val labelLineHeight = (13 * 1.36f).sp
+    val baseStyle = LocalTextStyle.current
+    val labelStyle = baseStyle.merge(TextStyle(fontSize = 13.sp, lineHeight = labelLineHeight, fontWeight = FontWeight.Normal))
+    val actionStyle = baseStyle.merge(TextStyle(fontSize = 13.sp, lineHeight = labelLineHeight, fontWeight = FontWeight.Bold))
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val outerGap = 4.dp
+    val innerGap = 4.dp
+    val edgePadStart = if (hasPrev) 0.dp else 12.dp
+    val edgePadEnd = if (hasNext) 0.dp else 12.dp
+
+    fun measureWidth(text: String, style: TextStyle): Int =
+        if (text.isEmpty()) 0 else textMeasurer.measure(text, style = style, maxLines = 1, softWrap = false).size.width
+
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val singleRow = !constraints.hasBoundedWidth || with(density) {
+            val minTapPx = 44.dp.roundToPx()
+            val actionPadPx = 13.dp.roundToPx() * 2
+            val detailsWidth = maxOf(minTapPx, measureWidth("详情", actionStyle) + actionPadPx)
+            val deleteWidth = maxOf(minTapPx, measureWidth(deleteLabel, actionStyle) + actionPadPx)
+            val pillWidth = if (!hasInfo) 0 else {
+                val items = listOfNotNull(
+                    if (hasPrev) minTapPx else null,
+                    if (hasTitle) measureWidth(title, labelStyle) else null,
+                    if (hasPosition) measureWidth(position, labelStyle) else null,
+                    if (hasNext) minTapPx else null
+                )
+                edgePadStart.roundToPx() + edgePadEnd.roundToPx() + items.sum() +
+                    (items.size - 1).coerceAtLeast(0) * innerGap.roundToPx()
+            }
+            val outerCount = if (hasInfo) 3 else 2
+            val totalWidth = pillWidth + detailsWidth + deleteWidth + (outerCount - 1) * outerGap.roundToPx()
+            totalWidth <= constraints.maxWidth
+        }
+
+        if (singleRow) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(outerGap),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (hasInfo) {
+                    Row(
+                        Modifier
+                            .heightIn(min = 44.dp)
+                            .background(ViewerControl, CircleShape)
+                            .padding(start = edgePadStart, end = edgePadEnd),
+                        horizontalArrangement = Arrangement.spacedBy(innerGap),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasPrev) ViewerAction("上一张", Icons.Rounded.ChevronLeft) { onMove(-1) }
+                        if (hasTitle) Text(title, color = ViewerInk, style = labelStyle, maxLines = 1, softWrap = false)
+                        if (hasPosition) Text(position, color = ViewerInk, style = labelStyle, maxLines = 1, softWrap = false)
+                        if (hasNext) ViewerAction("下一张", Icons.Rounded.ChevronRight) { onMove(1) }
+                    }
+                }
+                ViewerAction("详情", action = onDetails)
+                ViewerAction(deleteLabel, enabled = !removing, action = onDelete)
+            }
+        } else {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (hasInfo) {
+                    Row(
+                        Modifier
+                            .background(ViewerControl, RoundedCornerShape(22.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasTitle) Text(title, Modifier.weight(1f, fill = false), color = ViewerInk,
+                            style = labelStyle)
+                        if (hasPosition) Text(position, Modifier.align(Alignment.CenterVertically), color = ViewerInk,
+                            style = labelStyle)
+                    }
+                }
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (hasPrev) ViewerAction("上一张", Icons.Rounded.ChevronLeft) { onMove(-1) }
+                    ViewerAction("详情", action = onDetails)
+                    ViewerAction(deleteLabel, enabled = !removing, action = onDelete)
+                    if (hasNext) ViewerAction("下一张", Icons.Rounded.ChevronRight) { onMove(1) }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun AlbumViewer(
     app: FitApp, row: AlbumRow, index: Int, size: Int, move: (Int) -> Unit,
@@ -260,26 +378,15 @@ private fun AlbumViewer(
         if (local?.motionError == true)
             Label("实况无法播放，仍可查看和保存封面所在的原件",
                 Modifier.background(ViewerControl).padding(8.dp), size = 13, color = ViewerInk)
-        Line {
-            if (size > 1 || row.title.isNotBlank()) {
-                Line(Modifier.weight(1f, fill = false).background(ViewerControl, CircleShape)
-                    .padding(horizontal = 4.dp)) {
-                    if (index > 0) ViewerAction("上一张", Icons.Rounded.ChevronLeft) { stop(); move(-1) }
-                    val position = if (size > 1) "${index + 1} / $size" else ""
-                    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380 ||
-                        androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
-                    val caption = if (compact && size > 1) row.title.substringAfterLast(" · ") else row.title
-                    Label(listOf(caption, position).filter { it.isNotBlank() }.joinToString("  "),
-                        Modifier.weight(1f, fill = false).padding(6.dp), color = ViewerInk, size = 13)
-                    if (index < size - 1) ViewerAction("下一张", Icons.Rounded.ChevronRight) { stop(); move(1) }
-                }
-            }
-            ViewerAction("详情") { stop(); dialog = "details" }
-            ViewerAction(if (removing) "删除中…" else "删除", enabled = !removing) {
-                stop()
-                dialog = "delete"
-            }
-        }
+        AlbumFooter(
+            title = row.title,
+            index = index,
+            size = size,
+            removing = removing,
+            onMove = { delta -> stop(); move(delta) },
+            onDetails = { stop(); dialog = "details" },
+            onDelete = { stop(); dialog = "delete" }
+        )
     }) {
         when {
             playback && local != null && video != null ->
