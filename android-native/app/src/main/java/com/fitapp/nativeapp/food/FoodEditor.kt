@@ -3,6 +3,8 @@ package com.fitapp.nativeapp
 import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
@@ -10,6 +12,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -21,6 +28,36 @@ internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
         else NutritionLoad(app, id, request = { app.get("/foods/$id") as Obj }) { existing ->
             if (existing.optBoolean("preset") && !copy) Label("预置食物只能复制后修改")
             else FoodForm(app, existing, copy)
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+internal fun FoodEditorField(
+    value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier, numeric: Boolean = false
+) {
+    val requester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var bounds by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    Field(value, onChange, hint, modifier
+        .bringIntoViewRequester(requester)
+        .onGloballyPositioned { bounds = it }
+        .onFocusChanged { focused = it.isFocused }, numeric = numeric)
+
+    // 默认避让只保证光标可见。等键盘和表单重新布局后，按需露出含内边距的整个输入框。
+    if (focused) {
+        val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+        var previousBottom by remember { mutableIntStateOf(0) }
+        LaunchedEffect(value, imeBottom) {
+            val closing = imeBottom < previousBottom
+            previousBottom = imeBottom
+            if (closing) return@LaunchedEffect
+            withFrameNanos { }
+            val field = bounds ?: return@LaunchedEffect
+            if (focused && field.isAttached && field.boundsInRoot().height + 1f < field.size.height) {
+                requester.bringIntoView()
+            }
         }
     }
 }
@@ -52,7 +89,7 @@ private fun ServingChoices(value: String, change: (String) -> Unit) {
             repeat(columns - choices.size) { Spacer(Modifier.weight(1f)) }
         }
     }
-    if (editing) Field(value, { change(it.take(4)) }, "自己填单位，如：只", Modifier.fillMaxWidth())
+    if (editing) FoodEditorField(value, { change(it.take(4)) }, "自己填单位，如：只", Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -114,9 +151,9 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean, recognizeFirst: 
     if (recognizeFirst) recognition()
     Glass {
         Label("食物名称", color = Muted, size = 14)
-        Field(fields["name"].orEmpty(), { edit("name", it.take(64)) }, "如：鸡胸肉（生）", Modifier.fillMaxWidth())
+        FoodEditorField(fields["name"].orEmpty(), { edit("name", it.take(64)) }, "如：鸡胸肉（生）", Modifier.fillMaxWidth())
         Label("别名（选填）", color = Muted, size = 14)
-        Field(fields["aliases"].orEmpty(), { edit("aliases", it) }, "别名，逗号分隔 · 最多 10 个", Modifier.fillMaxWidth())
+        FoodEditorField(fields["aliases"].orEmpty(), { edit("aliases", it) }, "别名，逗号分隔 · 最多 10 个", Modifier.fillMaxWidth())
         Line {
             Label("数值基准", Modifier.weight(1f), size = 14)
             listOf("g","ml").forEach { Chip("每 100$it", unit == it) { edit("unit",it) } }
@@ -136,7 +173,7 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean, recognizeFirst: 
         val name = fields["portionLabel"].orEmpty().ifBlank { "份" }
         Line {
             Label("一${name}多少（$unit）", Modifier.weight(1f), size = 14)
-            Field(fields["portionGrams"].orEmpty(), { edit("portionGrams", it) },
+            FoodEditorField(fields["portionGrams"].orEmpty(), { edit("portionGrams", it) },
                 "如：50", Modifier.weight(1f), numeric = true)
         }
     }
@@ -168,7 +205,7 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean, recognizeFirst: 
         Line {
             Label(if (energy && kj) "热量（千焦）" else title,Modifier.weight(1f),size=14)
             if (annotation.isNotBlank()) Label(annotation,color=Accent,size=12)
-            Field(if (energy && kj) kjValue else input, { value ->
+            FoodEditorField(if (energy && kj) kjValue else input, { value ->
                 if (kj && energy) {
                     kjValue = value
                     edit(key, value.foodValue()?.let { (it / 4.184).foodNumber(4) }.orEmpty())
