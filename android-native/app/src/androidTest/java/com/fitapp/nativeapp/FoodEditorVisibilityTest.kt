@@ -42,8 +42,11 @@ class FoodEditorVisibilityTest {
                                 Label("每 100ml 营养", bold = true)
                                 Line {
                                     Label("热量（大卡）", Modifier.weight(1f), size = 14)
-                                    FoodEditorField(kcal, { kcal = it }, "—",
-                                        Modifier.width(108.dp).testTag("energy"), numeric = true)
+                                    // 编辑语义节点位于内边距之内。用无额外尺寸的父布局测量整个输入框。
+                                    Box(Modifier.testTag("energyFrame")) {
+                                        FoodEditorField(kcal, { kcal = it }, "—",
+                                            Modifier.width(108.dp), numeric = true)
+                                    }
                                 }
                                 if (kcal.isNotBlank()) Label("每份换算", size = 12)
                             }
@@ -57,24 +60,29 @@ class FoodEditorVisibilityTest {
             }
         }
 
-        val field = compose.onNodeWithTag("energy")
+        val field = compose.onNode(hasSetTextAction())
+        val frame = compose.onNodeWithTag("energyFrame")
         val viewport = compose.onNodeWithTag("form")
         val footer = compose.onNodeWithTag("saveBar")
         field.assertIsNotFocused().performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        val initial = field.getUnclippedBoundsInRoot()
+        val initial = frame.getUnclippedBoundsInRoot()
         val top = viewport.getUnclippedBoundsInRoot().top
-        assertTrue("测试应测量完整输入框", initial.bottom - initial.top >= 45.dp)
+        assertTrue("测试应测量完整输入框，实际 $initial", initial.bottom - initial.top >= 45.dp)
         // 模拟键盘使视口缩至输入框下缘以内，此时光标仍可见。
         compose.runOnIdle { viewportHeight = initial.bottom - top - 8.dp }
         field.performTextInput("3")
-        val first = field.getUnclippedBoundsInRoot()
+        val first = frame.getUnclippedBoundsInRoot()
         val visible = viewport.getUnclippedBoundsInRoot()
-        assertTrue("输入框应完整露出", first.top >= visible.top - 1.dp && first.bottom <= visible.bottom + 1.dp)
+        assertTrue("输入框 $first 应完整露出在视口 $visible 内",
+            first.top >= visible.top - 1.dp && first.bottom <= visible.bottom + 1.dp)
         assertTrue("不应把热量行滚到页首", first.bottom >= visible.bottom - 24.dp)
         assertTrue("固定保存栏不能覆盖输入框", first.bottom <= footer.getUnclippedBoundsInRoot().top + 1.dp)
         field.performTextInput("21")
         field.assertIsFocused().assertTextContains("321")
-        assertEquals("继续输入时已可见的控件应保持位置", first.top.value, field.getUnclippedBoundsInRoot().top.value, 1f)
+        val last = frame.getUnclippedBoundsInRoot()
+        assertEquals("继续输入时已可见的控件应保持位置", first.top.value, last.top.value, 1f)
+        assertTrue("连续输入后输入框 $last 应完整露出在视口 $visible 内",
+            last.top >= visible.top - 1.dp && last.bottom <= visible.bottom + 1.dp)
         compose.onNodeWithText("保存").assertIsDisplayed()
     }
 }
