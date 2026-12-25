@@ -169,13 +169,7 @@ internal fun FoodDetailHeroCard(
     modifier: Modifier = Modifier,
     cooking: String = ""
 ) {
-    Column(
-        modifier.fillMaxWidth()
-            .testTag("food_detail_hero")
-            .glassFrame()
-            .padding(horizontal = CardInset, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
+    Glass(modifier.testTag("food_detail_hero"), verticalInset = CardInset) {
         if (archived) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -212,7 +206,7 @@ internal fun FoodDetailMetricRow(
 ) {
     Row(
         modifier.fillMaxWidth()
-            .heightIn(min = 40.dp)
+            .heightIn(min = 44.dp)
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -232,9 +226,9 @@ internal fun FoodDetailSection(
         modifier.fillMaxWidth()
             .testTag("food_detail_section_$title")
             .glassFrame()
-            .padding(start = CardInset, end = CardInset, top = 14.dp, bottom = 6.dp)
+            .padding(start = CardInset, end = CardInset, top = 16.dp, bottom = 8.dp)
     ) {
-        Label(title, Modifier.padding(bottom = 4.dp).testTag("food_detail_title_$title"), size = 15, bold = true)
+        Label(title, Modifier.padding(bottom = 7.dp).testTag("food_detail_title_$title"), size = 15, bold = true)
         rows.forEachIndexed { index, row ->
             if (index > 0) HorizontalDivider(thickness = 0.5.dp, color = LineColor)
             FoodDetailMetricRow(

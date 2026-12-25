@@ -140,8 +140,9 @@ class FoodDetailGeometryTest {
             assertTrue("营养行不应越过右边界", row.right <= root.right + 0.5.dp)
         }
         val rowSteps = mainRows.zipWithNext { a, b -> b.top - a.top }
+        // 旧端 587 dpi 下同款巧克力的五行文字顶边相距 655 px，四段平均约 44.6 dp。
         rowSteps.forEach { step ->
-            assertTrue("相邻营养行步距应接近 40.5dp，实际 $step", abs(step.value - 40.5f) <= 2f)
+            assertTrue("相邻营养行步距应接近 44.6dp，实际 $step", abs(step.value - 44.6f) <= 2f)
         }
         assertTrue("各营养行步距应均匀", rowSteps.maxOf { it.value } - rowSteps.minOf { it.value } <= 1.5f)
         assertTrue("主营养首行应紧随分区标题之下", mainRows.first().top >= compose.onNodeWithTag("food_detail_title_主要营养").getUnclippedBoundsInRoot().bottom)
@@ -158,6 +159,39 @@ class FoodDetailGeometryTest {
         assertTrue("复制入口触控高应 ≥ 48dp，实际 ${copy.boxHeight()}", copy.boxHeight() >= 48.dp)
         compose.onNodeWithTag("food_detail_copy_action").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, copies) }
+    }
+
+    @Test fun presetWithReferenceNoteKeepsNutritionAndGiSectionsAligned() {
+        render {
+            Box(Modifier.padding(horizontal = PageGutter)) {
+                FoodDetailContent(
+                    name = "MM巧克力*", preset = true, archived = false, category = "零食甜品",
+                    servingText = "以下数值为每 100g", referenceNote = true, aliases = emptyList(),
+                    mainRows = chocolateMainRows(), giValue = "49", groups = emptyList(),
+                    raw = "100", onRawChange = {}, unit = "g", portionName = null,
+                    portions = false, totalText = "共 100g",
+                    onSelectUnit = {}, onSelectPortion = {}, onCopy = {}
+                )
+            }
+        }
+
+        val name = compose.onNodeWithText("MM巧克力*").getUnclippedBoundsInRoot()
+        val meta = listOf("来源：系统预置（只读）", "零食甜品", "以下数值为每 100g", "营养数据来自公开资料补全，供参考")
+            .map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
+        (listOf(name) + meta).zipWithNext { a, b ->
+            val gap = b.top - a.bottom
+            assertTrue("名称与各行说明间距应接近 8dp，实际 $gap", abs(gap.value - 8f) <= 1f)
+        }
+
+        val main = compose.onNodeWithTag("food_detail_title_主要营养").getUnclippedBoundsInRoot()
+        val gi = compose.onNodeWithTag("food_detail_title_升糖指数（GI）").getUnclippedBoundsInRoot()
+        val nameToMain = main.top - name.top
+        val mainToGi = gi.top - main.top
+        assertTrue("四行说明下名称到主要营养应约 171dp，实际 $nameToMain", abs(nameToMain.value - 171f) <= 6f)
+        assertTrue("五行营养下主要营养到 GI 应约 286dp，实际 $mainToGi", abs(mainToGi.value - 286f) <= 4f)
+        compose.onNodeWithText("g").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("共 100g").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("food_detail_copy_action").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun narrowLargeFontKeepsRowsConverterAndActionsReachableWithoutOverlap() {
@@ -235,7 +269,10 @@ class FoodDetailGeometryTest {
 
         input.performScrollTo().performTextReplacement("50")
         portionChip.performScrollTo().performClick()
+        portionChip.assertIsSelected()
         unitChip.performScrollTo().performClick()
+        unitChip.assertIsSelected()
+        compose.onNodeWithTag("food_detail_copy_action").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals("50", raw)
             assertEquals(1, portionClicks)
