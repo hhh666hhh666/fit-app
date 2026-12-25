@@ -434,10 +434,9 @@ internal fun RecognitionSummaryCard(stats: Obj, onClick: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RecognitionLogList(rows: List<Obj>, page: Int, onOpen: (Long) -> Unit) {
+internal fun RecognitionLogList(rows: List<Obj>, finished: Boolean, onOpen: (Long) -> Unit) {
     if (rows.isEmpty()) {
-        if (page == 0) EmptyCard("还没有识别记录", "去食物库点「拍照识别」，识别一次这里就有一条。")
-        else Glass { Label("暂无更多记录", color = Muted) }
+        EmptyCard("还没有识别记录", "去食物库点「拍照识别」，识别一次这里就有一条。")
         return
     }
     val compact = compactForm()
@@ -553,28 +552,25 @@ internal fun RecognitionLogList(rows: List<Obj>, page: Int, onOpen: (Long) -> Un
                     }
                 }
             }
-            FoodRule()
-            val footer = when {
-                rows.size < LogPageSize -> "共 ${page * LogPageSize + rows.size} 条"
-                else -> "第 ${page + 1} 页 · 本页 ${rows.size} 条"
+            if (finished) {
+                FoodRule()
+                Text(
+                    "共 ${rows.size} 条",
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    color = Muted,
+                    fontSize = 12.sp,
+                    fontFamily = Digits,
+                    textAlign = TextAlign.Center
+                )
             }
-            Text(
-                footer,
-                Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                color = Muted,
-                fontSize = 12.sp,
-                fontFamily = Digits,
-                textAlign = TextAlign.Center
-            )
         }
     }
 }
 
 @Composable
-internal fun RecognitionHistory(app: FitApp) {
-    var page by rememberSaveable { mutableIntStateOf(0) }
+internal fun RecognitionHistory(app: FitApp, get: suspend (String) -> Any? = app::get) {
     Page(app, "识别明细", restoreList = true) {
-        NutritionLoad(app, "summary", request = { app.get("/food-recognition/stats?range=all") as Obj }) { stats ->
+        NutritionLoad(app, app.userId, request = { get("/food-recognition/stats?range=all") as Obj }) { stats ->
             if ((stats.optWholeLong("requests") ?: 0L) > 0L) {
                 RecognitionSummaryCard(stats) { app.go("recognition-log/stats") }
             }
@@ -585,22 +581,15 @@ internal fun RecognitionHistory(app: FitApp) {
             size = 13,
             color = Muted
         )
-        NutritionLoad(app, page, request = {
-            (app.get("/food-recognition/logs?offset=${page * LogPageSize}&limit=$LogPageSize") as Arr).objects()
+        var finished by remember(app.userId, app.revision) { mutableStateOf(false) }
+        PagedRecords(app, "recognition-logs", LogPageSize, fetch = { offset ->
+            // 多查一条供 PagedRecords 判断是否触底，末批才显示去重后的总数。
+            val batch = (get("/food-recognition/logs?offset=$offset&limit=${LogPageSize + 1}") as Arr).objects()
+            finished = batch.size <= LogPageSize
+            batch
         }) { rows ->
-            RecognitionLogList(rows, page) { id ->
+            RecognitionLogList(rows, finished) { id ->
                 app.go("recognition-log/detail", id)
-            }
-            if (page > 0 || rows.size == LogPageSize) Line(Modifier.fillMaxWidth()) {
-                if (page > 0) Chip("上一页") { page-- }
-                Text(
-                    "第 ${page + 1} 页",
-                    Modifier.weight(1f),
-                    color = Muted,
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
-                )
-                if (rows.size == LogPageSize) Chip("下一页") { page++ }
             }
         }
     }
@@ -903,10 +892,10 @@ internal fun RecognitionDetailContent(
 }
 
 @Composable
-internal fun RecognitionDetail(app: FitApp, id: Long) {
+internal fun RecognitionDetail(app: FitApp, id: Long, get: suspend (String) -> Any? = app::get) {
     val clipboard = LocalClipboardManager.current
     Page(app, "识别详情") {
-        NutritionLoad(app, id, request = { app.get("/food-recognition/logs/$id") as Obj }) { log ->
+        NutritionLoad(app, app.userId to id, request = { get("/food-recognition/logs/$id") as Obj }) { log ->
             RecognitionDetailContent(log, id) { text, what ->
                 clipboard.setText(AnnotatedString(text))
                 app.toast("已复制$what")
@@ -1122,7 +1111,7 @@ internal fun RecognitionStatsContent(
 }
 
 @Composable
-internal fun RecognitionStats(app: FitApp) {
+internal fun RecognitionStats(app: FitApp, get: suspend (String) -> Any? = app::get) {
     val ranges = listOf("all" to "全部", "month" to "本月", "week" to "近 7 天")
     var range by rememberSaveable { mutableStateOf("all") }
     var metric by rememberSaveable { mutableStateOf("cost") }
@@ -1130,8 +1119,11 @@ internal fun RecognitionStats(app: FitApp) {
         Segments(ranges.map { it.second }, ranges.indexOfFirst { it.first == range }.coerceAtLeast(0), Modifier.fillMaxWidth()) {
             range = ranges[it].first
         }
-        NutritionLoad(app, range, request = { app.get("/food-recognition/stats?range=$range") as Obj }) { stats ->
-            RecognitionStatsContent(stats, range, metric) { metric = it }
+        val requestedRange = range
+        NutritionLoad(app, app.userId to requestedRange, request = {
+            get("/food-recognition/stats?range=$requestedRange") as Obj
+        }) { stats ->
+            RecognitionStatsContent(stats, requestedRange, metric) { metric = it }
         }
     }
 }

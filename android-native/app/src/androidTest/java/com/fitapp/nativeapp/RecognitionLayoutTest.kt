@@ -68,7 +68,7 @@ class RecognitionLayoutTest {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     RecognitionSummaryCard(stats) { openedStats++ }
-                    RecognitionLogList(rows, 0) { openedLog = it }
+                    RecognitionLogList(rows, finished = true) { openedLog = it }
                 }
             }
         }
@@ -102,12 +102,12 @@ class RecognitionLayoutTest {
             "cost" to 0.0
         )
         var rows by mutableStateOf(emptyList<Obj>())
-        var page by mutableStateOf(0)
+        var finished by mutableStateOf(false)
         ui.setContent {
             FitTheme {
                 Column(Modifier.width(360.dp).verticalScroll(rememberScrollState())) {
                     RecognitionSummaryCard(unpricedStats) {}
-                    RecognitionLogList(rows, page) {}
+                    RecognitionLogList(rows, finished) {}
                 }
             }
         }
@@ -115,21 +115,19 @@ class RecognitionLayoutTest {
         ui.onNodeWithText("还没有识别记录").assertIsDisplayed()
         ui.onNodeWithText("去食物库点「拍照识别」，识别一次这里就有一条。").assertIsDisplayed()
         ui.runOnIdle {
-            page = 1
-            rows = List(3) { i ->
-                json("id" to (i + 1L), "success" to true, "createdAt" to "2026-11-09T10:00:00",
-                    "durationMs" to 300, "tokensIn" to 100, "tokensOut" to 20, "model" to "m$i")
-            }
-        }
-        ui.onNodeWithText("共 33 条").assertIsDisplayed()
-        ui.runOnIdle {
-            page = 0
             rows = List(30) { i ->
                 json("id" to (i + 1L), "success" to true, "createdAt" to "2026-11-09T10:00:00",
                     "durationMs" to 300, "tokensIn" to 100, "tokensOut" to 20, "model" to "m$i")
             }
         }
-        ui.onNodeWithText("第 1 页 · 本页 30 条").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("m29").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("共 30 条").assertDoesNotExist()
+        ui.onNodeWithText("第 1 页 · 本页 30 条").assertDoesNotExist()
+        ui.runOnIdle {
+            rows += List(3) { i -> json("id" to (i + 31L), "success" to true, "model" to "m${i + 30}") }
+            finished = true
+        }
+        ui.onNodeWithText("共 33 条").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun detailSuccessOrdersFirstCardAndRightAlignsValues() {
@@ -321,6 +319,10 @@ class RecognitionLayoutTest {
 
         val r1 = ui.onNodeWithText("4,000").performScrollTo().getUnclippedBoundsInRoot().right
         val r2 = ui.onNodeWithText("60.0%").performScrollTo().getUnclippedBoundsInRoot().right
+        // token 按全部 5 次求平均，金额只按已计价的 3 次求平均。
+        ui.onNodeWithText("2,400").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("¥0.0052").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("¥0.0031").assertDoesNotExist()
         val r3 = ui.onNodeWithText("1.4 秒").performScrollTo().getUnclippedBoundsInRoot().right
         Assert.assertTrue("aligned $r1 vs $r2", abs((r1 - r2).value) <= 2f)
         Assert.assertTrue("aligned $r2 vs $r3", abs((r2 - r3).value) <= 2f)
@@ -368,6 +370,9 @@ class RecognitionLayoutTest {
         }
         ui.onNodeWithText("¥0.00").assertDoesNotExist()
         ui.onNodeWithText("0 元").assertDoesNotExist()
+        ui.onNodeWithText("750").performScrollTo().assertIsDisplayed()
+        ui.onAllNodesWithText("未计价").assertCountEquals(2).onLast().performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("800 ms").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("这段时间的请求均未计价").performScrollTo().assertIsDisplayed()
         ui.onNode(hasText("token") and hasClickAction()).performScrollTo().performClick()
         ui.onNodeWithText("只有一天的数据，画不出趋势。").performScrollTo().assertIsDisplayed()
@@ -447,7 +452,7 @@ class RecognitionLayoutTest {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         RecognitionSummaryCard(stats) {}
-                        RecognitionLogList(rows, 0) {}
+                        RecognitionLogList(rows, finished = true) {}
                         RecognitionDetailContent(detail, 99L)
                         RecognitionStatsContent(stats, "month", "cost") {}
                     }
