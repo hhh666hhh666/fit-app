@@ -241,6 +241,57 @@ class DiaryInsertRestoreTest {
         }
     }
 
+    @Test fun threeUploadsFinishingThirdFirstSecondKeepEditsAndRevisionAfterRestore() {
+        guard()
+        var id = 0L
+        var draft: Draft? = null
+        var restored: Draft? = null
+        try {
+            main {
+                id = uniqueNegativeId()
+                val current = newDraft(id)
+                draft = current
+                val ref = refMarkdown(json("kind" to "workout", "key" to "workout:1", "title" to "晨练"))
+                val tail = "$ref\n$photo8\n后"
+                val initial = "前\n$photo7\n$tail"
+                current.edit(TextFieldValue(initial, TextRange(initial.indexOf(ref))))
+                val marks = List(3) { current.positions.track(current.value.selection.min) }
+
+                current.edit(current.value.copy(selection = TextRange(1)))
+                current.edit(TextFieldValue("前文\n$photo7\n$tail", TextRange(2)))
+                current.insert(marks[2], photo11)
+                val partial = "前文\n$photo7\n$photo11\n$tail"
+                assertEquals(TextRange(2), current.value.selection)
+                awaitSaved(id, 3L, partial)
+
+                current.edit(current.value.copy(selection = TextRange(partial.length)))
+                current.edit(TextFieldValue("${partial}文", TextRange(partial.length + 1)))
+                current.insert(marks[0], photo9)
+                val two = "前文\n$photo7\n$photo9\n$photo11\n${tail}文"
+                assertEquals(two, current.value.text)
+                assertEquals(TextRange(two.length), current.value.selection)
+
+                current.edit(current.value.copy(selection = TextRange(0, 2)))
+                val shortened = "首" + two.drop(2)
+                current.edit(TextFieldValue(shortened, TextRange(1)))
+                current.edit(current.value.copy(selection = TextRange(shortened.length)))
+                current.edit(TextFieldValue("$shortened!", TextRange(shortened.length + 1)))
+                current.insert(marks[1], photo10)
+                val expected = "首\n$photo7\n$photo9\n$photo10\n$photo11\n${tail}文!"
+                assertEquals(TextRange(expected.length), current.value.selection)
+
+                // 五次文字变更和三次插图，单独移动光标不增加版本。
+                val reopened = verifySavedAndRestore(id, current, 8L, expected, listOf(7L, 9L, 10L, 11L, 8L))
+                restored = reopened
+                assertEquals(MdBlock("ref", "晨练", "workout:1"), parseDiary(reopened.value.text)[5])
+                reopened.edit(TextFieldValue("$expected\n续写"))
+                awaitSaved(id, 9L, "$expected\n续写")
+            }
+        } finally {
+            if (id < 0L) cleanupDraft(id, draft, restored)
+        }
+    }
+
     @Test fun discardedDraftIgnoresLateInsertAndRemovesOnlyItsLocalKey() {
         guard()
         var id = 0L
