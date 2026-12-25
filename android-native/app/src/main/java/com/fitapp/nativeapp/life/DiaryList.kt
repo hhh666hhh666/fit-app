@@ -9,6 +9,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import java.time.*
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -97,18 +99,7 @@ internal fun DiaryList(app:FitApp) {
                         val id=row.getLong("id")
                         val toggle = { selecting = true; selected = selected.toggleScope(setOf(id)) }
                         if(index>0) HorizontalDivider(color=LineColor)
-                        Line(Modifier.fillMaxWidth().combinedClickable(
-                            onClick={ if(!selecting) app.go("diary-entry",id) else toggle() },
-                            onLongClick=toggle
-                        ).padding(vertical=6.dp)) {
-                            if(selecting) Checkbox(id in selected,{toggle()})
-                            Num(row.str("writtenAt").drop(11).take(5),size=14,color=Muted)
-                            Column(Modifier.weight(1f)) {
-                                if(row.str("title").isNotEmpty()) Label(row.str("title"),bold=true)
-                                Label(plainTitle(row.str("preview")).ifBlank { "查看日记" },size=14,color=Muted)
-                            }
-                            Label("›",color=Muted)
-                        }
+                        DiaryListRow(row, selecting, id in selected, toggle) { app.go("diary-entry", id) }
                     }
                 }
             }
@@ -135,6 +126,24 @@ internal fun DiaryList(app:FitApp) {
             app.post("/diary/batch-delete",json("ids" to ids,"withPhotos" to withPhotos))
             confirm=false
             cancelSelection()
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun DiaryListRow(row: Obj, selecting: Boolean, selected: Boolean, toggle: () -> Unit, open: () -> Unit) {
+    Row(Modifier.fillMaxWidth().combinedClickable(
+        onClick = if (selecting) toggle else open, onLongClick = toggle
+    ).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (selecting) Checkbox(selected, { toggle() })
+        Num(row.str("writtenAt").drop(11).take(5), Modifier.padding(top = 2.dp), size = 13, color = Muted)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            val title = row.str("title")
+            val preview = plainTitle(row.str("preview"))
+            if (title.isNotBlank()) Label(title, bold = true)
+            if (preview.isNotBlank() || title.isBlank()) Text(preview.ifBlank { "查看日记" },
+                color = Muted, fontSize = 13.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

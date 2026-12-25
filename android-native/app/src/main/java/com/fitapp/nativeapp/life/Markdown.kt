@@ -2,11 +2,15 @@ package com.fitapp.nativeapp
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import java.time.*
 
@@ -17,11 +21,16 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
 
 internal data class MdBlock(val kind:String,val body:String,val key:String="")
+
+internal val diaryLineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 
 private val imageLine=Regex("""!\[[^]]*]\((diary|meal)-photo:(\d+)\)\s*""")
 private val refLine=Regex("""\[([^]]*)]\(fit-ref:([^\s)]+)\)\s*""")
@@ -127,6 +136,42 @@ internal fun refDescription(row:Obj):String {
 }
 
 @Composable
+internal fun DiaryPhoto(app: FitApp, load: suspend () -> File, open: () -> Unit) {
+    var retry by remember { mutableIntStateOf(0) }
+    key(retry) {
+        var file by remember { mutableStateOf<File?>(null) }
+        var failed by remember { mutableStateOf(false) }
+        var ratio by remember { mutableFloatStateOf(0f) }
+        LaunchedEffect(Unit) {
+            try { file = load() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { failed = true }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Tint),
+            contentAlignment = Alignment.Center) {
+            when {
+                failed -> Chip("重试", modifier = Modifier.padding(12.dp)) { retry++ }
+                file == null -> CircularProgressIndicator(Modifier.padding(18.dp).size(18.dp), strokeWidth = 2.dp)
+                else -> AsyncImage(model = file, imageLoader = app.images, contentDescription = "照片",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth()
+                        // 长截图和全景图保留完整内容，限制预览高度并为点按留出空间。
+                        .then(if (ratio > 0f) Modifier.height((maxWidth / ratio).coerceIn(48.dp, 1200.dp))
+                            else Modifier.heightIn(min = 64.dp, max = 1200.dp))
+                        .clickable(role = Role.Button, onClick = open),
+                    onSuccess = { state ->
+                        val image = state.result.drawable
+                        if (image.intrinsicWidth > 0 && image.intrinsicHeight > 0) {
+                            ratio = image.intrinsicWidth.toFloat() / image.intrinsicHeight
+                        }
+                    },
+                    onError = { failed = true })
+            }
+        }
+    }
+}
+
+@Composable
 internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentGuide:Boolean=false) {
     val doc=remember(source,diary) { parseDiary(source,diary) }
     val clipboard=LocalClipboardManager.current
@@ -144,15 +189,18 @@ internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentG
         catch(_:Exception) { error=true }
     }
     if(error) Chip("引用加载失败，点此重试") { attempt++ }
-    for(block in doc) {
+    for ((index, block) in doc.withIndex()) {
         when(block.kind) {
             "line" -> HorizontalDivider(color=LineColor)
             "code" -> SelectionContainer {
                 Text(block.body,Modifier.fillMaxWidth().background(if (agentGuide) Tint else Wash).padding(10.dp),color=Ink,
                     fontFamily=FontFamily.Monospace,fontSize=if (agentGuide) 12.sp else 13.sp)
             }
-            "photo" -> Photo(app,"/${block.body}/photos/${block.key}",Modifier.fillMaxWidth().height(218.dp)
-                .clickable { app.go("photo",block.key.toLong(),block.body) })
+            "photo" -> key(index, block.body, block.key, app.epoch) {
+                DiaryPhoto(app, load = { app.picture("/${block.body}/photos/${block.key}") }) {
+                    app.go("photo", block.key.toLong(), block.body)
+                }
+            }
             "ref" -> {
                 val item=refs[block.key]
                 when {
@@ -174,10 +222,13 @@ internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentG
                 val size = when {
                     agentGuide && head -> (20 - block.key.toInt() * 2).coerceAtLeast(14)
                     agentGuide -> 13
+                    diary -> if (head && block.key == "1") 21 else 17
                     head -> (26 - block.key.toInt() * 2).coerceAtLeast(16)
                     else -> 16
                 }
-                val style=TextStyle(color=if(quote) Muted else Ink,fontSize=size.sp,lineHeight=(size+8).sp,
+                val lineHeight = if (diary) size * (if (head) 1.35f else 1.7f) else size + 8f
+                val style=TextStyle(color=if(quote) Muted else Ink,fontSize=size.sp,lineHeight=lineHeight.sp,
+                    lineHeightStyle = if (diary) diaryLineHeightStyle else null,
                     fontWeight=if(head) FontWeight.Bold else FontWeight.Normal)
                 val mod=if(quote) Modifier.fillMaxWidth().background(Wash).padding(10.dp) else Modifier.fillMaxWidth()
                 if(marked.getStringAnnotations("copy",0,marked.length).isEmpty()) Text(marked,mod,style=style)

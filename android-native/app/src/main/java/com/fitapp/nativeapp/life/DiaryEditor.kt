@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -136,12 +137,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             if (d.value.text.isNotEmpty()) Label("${d.value.text.length} / 20000", size = 12,
                 color = if (d.value.text.length > 20000) Danger else Muted)
         }
-        else Column(Modifier.fillMaxWidth().glassFrame().padding(19.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (d.title.isNotBlank()) Label(d.title, bold = true, size = 22)
-            if (d.value.text.isNotBlank()) LifeMarkdown(app, d.value.text, diary = true)
-            else if (d.title.isBlank()) Label("还没有内容", color = Muted)
-        }
+        else DiaryPreview(app, d.title, d.value.text)
         if(!busy && (d.dirty || waiting)) Line {
             Label(if(d.failed)"草稿尚未落盘" else "草稿仅保留在这台设备上",Modifier.weight(1f),color=Muted,size=13)
             Chip("放弃草稿") { decision="放弃草稿" }
@@ -154,6 +150,18 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             decision=""
             if(discard) d.discard() else { d.uncertain=false; d.changed(); edit=true }
         }
+    }
+}
+
+@Composable
+internal fun DiaryPreview(app: FitApp, title: String, content: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).glassFrame().padding(CardInset),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (title.isNotBlank()) Text(title, color = Ink, fontSize = 25.sp, lineHeight = 34.sp,
+            fontWeight = FontWeight.Bold, style = LocalTextStyle.current.copy(lineHeightStyle = diaryLineHeightStyle))
+        if (content.isNotBlank()) Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            LifeMarkdown(app, content, diary = true)
+        } else if (title.isBlank()) Label("还没有内容", color = Muted)
     }
 }
 
