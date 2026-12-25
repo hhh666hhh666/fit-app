@@ -4,11 +4,13 @@ import android.content.Context
 import android.graphics.*
 import android.provider.OpenableColumns
 import androidx.exifinterface.media.ExifInterface
+import java.io.EOFException
 import java.io.File
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okio.BufferedSink
+import okio.buffer
 import okio.source
 
 internal fun originalMode(options:Obj,bytes:Long,canKeep:Boolean):String? = when {
@@ -43,6 +45,44 @@ private fun animatedWebp(source:File):Boolean = source.inputStream().use { input
     if(input.read(header)!=header.size) return@use true
     String(header,12,4,Charsets.US_ASCII)=="VP8X" && (header[20].toInt() and 2)!=0
 }
+
+// BitmapFactory 只解首帧。按块跳过调色板、扩展和压缩数据，避免把内容中的 0x2C 当成新帧。
+private fun singleFrameGif(source:File):Boolean = try {
+    source.source().buffer().use { input ->
+        fun byte() = input.readByte().toInt() and 0xff
+        fun colorTable(flags:Int) {
+            if((flags and 0x80)!=0) input.skip(6L shl (flags and 7))
+        }
+        if(input.readUtf8(6) !in listOf("GIF87a","GIF89a")) return@use false
+        input.skip(4) // 画布宽高
+        val flags=byte()
+        input.skip(2)
+        colorTable(flags)
+        var seen=false
+        while(!input.exhausted()) {
+            val block=byte()
+            when(block) {
+                0x3b -> return@use seen && input.exhausted()
+                0x21 -> input.skip(1) // 扩展标签
+                0x2c -> {
+                    if(seen) return@use false
+                    seen=true
+                    input.skip(8) // 帧位置和宽高
+                    colorTable(byte())
+                    if(byte() !in 2..8) return@use false
+                }
+                else -> return@use false
+            }
+            var size=byte()
+            if(block==0x2c && size==0) return@use false
+            while(size>0) {
+                input.skip(size.toLong())
+                size=byte()
+            }
+        }
+        false
+    }
+} catch(_:EOFException) { false }
 
 private fun metadata(source:File,name:String,quality:String):Obj {
     val info=json("quality" to quality,"fileName" to name.take(255),"originalBytes" to source.length())
@@ -98,6 +138,9 @@ internal suspend fun prepare(context:Context,task:Upload,options:Obj?,dir:File,p
             info.put("action",mode)
             if(mode=="small") info.put("thresholdMb",options.optDouble("smallPhotoMb",2.0))
         } else {
+            require(mime!="image/gif" || singleFrameGif(source)) {
+                "不支持上传 GIF 动图或不完整的 GIF，请选择静态图片"
+            }
             val edge=if(quality=="low") 1600 else Int.MAX_VALUE
             val q=when(quality) { "low" -> 70; "medium" -> 80; else -> 90 }
             val motion=runCatching { inspectMotion(source) }
