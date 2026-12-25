@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.Icons
@@ -73,6 +75,38 @@ private fun historyMetric(entry: Obj) = when {
 }
 
 @Composable
+internal fun LogSelectionHeader(
+    count: Int, all: Boolean, busy: Boolean,
+    onToggleAll: () -> Unit, onDelete: () -> Unit, onCancel: () -> Unit
+) {
+    @Composable fun button(text: String, modifier: Modifier, color: Color, enabled: Boolean, click: () -> Unit) {
+        Box(modifier.heightIn(min = 48.dp).clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button) { if (enabled) click() },
+            contentAlignment = Alignment.Center
+        ) {
+            Label(text, size = 13, bold = true, color = if (enabled) color else color.copy(alpha = .4f))
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()
+        .padding(start = PageGutter, end = PageGutter, top = 20.dp, bottom = 10.dp)) {
+        // 根据可用宽度和字号换行，选择数量和全选文案变化时保持每个操作的位置。
+        val stack = maxWidth < 320.dp || LocalDensity.current.fontScale > 1.15f
+        val label = "已选 $count 项"
+        Column(Modifier.fillMaxWidth().glassFrame(if (stack) FitRound else CircleShape, FloatFrost)
+            .padding(4.dp)) {
+            if (stack) Label(label, Modifier.padding(start = 12.dp, top = 6.dp, bottom = 4.dp), size = 14, bold = true)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (!stack) Label(label, Modifier.weight(1.8f).padding(start = 12.dp), size = 14, bold = true)
+                button(if (all) "取消全选" else "全选", Modifier.weight(1.6f), Muted, !busy, onToggleAll)
+                button("删除", Modifier.weight(1f), Danger, count > 0 && !busy, onDelete)
+                button("取消", Modifier.weight(1f).background(Tint, CircleShape), Ink, !busy, onCancel)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun TrainingLog(app: FitApp) {
     val now = YearMonth.from(app.day)
     var savedMonth by rememberSaveable { mutableStateOf("") }
@@ -103,14 +137,15 @@ internal fun TrainingLog(app: FitApp) {
         }
     }
     BackHandler(selecting) { cancelSelection() }
-    Page(app, if (selecting) "已选 ${ids.size} 项" else "训练日志", restoreList = true, back = false, tabPage = true, actions = {
-        if (selecting) {
-            Chip(if (loaded.isNotEmpty() && ids.containsAll(loaded)) "取消全选" else "全选") {
-                if (!busy) ids = ids.toggleScope(loaded)
-            }
-            if (ids.isNotEmpty() && !busy) Chip("删除") { confirm = true }
-            Chip("取消") { cancelSelection() }
-        } else Line(Modifier.glassFrame(CircleShape).padding(horizontal=6.dp)) {
+    Page(app, "训练日志", restoreList = true, back = false, tabPage = true, showHeader = !selecting, dock = {
+        if (selecting) LogSelectionHeader(
+            ids.size, loaded.isNotEmpty() && ids.containsAll(loaded), busy,
+            onToggleAll = { if (!busy) ids = ids.toggleScope(loaded) },
+            onDelete = { if (!busy && ids.isNotEmpty()) confirm = true },
+            onCancel = ::cancelSelection
+        )
+    }, actions = {
+        Line(Modifier.glassFrame(CircleShape).padding(horizontal=6.dp)) {
             Label("‹",Modifier.clickable { change(month.minusMonths(1L)) }.padding(8.dp),size=20)
             Num("${month.year}年${month.monthValue}月",Modifier.clickable { change(now) },size=14)
             Label("›",Modifier.clickable(month<now) { change(month.plusMonths(1L)) }.padding(8.dp),
@@ -191,7 +226,7 @@ internal fun TrainingLog(app: FitApp) {
     if (confirm) Confirm("删除训练记录", "删除选中的 ${ids.size} 条记录？会移到回收站，30 天内可恢复。",
         { confirm = false }, confirmText = "删除", destructive = true) {
         confirm = false
-        if (!busy) {
+        if (!busy && ids.isNotEmpty()) {
             busy = true
             val selected = ids.toList()
             app.run {
