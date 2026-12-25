@@ -134,6 +134,7 @@ internal class AlbumSwipeGesture(
     private var downX = 0f
     private var downY = 0f
     val consumed get() = phase == Phase.DRAG || phase == Phase.CANCELLED
+    val canSwipe get() = phase == Phase.TRACKING || phase == Phase.DRAG
 
     fun down(pointerId: Int, x: Float, y: Float, blocked: Boolean) {
         phase = if (blocked) Phase.PASS else Phase.TRACKING
@@ -177,17 +178,78 @@ internal class AlbumSwipeGesture(
     }
 }
 
+/** Keep the player mounted until the current swipe can be accepted or rejected. */
+internal class AlbumPlayback(
+    private val isCurrent: () -> Boolean,
+    private val onStop: () -> Unit,
+    private val onMove: (Int) -> Unit,
+    private val onError: () -> Unit
+) : Player.Listener {
+    private enum class State { PLAYING, END_PENDING, FINISHED }
+    private var state = State.PLAYING
+    private var tracking = false
+
+    fun trackSwipe(active: Boolean) {
+        tracking = active
+        if (!active && state == State.END_PENDING) stop()
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (state == State.FINISHED || !isCurrent()) return
+        if (playbackState != Player.STATE_ENDED) state = State.PLAYING
+        else if (tracking) state = State.END_PENDING
+        else stop()
+    }
+
+    override fun onPlayerError(error: PlaybackException) = fail()
+
+    fun fail() {
+        if (state == State.FINISHED || !isCurrent()) return
+        onError()
+        stop()
+    }
+
+    fun stop(delta: Int? = null) {
+        if (state == State.FINISHED || !isCurrent()) return
+        state = State.FINISHED
+        onStop()
+        if (delta != null) onMove(delta)
+    }
+
+    fun dispose() { state = State.FINISHED }
+}
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class AlbumSwipePlayerView(context: Context) : PlayerView(context) {
     var canMove: ((Int) -> Boolean)? = null
-    var onSwipe: ((Int) -> Unit)? = null
+    var playback: AlbumPlayback? = null
+        set(value) {
+            if (field !== value) gesture.cancel()
+            field = value
+        }
     private val gesture = AlbumSwipeGesture(
         touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
         swipeThreshold = SWIPE_DISTANCE_DP * resources.displayMetrics.density
     )
 
-    // Let Media3 own taps and seeking. Send one cancel when a horizontal drag takes over.
+    override fun onDetachedFromWindow() {
+        gesture.cancel()
+        playback?.trackSwipe(false)
+        super.onDetachedFromWindow()
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val down = ev.actionMasked == MotionEvent.ACTION_DOWN
+        if (down) playback?.trackSwipe(false)
+        val handled = dispatchGesture(ev)
+        if (down && !handled) gesture.cancel()
+        // Resolve a successful swipe before falling back to the pending natural end.
+        playback?.trackSwipe(gesture.canSwipe)
+        return handled
+    }
+
+    // Let Media3 own taps and seeking. Send one cancel when a horizontal drag takes over.
+    private fun dispatchGesture(ev: MotionEvent): Boolean {
         if (ev.actionMasked != MotionEvent.ACTION_DOWN) gesture.checkPointer(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> gesture.down(ev.getPointerId(0), ev.x, ev.y,
@@ -213,7 +275,7 @@ internal class AlbumSwipePlayerView(context: Context) : PlayerView(context) {
                     AlbumSwipeGesture.UpResult.SWIPE_PREV -> -1
                     AlbumSwipeGesture.UpResult.SWIPE_NEXT -> 1
                 }
-                if (canMove?.invoke(delta) == true) onSwipe?.invoke(delta)
+                if (canMove?.invoke(delta) == true) playback?.stop(delta)
                 return true
             }
             MotionEvent.ACTION_CANCEL -> if (gesture.cancel()) return true
@@ -282,31 +344,35 @@ internal fun AlbumPlayer(
     clip: Clip,
     muted: Boolean,
     stop: () -> Unit,
+    isPlaying: () -> Boolean,
     canPrevious: Boolean = false,
     canNext: Boolean = false,
     move: (Int) -> Unit = {}
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var player by remember { mutableStateOf<ExoPlayer?>(null) }
     val finish by rememberUpdatedState(stop)
     val canPrev by rememberUpdatedState(canPrevious)
     val canFwd by rememberUpdatedState(canNext)
     val moveAction by rememberUpdatedState(move)
-    var navigated by remember(file, clip) { mutableStateOf(false) }
+    val playing by rememberUpdatedState(isPlaying)
+    val session = remember(file, clip, lifecycle, app.epoch) {
+        AlbumPlayback(
+            isCurrent = { app.epoch == epoch && playing() },
+            onStop = { finish() },
+            onMove = { moveAction(it) },
+            onError = { app.toast("实况无法播放，已保留封面") }
+        )
+    }
+    var player by remember(session) { mutableStateOf<ExoPlayer?>(null) }
     fun canMove(delta: Int): Boolean = when {
         delta < 0 -> canPrev
         delta > 0 -> canFwd
         else -> false
     }
-    fun navigate(delta: Int) {
-        if (navigated || !canMove(delta)) return
-        navigated = true
-        finish()
-        moveAction(delta)
-    }
-    DisposableEffect(file, clip, lifecycle, app.epoch) {
+    DisposableEffect(session) {
         var source: AlbumVideo? = null
         fun release() {
+            session.dispose()
             val p = player
             player = null
             try {
@@ -318,8 +384,8 @@ internal fun AlbumPlayer(
         }
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                session.stop()
                 release()
-                finish()
             }
         }
         lifecycle.addObserver(observer)
@@ -332,24 +398,14 @@ internal fun AlbumPlayer(
                     .setMimeType(MimeTypes.VIDEO_MP4).build())
             val p = ExoPlayer.Builder(app.context).build()
             player = p
-            p.addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) {
-                    if (player != p || app.epoch != epoch) return
-                    app.toast("实况无法播放，已保留封面")
-                    finish()
-                }
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (player == p && playbackState == Player.STATE_ENDED) finish()
-                }
-            })
+            p.addListener(session)
             p.setMediaSource(media)
             p.volume = if (muted) 0f else 1f
             p.prepare()
             p.playWhenReady = true
         } catch (_: Exception) {
+            session.fail()
             release()
-            if (epoch == app.epoch) app.toast("实况无法播放，已保留封面")
-            finish()
         }
         onDispose {
             lifecycle.removeObserver(observer)
@@ -364,10 +420,10 @@ internal fun AlbumPlayer(
                 active.volume = if (muted) 0f else 1f
                 if (it.player !== active) it.player = active
                 it.canMove = ::canMove
-                it.onSwipe = ::navigate
+                it.playback = session
             },
             onRelease = {
-                it.onSwipe = null
+                it.playback = null
                 it.canMove = null
                 it.player = null
             }

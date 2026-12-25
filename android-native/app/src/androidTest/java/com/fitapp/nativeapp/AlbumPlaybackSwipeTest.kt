@@ -8,6 +8,8 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.ui.DefaultTimeBar
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,14 +33,31 @@ class AlbumPlaybackSwipeTest {
         }
     }
 
+    private class PlaybackRecording {
+        var current = true
+        var stops = 0
+        var errors = 0
+        val moves = mutableListOf<Int>()
+        val listener = AlbumPlayback(
+            isCurrent = { current },
+            onStop = { stops++ },
+            onMove = { moves += it },
+            onError = { errors++ }
+        )
+
+        fun end() = listener.onPlaybackStateChanged(Player.STATE_ENDED)
+    }
+
     private class Fixture(
         val view: AlbumSwipePlayerView,
         val surface: RecordingView,
         val slop: Float,
         val threshold: Float,
         val edge: Float,
-        val moves: MutableList<Int>
-    )
+        val recording: PlaybackRecording
+    ) {
+        val moves get() = recording.moves
+    }
 
     private fun onMain(block: (Context) -> Unit) {
         val inst = InstrumentationRegistry.getInstrumentation()
@@ -51,12 +70,12 @@ class AlbumPlaybackSwipeTest {
         canNext: Boolean = true,
         configure: AlbumSwipePlayerView.(Context) -> Unit = {}
     ): Fixture {
-        val moves = mutableListOf<Int>()
+        val recording = PlaybackRecording()
         val surface = RecordingView(context)
         val playerView = AlbumSwipePlayerView(context).apply {
             useController = false
             canMove = { delta -> if (delta < 0) canPrev else if (delta > 0) canNext else false }
-            onSwipe = { delta -> moves += delta }
+            playback = recording.listener
             addView(surface, FrameLayout.LayoutParams(fixtureWidth, fixtureHeight))
             configure(context)
             measure(
@@ -74,7 +93,7 @@ class AlbumPlaybackSwipeTest {
             slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
             threshold = 60f * density,
             edge = 24f * density,
-            moves = moves
+            recording = recording
         )
     }
 
@@ -117,6 +136,142 @@ class AlbumPlaybackSwipeTest {
         } finally {
             event.recycle()
         }
+    }
+
+    @Test
+    fun endBeforeOrAfterInterceptionLetsTheSwipeFinishOnce() = onMain { context ->
+        for (delta in listOf(1, -1)) {
+            val f = createFixture(context)
+            val t = SystemClock.uptimeMillis()
+            val x = 540f - delta * f.distance(context)
+            sendSingle(f.view, t, 0, MotionEvent.ACTION_DOWN, 540f, 900f)
+            if (delta == 1) f.recording.end()
+            sendSingle(f.view, t, 16, MotionEvent.ACTION_MOVE, x, 900f)
+            if (delta == -1) f.recording.end()
+            assertEquals(0, f.recording.stops)
+            sendSingle(f.view, t, 32, MotionEvent.ACTION_UP, x, 900f)
+            assertEquals(listOf(delta), f.moves)
+            assertEquals(1, f.recording.stops)
+            assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), f.surface.actions)
+
+            f.recording.end()
+            sendSingle(f.view, t, 48, MotionEvent.ACTION_UP, x, 900f)
+            assertEquals(1, f.recording.stops)
+            assertEquals(listOf(delta), f.moves)
+        }
+    }
+
+    @Test
+    fun endFallsBackToCoverOnBoundaryReversalOrCancel() = onMain { context ->
+        fun checkSwipe(canNext: Boolean = true, reverse: Boolean = false, cancel: Boolean = false) {
+            val f = createFixture(context, canNext = canNext)
+            val t = SystemClock.uptimeMillis()
+            val x = 600f - f.distance(context)
+            sendSingle(f.view, t, 0, MotionEvent.ACTION_DOWN, 600f, 900f)
+            sendSingle(f.view, t, 16, MotionEvent.ACTION_MOVE, x, 900f)
+            f.recording.end()
+            assertEquals(0, f.recording.stops)
+            sendSingle(f.view, t, 32, if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP,
+                if (reverse) 595f else x, 900f)
+            assertTrue(f.moves.isEmpty())
+            assertEquals(1, f.recording.stops)
+            assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), f.surface.actions)
+        }
+        checkSwipe(canNext = false)
+        checkSwipe(reverse = true)
+        checkSwipe(cancel = true)
+    }
+
+    @Test
+    fun idleEndIsImmediateAndTimeBarDoesNotBecomeASwipe() = onMain { context ->
+        val idle = createFixture(context)
+        idle.recording.end()
+        assertEquals(1, idle.recording.stops)
+
+        val actions = mutableListOf<Int>()
+        val bar = object : DefaultTimeBar(context) {
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                actions += event.actionMasked
+                return true
+            }
+        }
+        val f = createFixture(context) {
+            addView(bar, FrameLayout.LayoutParams(880, 144).apply {
+                leftMargin = 100
+                topMargin = 1660
+            })
+        }
+        val t = SystemClock.uptimeMillis()
+        val x = 300f + f.distance(context)
+        sendSingle(f.view, t, 0, MotionEvent.ACTION_DOWN, 300f, 1730f)
+        sendSingle(f.view, t, 16, MotionEvent.ACTION_MOVE, x, 1730f)
+        f.recording.end()
+        assertEquals(1, f.recording.stops)
+        sendSingle(f.view, t, 32, MotionEvent.ACTION_UP, x, 1730f)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP), actions)
+        assertTrue(f.moves.isEmpty())
+    }
+
+    @Test
+    fun pendingEndSettlesAsSoonAsSwipeIsRejected() = onMain { context ->
+        val t = SystemClock.uptimeMillis()
+        val vertical = createFixture(context)
+        sendSingle(vertical.view, t, 0, MotionEvent.ACTION_DOWN, 540f, 900f)
+        vertical.recording.end()
+        assertEquals(0, vertical.recording.stops)
+        sendSingle(vertical.view, t, 16, MotionEvent.ACTION_MOVE, 540f, 900f - vertical.slop - 12f)
+        assertEquals(1, vertical.recording.stops)
+        assertTrue(vertical.moves.isEmpty())
+
+        val multi = createFixture(context)
+        val x = 600f - multi.distance(context)
+        sendSingle(multi.view, t, 0, MotionEvent.ACTION_DOWN, 600f, 900f)
+        sendSingle(multi.view, t, 16, MotionEvent.ACTION_MOVE, x, 900f)
+        multi.recording.end()
+        val secondDown = MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        sendMulti(multi.view, t, 32, secondDown, listOf(Triple(0, x, 900f), Triple(1, 350f, 700f)))
+        assertEquals(1, multi.recording.stops)
+        assertTrue(multi.moves.isEmpty())
+    }
+
+    @Test
+    fun stopErrorAndReplacementInvalidatePendingSwipe() = onMain { context ->
+        fun interrupted(stops: Int, errors: Int = 0, interrupt: (Fixture) -> Unit): Fixture {
+            val f = createFixture(context)
+            val t = SystemClock.uptimeMillis()
+            val x = 600f - f.distance(context)
+            sendSingle(f.view, t, 0, MotionEvent.ACTION_DOWN, 600f, 900f)
+            sendSingle(f.view, t, 16, MotionEvent.ACTION_MOVE, x, 900f)
+            f.recording.end()
+            assertEquals(0, f.recording.stops)
+            interrupt(f)
+            sendSingle(f.view, t, 32, MotionEvent.ACTION_UP, x, 900f)
+            f.recording.end()
+            assertTrue(f.moves.isEmpty())
+            assertEquals(stops, f.recording.stops)
+            assertEquals(errors, f.recording.errors)
+            return f
+        }
+        interrupted(0) { it.recording.current = false }
+        interrupted(1) { it.recording.listener.stop() }
+        interrupted(1, errors = 1) {
+            it.recording.listener.onPlayerError(PlaybackException("test", null, PlaybackException.ERROR_CODE_UNSPECIFIED))
+        }
+        val next = PlaybackRecording()
+        val f = interrupted(0) {
+            it.recording.listener.dispose()
+            it.view.playback = next.listener
+        }
+        assertTrue(next.moves.isEmpty())
+        assertEquals(0, next.stops)
+        val t = SystemClock.uptimeMillis()
+        val x = 400f + f.distance(context)
+        sendSingle(f.view, t, 0, MotionEvent.ACTION_DOWN, 400f, 900f)
+        sendSingle(f.view, t, 16, MotionEvent.ACTION_MOVE, x, 900f)
+        sendSingle(f.view, t, 32, MotionEvent.ACTION_UP, x, 900f)
+        next.end()
+        assertEquals(listOf(-1), next.moves)
+        assertEquals(1, next.stops)
     }
 
     @Test
