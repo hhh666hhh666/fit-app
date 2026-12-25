@@ -49,8 +49,7 @@ class ExerciseLongNameTest {
             val action = node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action
             assertTrue(action?.invoke(layouts) == true)
             val layout = layouts.single()
-            assertFalse(text, layout.hasVisualOverflow)
-            assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+            node.assertTextFits(text, layout)
             if (text == name || text == english) assertTrue(text, layout.lineCount > 1)
             node.getUnclippedBoundsInRoot().also {
                 assertTrue(text, it.left >= area.left && it.right <= area.right)

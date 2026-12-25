@@ -40,8 +40,7 @@ class BowelHeadingTest {
             val action = node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action
             assertTrue(action?.invoke(layouts) == true)
             val layout = layouts.single()
-            assertFalse(text, layout.hasVisualOverflow)
-            assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+            node.assertTextFits(text, layout)
             node.getUnclippedBoundsInRoot().also {
                 assertTrue(text, it.left >= card.left + CardInset - 0.5.dp && it.right <= card.right - CardInset + 0.5.dp)
             }

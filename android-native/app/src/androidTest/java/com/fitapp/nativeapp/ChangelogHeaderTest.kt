@@ -45,7 +45,7 @@ class ChangelogHeaderTest {
             val layouts = mutableListOf<TextLayoutResult>()
             val action = node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action
             assertTrue(action?.invoke(layouts) == true)
-            assertFalse(text, layouts.single().hasVisualOverflow)
+            node.assertTextFits(text, layouts.single())
             node.getUnclippedBoundsInRoot().also {
                 assertTrue(text, it.left >= back.right && it.right <= viewport.right)
                 assertTrue(text, it.top >= viewport.top && it.bottom <= viewport.bottom)
