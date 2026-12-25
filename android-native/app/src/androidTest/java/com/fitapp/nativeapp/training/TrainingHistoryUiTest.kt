@@ -100,7 +100,7 @@ class TrainingHistoryUiTest {
         assertEquals(first.right.value, bounds("85 kg × 6").right.value, 0.5f)
         assertEquals(first.right.value, last.right.value, 0.5f)
         assertEquals(zero.right.value, longest.right.value, 0.5f)
-        assertEquals(zero.height.value, longest.height.value, 0.5f)
+        assertEquals((zero.bottom - zero.top).value, (longest.bottom - longest.top).value, 0.5f)
         assertEquals(longest.right.value, bounds("60 kg × 5").right.value, 0.5f)
         assertTrue(last.right + 7.dp <= longest.left)
         assertTrue(bounds("PR").bottom <= last.top)
