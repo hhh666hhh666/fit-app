@@ -102,19 +102,9 @@ class PreparePayloadTest {
     }
 
     // 2×2 GIF89a。注释中的逗号和分号与图像块和结束符同值。两帧分别为红色和蓝色。
-    private fun gif(animated: Boolean) = Buffer().apply {
-        writeUtf8("GIF89a")
-        write("02000200f20000ff0000fe0000fd0000fc00000000ff0000fe0000fd0000fc".decodeHex())
-        write("21fe022c3b00".decodeHex())
-        val frame = "21f904040a0000002c0000000002000200000303".decodeHex()
-        write(frame).write("08219300".decodeHex())
-        if (animated) write(frame).write("48659700".decodeHex())
-        writeByte(0x3b)
-    }.readByteArray()
-
     @Test fun onlySingleFrameGifCanBeConvertedForPhotos() {
-        val still = temp.newFile().apply { writeBytes(gif(animated = false)) }
-        val animation = temp.newFile().apply { writeBytes(gif(animated = true)) }
+        val still = temp.newFile().apply { writeBytes(syntheticGif(animated = false)) }
+        val animation = temp.newFile().apply { writeBytes(syntheticGif(animated = true)) }
         assertEquals("image/gif", dimensions { animation.inputStream() }.mime)
         for (tier in listOf("high", "medium", "low")) {
             val options = json("photoQuality" to tier, "smallPhotoOriginal" to (tier == "high"))
@@ -130,10 +120,10 @@ class PreparePayloadTest {
     }
 
     @Test fun damagedFilesCannotBePreparedForPhotos() {
-        val still = gif(animated = false)
+        val still = syntheticGif(animated = false)
         val incomplete = listOf(
             byteArrayOf(), "GIF89a".toByteArray(), still.copyOf(still.size - 1),
-            still.copyOf(still.size - 4), gif(animated = true).copyOf(still.size + 3)
+            still.copyOf(still.size - 4), syntheticGif(animated = true).copyOf(still.size + 3)
         )
         for (bytes in incomplete) {
             val file = temp.newFile().apply { writeBytes(bytes) }
@@ -141,3 +131,13 @@ class PreparePayloadTest {
         }
     }
 }
+
+internal fun syntheticGif(animated: Boolean) = Buffer().apply {
+    writeUtf8("GIF89a")
+    write("02000200f20000ff0000fe0000fd0000fc00000000ff0000fe0000fd0000fc".decodeHex())
+    write("21fe022c3b00".decodeHex())
+    val frame = "21f904040a0000002c0000000002000200000303".decodeHex()
+    write(frame).write("08219300".decodeHex())
+    if (animated) write(frame).write("48659700".decodeHex())
+    writeByte(0x3b)
+}.readByteArray()

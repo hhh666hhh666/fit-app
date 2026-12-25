@@ -1444,6 +1444,61 @@ class LocalRoundTripTest {
         }
     }
 
+    @Test fun animatedGifIsRejectedInDiaryAndMealQueuesAndCanBeRemoved() = fixture {
+        val reason = "不支持上传 GIF 动图或不完整的 GIF，请选择静态图片"
+        val gif = File.createTempFile("animated", ".gif", app.context.cacheDir)
+        try {
+            gif.writeBytes(syntheticGif(animated = true))
+            val completed = mutableListOf<String>()
+            val removed = mutableListOf<String>()
+            main {
+                go("diary")
+                check(actionSettings().str("photoQuality", "high") != "lossless")
+                val sample = Uri.fromFile(gif)
+                upload("/diary/photos", sample, "GIF日记样本", group = "gif-diary",
+                    onRemove = { removed.add("diary") }) { completed.add("diary") }
+                upload("/diet/photos?date=$day&meal=breakfast", sample, "GIF餐照样本", group = "gif-meal",
+                    onRemove = { removed.add("meal") }) { completed.add("meal") }
+            }
+            ui.waitUntil(30000) { app.uploads.size == 2 && app.uploads.all { it.job == null && (it.failure.isNotBlank() || it.success) } }
+            main {
+                check(completed.isEmpty())
+                check(uploads.map { it.group } == listOf("gif-diary", "gif-meal"))
+                for (task in uploads) {
+                    check(!task.success && !task.uncertain) { "${task.group}: success=${task.success}, uncertain=${task.uncertain}" }
+                    check(task.failure == reason) { "${task.group}: ${task.failure}" }
+                }
+                check(queued("gif-diary") && queued("gif-meal"))
+                check((get("/diary/photos?offset=0&limit=10") as Arr).objects().isEmpty())
+                check((get("/diet/photos?offset=0&limit=10") as Arr).objects().isEmpty())
+            }
+            waitForLabel("2 项待处理")
+            ui.onNodeWithText("2 项待处理").performClick()
+            ui.onNodeWithText("GIF日记样本 · 上传失败").assertIsDisplayed()
+            ui.onNodeWithText("GIF餐照样本 · 上传失败").performScrollTo().assertIsDisplayed()
+            ui.onAllNodesWithText(reason).assertCountEquals(2)
+            ui.onNodeWithText("结果未确认", substring = true).assertDoesNotExist()
+            ui.onAllNodesWithContentDescription("移除任务").onFirst().performScrollTo().performClick()
+            waitForLabel("1 项待处理")
+            ui.onNodeWithText("GIF日记样本 · 上传失败").assertDoesNotExist()
+            ui.onNodeWithText("GIF餐照样本 · 上传失败").performScrollTo().assertIsDisplayed()
+            main {
+                check(removed == listOf("diary"))
+                check(!queued("gif-diary") && queued("gif-meal"))
+                check(uploads.single().group == "gif-meal")
+                cancelUploads("gif-meal")
+                check(removed == listOf("diary", "meal"))
+                check(completed.isEmpty() && uploads.isEmpty() && !queued("gif-meal"))
+                check((get("/diary/photos?offset=0&limit=10") as Arr).objects().isEmpty())
+                check((get("/diet/photos?offset=0&limit=10") as Arr).objects().isEmpty())
+            }
+            ui.onNodeWithText("1 项待处理").assertDoesNotExist()
+            ui.onNodeWithText("GIF餐照样本 · 上传失败").assertDoesNotExist()
+        } finally {
+            gif.delete()
+        }
+    }
+
     @Test fun mixedPhotoQueueRetainsTargetsAcrossFailureAndRetry() = fixture {
         val valid = File.createTempFile("fixture", ".jpg", app.context.cacheDir)
         val broken = File.createTempFile("retry", ".jpg", app.context.cacheDir)
