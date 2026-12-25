@@ -49,38 +49,74 @@ class LocalRoundTripTest {
         ui.waitUntil(15000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    private fun checkListReturn(route: String, url: String, detail: String) {
+    private enum class ListVisit { READ, QUICK, DIRECT }
+
+    private fun checkListReturn(route: String, url: String, detail: String, visit: ListVisit = ListVisit.READ) {
         val item = main { (get(url) as Arr).objects()[20] }
         val name = item.getString("name")
-        main { go(route) }
+        val entry = if (route == "library") "动作库" else "食物库"
+        val title = if (detail == "exercise-detail") "动作详情" else "食物详情"
+        val content = if (route == "library") "练到哪里" else "主要营养"
+        if (visit == ListVisit.DIRECT) main { go(route) } else {
+            waitForLabel("我的")
+            ui.onNodeWithText("我的").assertIsDisplayed().performClick()
+            waitForLabel(entry)
+            ui.onNode(hasText(entry) and hasClickAction()).performScrollTo().assertIsDisplayed().performClick()
+        }
+        val row = hasText(name) and hasClickAction()
         if (route == "foods") {
-            ui.waitUntil(15000) { ui.onAllNodesWithText(" 种", substring = true).fetchSemanticsNodes().isNotEmpty() }
-            ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(name))
+            val count = hasText(" 种", substring = true) and hasAnyAncestor(hasScrollToIndexAction())
+            ui.waitUntil(15000) { ui.onAllNodes(count).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNode(hasScrollToIndexAction()).performScrollToNode(row)
         } else {
             waitForLabel(name)
-            ui.onNodeWithText(name).performScrollTo()
+            ui.onNode(row).performScrollTo()
         }
-        ui.onNodeWithText(name).assertIsDisplayed()
-        val before = ui.onNodeWithText(name).getUnclippedBoundsInRoot().top
-        val instance = main { stack.last().instance }
-        main { go(detail, item.getLong("id")) }
-        ui.waitForIdle()
-        waitForLabel(if (detail == "exercise-detail") "动作详情" else "食物详情")
-        ui.waitForIdle()
-        main { back() }
-        // 食物库标题跟随列表滚动，返回时应直接停在原条目。
-        if (route == "library") waitForLabel("动作库")
-        ui.waitForIdle()
-        waitForLabel(name)
-        ui.waitForIdle()
-        check(main { stack.last().instance } == instance)
-        ui.onNodeWithText(name).assertIsDisplayed()
-        val after = ui.onNodeWithText(name).getUnclippedBoundsInRoot().top
-        check(kotlin.math.abs((before - after).value) <= 1f) { "$route $before -> $after" }
+        val before = ui.onNode(row).assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val list = main { stack.last() }
+        check(list.route == route)
+        repeat(if (visit == ListVisit.QUICK) 3 else 1) { round ->
+            if (visit == ListVisit.DIRECT) {
+                // 保留原先通过路由进入、只等标题就返回的时序，独立于真实点击路径。
+                main { go(detail, item.getLong("id")) }
+                ui.waitForIdle()
+                waitForLabel(title)
+                ui.waitForIdle()
+                main { back() }
+            } else {
+                ui.onNode(row).assertIsDisplayed().performClick()
+                val opened = main { stack.last() }
+                check(opened.route == detail && opened.id == item.getLong("id"))
+                if (visit == ListVisit.READ) waitForLabel(content)
+                // 快速返回不等正文。转场时两页可能同时有返回键。
+                ui.waitUntil(15000) {
+                    ui.onAllNodesWithText(title).fetchSemanticsNodes().size == 1 &&
+                        ui.onAllNodesWithContentDescription("返回").fetchSemanticsNodes().size == 1
+                }
+                ui.onNodeWithContentDescription("返回").assertIsDisplayed().performClick()
+            }
+            ui.waitUntil(15000) { ui.onAllNodesWithText(title).fetchSemanticsNodes().isEmpty() }
+            // 食物库标题跟随列表滚动。两条路径都不再滚动，直接核对同一条目。
+            if (route == "library") waitForLabel(entry)
+            waitForLabel(name)
+            ui.waitForIdle()
+            check(main { stack.last().instance } == list.instance)
+            ui.onNodeWithText(content).assertDoesNotExist()
+            val after = ui.onNode(row).assertIsDisplayed().getUnclippedBoundsInRoot().top
+            check(kotlin.math.abs((before - after).value) <= 1f) { "$route 第 ${round + 1} 轮 $before -> $after" }
+        }
     }
 
     @Test fun exerciseListKeepsPositionAfterDetails() = fixture {
         checkListReturn("library", "/exercises", "exercise-detail")
+    }
+
+    @Test fun exerciseListKeepsPositionAfterDirectNavigation() = fixture {
+        checkListReturn("library", "/exercises", "exercise-detail", ListVisit.DIRECT)
+    }
+
+    @Test fun exerciseListKeepsPositionOnRepeatedQuickReturns() = fixture {
+        checkListReturn("library", "/exercises", "exercise-detail", ListVisit.QUICK)
     }
 
     @Test fun foodListKeepsPositionAfterDetails() = fixture {
