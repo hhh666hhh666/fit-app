@@ -1600,9 +1600,12 @@ class LocalRoundTripTest {
             go("bowel")
             created
         }
+        val timestamp = localTimestamp(row.getString("occurredAt"))
+            .format(java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm", java.util.Locale.ROOT))
         fun edit(detail: String) {
             waitForLabel(detail)
-            ui.onNode(hasText(detail) and hasClickAction()).performScrollTo().assertIsDisplayed().performClick()
+            ui.onNode(hasText(timestamp) and hasText(detail) and hasClickAction())
+                .performScrollTo().assertIsDisplayed().performClick()
             waitForLabel("编辑记录")
         }
         // 只有弹层内的分段按钮和选项有选中态，避免误点同名快捷记录入口或匹配分布行。
@@ -1614,6 +1617,8 @@ class LocalRoundTripTest {
                 ui.onAllNodesWithText("编辑记录").fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus()
             }
             waitForLabel(detail)
+            waitForLabel("共 1 条")
+            ui.onNode(hasText(timestamp) and hasText(detail) and hasClickAction()).assertExists()
             ui.onNodeWithText(oldDetail).assertDoesNotExist()
             main {
                 val saved = (get("/bowel?limit=31&offset=0") as Arr).objects().single()
@@ -1625,7 +1630,7 @@ class LocalRoundTripTest {
             }
         }
 
-        val stool = "光滑的香肠状 · $note"
+        val stool = "4 型 · 光滑的香肠状 · $note"
         val urine = "浅黄 · $note"
         waitForLabel("一天里的钟点")
         edit(stool)

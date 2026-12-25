@@ -27,9 +27,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import java.time.format.DateTimeParseException
+
+private const val BowelPageSize = 30
 
 private val bowelKinds = mapOf("stool" to "大便", "urine" to "小便")
 private val bristol = listOf("一颗颗的硬球","结块的香肠状","有裂纹的香肠状","光滑的香肠状","边缘清楚的软团","糊状","水样")
@@ -41,7 +46,6 @@ internal fun BowelPage(app: FitApp, arg: String) {
     var edit by remember { mutableStateOf<Obj?>(null) }
     var ask by rememberSaveable { mutableStateOf(arg == "new") }
     var period by rememberSaveable { mutableIntStateOf(30) }
-    var page by rememberSaveable { mutableIntStateOf(0) }
     var fresh by remember { mutableStateOf(false) }
     val quick: (String) -> Unit = { kind ->
         if (!adding) {
@@ -50,7 +54,6 @@ internal fun BowelPage(app: FitApp, arg: String) {
             app.run {
                 try {
                     val row = app.post("/bowel", json("kind" to kind)) as Obj
-                    page = 0
                     fresh = true
                     edit = row
                     app.toast("已记一次${bowelKinds[kind]}")
@@ -58,7 +61,7 @@ internal fun BowelPage(app: FitApp, arg: String) {
             }
         }
     }
-    Page(app, "排便记录") {
+    Page(app, "排便记录", restoreList = true) {
         Line {
             bowelKinds.forEach { (key, name) ->
                 val type = if (key == "stool") 0 else 1
@@ -95,27 +98,9 @@ internal fun BowelPage(app: FitApp, arg: String) {
                 }
             }
         }
-        Glass {
-            Label("全部记录", bold = true)
-            LoadLife(app, page, { (app.get("/bowel?limit=31&offset=${page*30}") as Arr).objects() }) { rows ->
-                if (rows.isEmpty()) Label(if(page==0)"还没有记录，点上面的按钮记第一次。" else "本页没有记录", color = Muted)
-                rows.take(30).forEach { item ->
-                    HorizontalDivider(color = LineColor)
-                    val detail = listOfNotNull(
-                        bristol.getOrNull(item.optInt("bristol")-1),
-                        colors.getOrNull(item.optInt("color")-1),
-                        item.str("note").takeIf { it.isNotBlank() }
-                    )
-                    Column(Modifier.fillMaxWidth().clickable { fresh = false; edit = item }.padding(vertical = 8.dp)) {
-                        Line {
-                            Label(bowelKinds[item.str("kind")].orEmpty(), Modifier.weight(1f), bold = true)
-                            Label(item.str("occurredAt").replace('T',' ').take(16), size = 14, color = Muted)
-                        }
-                        if (detail.isNotEmpty()) Label(detail.joinToString(" · "), color = Muted, size = 14)
-                    }
-                }
-                Pages(page, rows.size > 30) { page = it }
-            }
+        BowelRecords(app) { item ->
+            fresh = false
+            edit = item
         }
     }
     if (ask) Sheet("按现在记一次", { ask = false }) {
@@ -124,15 +109,75 @@ internal fun BowelPage(app: FitApp, arg: String) {
     edit?.let { BowelEditor(app,it,fresh) { edit = null } }
 }
 
+@Composable
+internal fun BowelRecords(app: FitApp, get: suspend (String) -> Any? = app::get, open: (Obj) -> Unit) {
+    val owner = app.userId
+    val revision = app.revision
+    var finished by remember(owner, revision) { mutableStateOf(false) }
+    Glass {
+        Label("全部记录", bold = true)
+        PagedRecords(app, "bowel", BowelPageSize, fetch = { offset ->
+            val batch = (get("/bowel?limit=${BowelPageSize + 1}&offset=$offset") as Arr).objects()
+            if (owner == app.userId && revision == app.revision) finished = batch.size <= BowelPageSize
+            batch
+        }) { rows ->
+            if (rows.isEmpty()) Label("还没有记录，点上面的按钮记第一次。", color = Muted)
+            else Column {
+                rows.forEach { row ->
+                    HorizontalDivider(color = LineColor)
+                    BowelRecordRow(row) { open(row) }
+                }
+                if (finished) Text("共 ${rows.size} 条", Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    textAlign = TextAlign.Center, color = Muted, fontSize = 12.sp, fontFamily = Digits)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BowelRecordRow(row: Obj, open: () -> Unit) {
+    val kind = row.str("kind")
+    val type = if (kind == "stool") 0 else 1
+    val raw = row.str("occurredAt")
+    val time = remember(raw) {
+        try {
+            val at = localTimestamp(raw)
+            "${at.monthValue}月${at.dayOfMonth}日 ${at.toLocalTime().toString().take(5)}"
+        } catch (_: DateTimeParseException) { "时间无效" }
+    }
+    val shape = row.optInt("bristol")
+    val detail = listOfNotNull(
+        bristol.getOrNull(shape - 1)?.let { "$shape 型 · $it" },
+        colors.getOrNull(row.optInt("color") - 1),
+        row.str("note").takeIf { it.isNotBlank() }
+    ).joinToString(" · ")
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
+        .padding(horizontal = 2.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label(bowelKinds[kind].orEmpty(), Modifier.background(MealTints[type], CircleShape)
+            .padding(horizontal = 8.dp, vertical = 2.dp), size = 12, color = MealInks[type], bold = true)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(time, color = Ink, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp, fontFamily = Digits)
+            if (detail.isNotEmpty()) Text(detail, color = Muted, fontSize = 12.sp, lineHeight = 17.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = Muted)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BowelStats(s: Obj) {
     val days = s.arr("days").objects()
-    Line {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         bowelKinds.forEach { (key, name) ->
             val info = s.obj(key)
-            Column(Modifier.weight(1f)) {
-                Label(name, color = if (key == "stool") MealInks[0] else MealInks[1])
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val accent = MealInks[if (key == "stool") 0 else 1]
+                    Box(Modifier.size(8.dp).background(accent, CircleShape))
+                    Label(name, color = Muted, size = 13)
+                }
                 Num("${info.optInt("count")} 次")
                 val hours = info.optDouble("avgIntervalHours")
                 val interval = when {
@@ -146,39 +191,70 @@ internal fun BowelStats(s: Obj) {
             }
         }
     }
-    Label("每天几次", bold = true)
-    Stacked(days.map { it.optInt("stool") to it.optInt("urine") })
-    Line {
-        Label(s.str("from").takeLast(5), Modifier.weight(1f), color = Muted, size = 12)
-        Label(s.str("to").takeLast(5), color = Muted, size = 12)
-    }
-    Label("一天里的钟点", bold = true)
-    Stacked((0..23).map { h -> s.obj("stool").arr("hours").optInt(h) to s.obj("urine").arr("hours").optInt(h) })
-    Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceBetween) {
-        listOf("0 时","6 时","12 时","18 时","23 时").forEach { Label(it, size = 12,color = Muted) }
-    }
-    listOf("bristol" to bristol, "color" to colors).forEach { (key, items) ->
-        val stool = key == "bristol"
-        FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Label(if (stool) "大便形态" else "小便颜色", Modifier.align(Alignment.CenterVertically), bold = true)
-            Label(if (stool) "（布里斯托分型，3–4 型最理想）" else "（浅黄到黄最常见；持续偏深多喝水）",
-                Modifier.align(Alignment.CenterVertically), size = 13, color = Muted)
+    @Composable fun chart(title: String, data: List<Pair<Int, Int>>, axis: List<String>) {
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Label(title, bold = true)
+            Spacer(Modifier.height(6.dp))
+            Stacked(data)
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                axis.forEach { Label(it, size = 12, color = Muted) }
+            }
         }
-        val n = s.arr(key)
-        val max = (0..6).maxOf { n.optInt(it) }
-        if(max==0) {
-            Label(if(key=="color") "还没填过颜色" else "还没填过形态",color=Muted)
-            return@forEach
-        }
-        items.forEachIndexed { i, name ->
-            Line {
-                if(key=="color") UrineSwatch(i)
-                Label("${i+1}  $name", Modifier.weight(1.3f), size = 13)
-                Box(Modifier.weight(1f).height(6.dp).background(LineColor)) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(n.optInt(i)/max.toFloat())
-                        .background(if (key=="bristol") MealInks[0] else MealInks[1]))
+    }
+    chart("每天几次", days.map { it.optInt("stool") to it.optInt("urine") },
+        listOf(s.str("from").takeLast(5), s.str("to").takeLast(5)))
+    val stoolHours = s.obj("stool").arr("hours")
+    val urineHours = s.obj("urine").arr("hours")
+    chart("一天里的钟点", (0..23).map { stoolHours.optInt(it) to urineHours.optInt(it) },
+        listOf("0 时", "6 时", "12 时", "18 时", "23 时"))
+
+    // 两组共用列宽，条形长度分别按各组的最大次数计算。
+    val shapes = bristol.indices.map { s.arr("bristol").optInt(it) }
+    val shades = colors.indices.map { s.arr("color").optInt(it) }
+    val digits = maxOf(shapes.max(), shades.max()).toString().length
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val leadWidth = 36.dp * scale
+        val labelWidth = 100.dp * scale
+        val countWidth = maxOf(24.dp, (digits * 10 + 4).dp) * scale
+        val stacked = maxWidth < leadWidth + labelWidth + countWidth + 6.dp * 3 + 80.dp
+        Column {
+            listOf("bristol" to shapes, "color" to shades).forEachIndexed { section, (key, counts) ->
+                val stool = section == 0
+                val maximum = counts.max()
+                FlowRow(Modifier.fillMaxWidth().padding(top = if (stool) 8.dp else 16.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Label(if (stool) "大便形态" else "小便颜色", Modifier.align(Alignment.CenterVertically), bold = true)
+                    Label(if (stool) "（布里斯托分型，3–4 型最理想）" else "（浅黄到黄最常见；持续偏深多喝水）",
+                        Modifier.align(Alignment.CenterVertically), size = 13, color = Muted)
                 }
-                Num(n.optInt(i).toString(),size = 14)
+                if (maximum == 0) {
+                    Label(if (stool) "还没填过形态" else "还没填过颜色", color = Muted)
+                    return@forEachIndexed
+                }
+                counts.forEachIndexed { i, count ->
+                    @Composable fun bar(modifier: Modifier) {
+                        Box(modifier.height(7.dp).background(Tint, CircleShape).testTag("$key-track-$i")) {
+                            if (count > 0) Box(Modifier.fillMaxHeight().fillMaxWidth(count.toFloat() / maximum)
+                                .background(MealInks[section], CircleShape).testTag("$key-fill-$i"))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 28.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(leadWidth), contentAlignment = Alignment.Center) {
+                            if (stool) Label("${i + 1} 型", Modifier.fillMaxWidth(), size = 12, bold = true)
+                            else UrineSwatch(i, 14)
+                        }
+                        Label(if (stool) bristol[i] else colors[i], if (stacked) Modifier.weight(1f) else Modifier.width(labelWidth),
+                            size = 12, color = Muted)
+                        if (!stacked) bar(Modifier.weight(1f))
+                        Box(Modifier.width(countWidth), contentAlignment = Alignment.CenterEnd) {
+                            Num(count.toString(), size = 13)
+                        }
+                    }
+                    if (stacked) bar(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp))
+                }
             }
         }
     }
@@ -239,7 +315,7 @@ internal data class BowelDraft(
     companion object {
         fun from(row: Obj): BowelDraft = BowelDraft(
             kind = row.getString("kind"),
-            at = row.str("occurredAt").toMinute(),
+            at = localTimestamp(row.str("occurredAt")).withSecond(0).withNano(0),
             bristolType = row.optInt("bristol").takeIf { it in 1..bristol.size } ?: 0,
             urineColor = row.optInt("color").takeIf { it in 1..colors.size } ?: 0,
             note = row.str("note").take(200),
@@ -251,7 +327,14 @@ internal data class BowelDraft(
 @Composable
 private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit) {
     val id = row.getLong("id")
-    var draft by remember(id) { mutableStateOf(BowelDraft.from(row)) }
+    val initial = remember(row) {
+        try { BowelDraft.from(row) } catch (_: DateTimeParseException) { null }
+    }
+    if (initial == null) {
+        Sheet("编辑记录", done) { Label("记录时间无效，请刷新后重试", color = Danger) }
+        return
+    }
+    var draft by remember(id) { mutableStateOf<BowelDraft>(initial) }
     var deleting by remember(id) { mutableStateOf(false) }
     var busy by remember(id) { mutableStateOf(false) }
     val path = "/bowel/$id"
