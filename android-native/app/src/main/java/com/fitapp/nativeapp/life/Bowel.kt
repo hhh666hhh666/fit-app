@@ -124,8 +124,9 @@ internal fun BowelPage(app: FitApp, arg: String) {
     edit?.let { BowelEditor(app,it,fresh) { edit = null } }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BowelStats(s: Obj) {
+internal fun BowelStats(s: Obj) {
     val days = s.arr("days").objects()
     Line {
         bowelKinds.forEach { (key, name) ->
@@ -157,7 +158,12 @@ private fun BowelStats(s: Obj) {
         listOf("0 时","6 时","12 时","18 时","23 时").forEach { Label(it, size = 12,color = Muted) }
     }
     listOf("bristol" to bristol, "color" to colors).forEach { (key, items) ->
-        Label(if (key == "bristol") "大便形态" else "小便颜色",bold = true)
+        val stool = key == "bristol"
+        FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Label(if (stool) "大便形态" else "小便颜色", Modifier.align(Alignment.CenterVertically), bold = true)
+            Label(if (stool) "（布里斯托分型，3–4 型最理想）" else "（浅黄到黄最常见；持续偏深多喝水）",
+                Modifier.align(Alignment.CenterVertically), size = 13, color = Muted)
+        }
         val n = s.arr(key)
         val max = (0..6).maxOf { n.optInt(it) }
         if(max==0) {
