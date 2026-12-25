@@ -257,27 +257,7 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
     Page(app, if (summary) "训练完成" else "训练详情", back = !summary, onBack = ::back,
         showHeader = heading == null, dock = {
             heading?.let { (date, name) ->
-                Line(Modifier.fillMaxWidth().padding(start = if (summary) 25.dp else 7.dp,
-                    end = PageGutter, top = 18.dp, bottom = 12.dp)) {
-                    if (!summary) IconButton(onClick = ::back) {
-                        Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Line {
-                            Label(date, size = 13, color = Muted)
-                            if (summary) {
-                                Label("·", color = Muted)
-                                androidx.compose.material3.Text(name, Modifier.weight(1f),
-                                    color = Muted, fontSize = 13.sp, maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
-                        }
-                        androidx.compose.material3.Text(if (summary) "训练完成" else name,
-                            fontSize = if (name.length > 14 && !summary) 21.sp else 30.sp,
-                            maxLines = 2, lineHeight = if (name.length > 14 && !summary) 28.sp else 36.sp,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    }
+                WorkoutDetailHeading(date, name, summary, edit, ::back) {
                     if (summary) IconButton(onClick = ::finish, enabled = !busy,
                         modifier = Modifier.size(44.dp).glassFrame(CircleShape, FloatFrost)) {
                         Icon(Icons.Rounded.Close, "关闭", tint = Ink)
@@ -310,54 +290,13 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                     }
                 }
             } else {
-                Glass {
-                    val strength = moves.any { !it.cardio }
-                    val total = data.optDouble("totalVolume", 0.0)
-                    Line(Modifier.fillMaxWidth()) {
-                        TrainingPair("时长", workoutClock(data.optInt("durationSec")), modifier = Modifier.weight(1.2f))
-                        TrainingPair("组数", moves.sumOf { it.sets.size }.toString(), modifier = Modifier.weight(.65f))
-                        TrainingPair(if (strength) "总容量" else if (moves.any { it.stairs }) "总层数" else "成绩",
-                            if (strength) volumeText(total) else score(moves), if (strength) "kg" else "", Modifier.weight(1.2f))
+                WorkoutDetailCards(data, moves, summary) { total ->
+                    var base by remember(id) { mutableStateOf<Double?>(null) }
+                    LaunchedEffect(id) {
+                        app.run { base = app.readWorkout().takeIf { it.result == id }?.comparison }
                     }
-                    if (summary && strength) {
-                        var base by remember(id) { mutableStateOf<Double?>(null) }
-                        LaunchedEffect(id) {
-                            app.run { base = app.readWorkout().takeIf { it.result == id }?.comparison }
-                        }
-                        base?.takeIf { it > 0 }?.let { prior ->
-                            Label("比上次同计划 ${if (total >= prior) "+" else ""}${volumeText(total-prior)} kg", color = Muted)
-                        }
-                    }
-                    if (!summary) HistoryCalories(data.str("calories"))
-                    else if (!data.isNull("calories")) Label("本次消耗  ${data.str("calories")} 大卡", bold = true)
-                }
-                Glass {
-                    if (summary) Line {
-                        Label("本次动作", Modifier.weight(1f), bold = true)
-                        Label("${moves.size} 项", size = 13, color = Muted)
-                    }
-                    moves.forEachIndexed { index, m ->
-                        if (index > 0) {
-                            if (summary) Spacer(Modifier.height(12.dp))
-                            else androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp), color = LineColor)
-                        }
-                        Line {
-                            Label(m.name, Modifier.weight(1f), bold = true)
-                            Label("${m.sets.size} 组 · ${score(listOf(m))}", size = 13, color = Muted)
-                        }
-                        if (summary) {
-                            @OptIn(ExperimentalLayoutApi::class)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                m.sets.forEach { set ->
-                                    val value = set.display(m.stairs).replace(" kg ×", " ×")
-                                    Num(if (set.pr) "$value PR" else value,
-                                        Modifier.background(if (set.pr) Wash else Tint, CircleShape)
-                                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                                        size = 14, color = if (set.pr) Deep else Ink)
-                                }
-                            }
-                        } else HistoryReadSets(m)
+                    base?.takeIf { it > 0 }?.let { prior ->
+                        Label("比上次同计划 ${if (total >= prior) "+" else ""}${volumeText(total-prior)} kg", color = Muted)
                     }
                 }
                 if (summary) {
@@ -369,13 +308,6 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                     )
                     PageAction("完成", !busy) { finish() }
                 } else {
-                    if (data.str("note").isNotEmpty()) Glass {
-                        Label("备注", bold = true)
-                        androidx.compose.material3.Text(data.str("note"), color = Ink, fontSize = 15.sp,
-                            lineHeight = 25.sp, style = androidx.compose.material3.LocalTextStyle.current.copy(
-                                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
-                            ))
-                    }
                     Chip("删除记录") { remove = true }
                 }
             }
@@ -398,8 +330,94 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
 }
 
 @Composable
+internal fun WorkoutDetailHeading(
+    date: String, name: String, summary: Boolean, edit: Boolean,
+    onBack: () -> Unit, action: @Composable () -> Unit
+) {
+    val readOnly = !summary && !edit
+    Line(Modifier.fillMaxWidth().padding(start = if (summary) 25.dp else 7.dp,
+        end = PageGutter, top = if (readOnly) 22.dp else 18.dp, bottom = 12.dp)) {
+        if (!summary) IconButton(onClick = onBack) {
+            Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (readOnly) 2.dp else 0.dp)) {
+            Line {
+                Label(date, size = 13, color = Muted)
+                if (summary) {
+                    Label("·", color = Muted)
+                    androidx.compose.material3.Text(name, Modifier.weight(1f),
+                        color = Muted, fontSize = 13.sp, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
+            androidx.compose.material3.Text(if (summary) "训练完成" else name,
+                fontSize = if (name.length > 14 && !summary) 21.sp else 30.sp,
+                maxLines = 2, lineHeight = if (name.length > 14 && !summary) 28.sp else 36.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        action()
+    }
+}
+
+@Composable
+internal fun WorkoutDetailCards(
+    data: Obj, moves: List<Move>, summary: Boolean, comparison: @Composable (Double) -> Unit
+) {
+    Glass(verticalInset = if (summary) 16.dp else 18.dp) {
+        val strength = moves.any { !it.cardio }
+        val total = data.optDouble("totalVolume", 0.0)
+        Line(Modifier.fillMaxWidth()) {
+            TrainingPair("时长", workoutClock(data.optInt("durationSec")), modifier = Modifier.weight(1.2f))
+            TrainingPair("组数", moves.sumOf { it.sets.size }.toString(), modifier = Modifier.weight(.65f))
+            TrainingPair(if (strength) "总容量" else if (moves.any { it.stairs }) "总层数" else "成绩",
+                if (strength) volumeText(total) else score(moves), if (strength) "kg" else "", Modifier.weight(1.2f))
+        }
+        if (summary && strength) comparison(total)
+        if (!summary) HistoryCalories(data.str("calories"))
+        else if (!data.isNull("calories")) Label("本次消耗  ${data.str("calories")} 大卡", bold = true)
+    }
+    Glass(verticalInset = if (summary) 16.dp else CardInset) {
+        if (summary) Line {
+            Label("本次动作", Modifier.weight(1f), bold = true)
+            Label("${moves.size} 项", size = 13, color = Muted)
+        }
+        moves.forEachIndexed { index, m ->
+            if (index > 0) {
+                if (summary) Spacer(Modifier.height(12.dp))
+                else androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 7.5.dp), color = LineColor)
+            }
+            Line {
+                Label(m.name, Modifier.weight(1f), bold = true)
+                Label("${m.sets.size} 组 · ${score(listOf(m))}", size = 13, color = Muted)
+            }
+            if (summary) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    m.sets.forEach { set ->
+                        val value = set.display(m.stairs).replace(" kg ×", " ×")
+                        Num(if (set.pr) "$value PR" else value,
+                            Modifier.background(if (set.pr) Wash else Tint, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            size = 14, color = if (set.pr) Deep else Ink)
+                    }
+                }
+            } else HistoryReadSets(m)
+        }
+    }
+    if (!summary && data.str("note").isNotEmpty()) Glass(verticalInset = CardInset) {
+        Label("备注", bold = true)
+        androidx.compose.material3.Text(data.str("note"), color = Ink, fontSize = 15.sp,
+            lineHeight = 25.sp, style = androidx.compose.material3.LocalTextStyle.current.copy(
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+            ))
+    }
+}
+
+@Composable
 internal fun HistoryCalories(value: String) {
-    androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 7.dp, bottom = 2.dp), color = LineColor)
+    androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 7.dp, bottom = 4.dp), color = LineColor)
     Line {
         Label("消耗", Modifier.weight(1f), size = 13, color = Muted)
         Num(value.ifBlank { "—" }, size = 16)

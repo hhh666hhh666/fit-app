@@ -1,8 +1,13 @@
 package com.fitapp.nativeapp
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -73,6 +78,52 @@ class TrainingHistoryUiTest {
             assertEquals(9, set.getInt("reps"))
             assertEquals(90, set.getInt("durationSec"))
         }
+    }
+
+    @Test fun readOnlyDetailKeepsSectionSpacingWhenMoreSetsAreAdded() {
+        val date = "12月25日 09:30"
+        val note = "动作稳定\n下次加重量"
+        val data = json("durationSec" to 2700, "calories" to 320, "totalVolume" to 700, "note" to note)
+        val squat = Move(1L, "深蹲", "leg", sets = listOf(Lift("60", "5")))
+        val bench = Move(2L, "卧推", "chest", sets = listOf(Lift("50", "8")))
+        val moves = mutableStateOf(listOf(squat, bench))
+        ui.setContent {
+            val config = Configuration(LocalConfiguration.current).apply { screenWidthDp = 393 }
+            CompositionLocalProvider(LocalConfiguration provides config,
+                LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                FitTheme {
+                    Column(Modifier.requiredWidth(393.dp).testTag("detail").verticalScroll(rememberScrollState())) {
+                        WorkoutDetailHeading(date, "力量训练", summary = false, edit = false, onBack = {}) {
+                            Chip("编辑") {}
+                        }
+                        Column(Modifier.padding(horizontal = PageGutter).padding(top = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            WorkoutDetailCards(data, moves.value, summary = false) {}
+                        }
+                    }
+                }
+            }
+        }
+        fun bounds(text: String) = ui.onNodeWithText(text).getUnclippedBoundsInRoot()
+        val top = ui.onNodeWithTag("detail").getUnclippedBoundsInRoot().top
+        val first = bounds("深蹲").top
+        val second = bounds("卧推").top
+        val remarks = bounds("备注").top
+        assertEquals(22f, (bounds(date).top - top).value, 1f)
+        assertEquals(2f, (bounds("力量训练").top - bounds(date).bottom).value, 1f)
+        assertEquals(34f, (bounds("时长").top - bounds("力量训练").bottom).value, 1f)
+        assertEquals(bounds("45:00").top.value, bounds("2").top.value, 1f)
+        assertEquals(29f, (bounds("消耗").top - bounds("45:00").bottom).value, 2f)
+        assertEquals(52f, (first - bounds("消耗").bottom).value, 2f)
+        // 旧端 587 dpi，两动作各一组时标题相距 325 px，末组到备注标题相距 280 px。
+        assertEquals(88.6f, (second - first).value, 2f)
+        assertEquals(76.3f, (remarks - bounds("50 kg × 8").top).value, 3f)
+        assertEquals(8f, (bounds(note).top - bounds("备注").bottom).value, 1f)
+        assertEquals(50f, (bounds(note).bottom - bounds(note).top).value, 1f)
+
+        ui.runOnIdle { moves.value = listOf(squat.copy(sets = List(5) { Lift("60", "5") }), bench) }
+        assertEquals("每多一组只增加一行和组间距", 4 * 36f, (bounds("卧推").top - second).value, 2f)
+        assertEquals("备注应随末个动作同步移动", 4 * 36f, (bounds("备注").top - remarks).value, 2f)
     }
 
     @Test fun narrowLargeFontAlignsScoresWithMissingZeroAndCrossHourTimes() {
