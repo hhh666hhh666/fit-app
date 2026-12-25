@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -198,6 +199,10 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
                     }
                 }
             }
+            if (!starting && plans.isNotEmpty()) {
+                Text("点开计划先看编排，再决定开始", Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    textAlign = TextAlign.Center, fontSize = 12.sp, color = Muted)
+            }
         }
     }
     if (!starting) {
@@ -234,7 +239,7 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
                     Label("${plan.moves.size} 个动作 · 开始前先看清练什么", Modifier.weight(1f), size = 13, color = Muted)
                     if (starting) Chip("编辑") { app.go("plan-edit", plan.id) }
                 }
-                Glass {
+                Glass(verticalInset = 4.dp) {
                     plan.moves.forEachIndexed { i, m ->
                         Line(Modifier.heightIn(min = 61.dp)) {
                             Num((i+1).toString(), Modifier.width(20.dp), size = 13, color = Muted)
@@ -255,8 +260,9 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
                     request(Workout(plan.name, 0L, plan.moves.map { it.asSessionMove() }, plan.id, previousVolume = comparison))
                 }
             }
-            androidx.compose.material3.TextButton(onClick = ::closePreview, modifier = Modifier.fillMaxWidth()) {
-                Label("先不练", color = Muted)
+            androidx.compose.material3.TextButton(onClick = ::closePreview,
+                modifier = Modifier.fillMaxWidth().border(1.dp, LineColor, CircleShape)) {
+                Label("先不练", color = Muted, bold = true)
             }
         }
     } else if (starting) {

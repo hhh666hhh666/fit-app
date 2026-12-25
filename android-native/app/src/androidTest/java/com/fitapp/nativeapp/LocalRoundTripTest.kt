@@ -88,24 +88,39 @@ class LocalRoundTripTest {
     }
 
     @Test fun previewCancellationLeavesThePlanIntact()=fixture {
+        val hint = "点开计划先看编排，再决定开始"
+        main { go("plans") }
+        waitForLabel("还没有训练计划")
+        ui.onNodeWithText(hint).assertDoesNotExist()
         main {
-            val exercise = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }
-            val move = Move.exercise(exercise).copy(sets = listOf(Lift("20", "5")))
-            post("/plans", planRequest("预览测试计划", listOf(move)))
-            go("plans")
+            val moves = (get("/exercises") as Arr).objects().map(Move::exercise)
+                .filterNot { it.cardio }.take(4).map { it.copy(sets = listOf(Lift("20", "5"))) }
+            post("/plans", planRequest("预览测试计划", moves))
         }
         waitForLabel("预览测试计划")
-        ui.onNodeWithText("预览测试计划").performClick()
+        val card = ui.onNodeWithText("预览测试计划").assertIsDisplayed()
+        val note = ui.onNodeWithText(hint).assertIsDisplayed()
+        check(note.getUnclippedBoundsInRoot().top >= card.getUnclippedBoundsInRoot().bottom)
+        card.performClick()
         waitForLabel("开始训练")
+        ui.onNodeWithText("4 个动作 · 开始前先看清练什么").assertIsDisplayed()
         ui.onNodeWithText("删除计划").assertDoesNotExist()
         capture("plan-preview")
-        ui.onNodeWithText("先不练").performScrollTo().performClick()
+        ui.onNodeWithText("开始训练").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        ui.onNodeWithText("先不练").performScrollTo().assertIsDisplayed().performClick()
         ui.onNodeWithText("先不练").assertDoesNotExist()
         ui.onNodeWithText("预览测试计划").assertIsDisplayed()
         main {
             check(readWorkout().active == null)
             check((get("/plans") as Arr).objects().single().str("name") == "预览测试计划")
+            go("start")
         }
+        waitForLabel("选择训练计划")
+        ui.waitUntil(15000) { ui.onAllNodesWithText("训练计划").fetchSemanticsNodes().isEmpty() }
+        waitForLabel("预览测试计划")
+        ui.onNodeWithText(hint).assertDoesNotExist()
+        main { back() }
+        waitForLabel(hint)
     }
 
     @Test fun singleReadsSurviveConcurrentRefresh()=fixture {
