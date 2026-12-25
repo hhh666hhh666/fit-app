@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import kotlinx.coroutines.launch
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
@@ -62,7 +63,9 @@ internal fun RemoteImage(app:FitApp,path:String,modifier:Modifier,fit:Boolean=fa
     }
 }
 
-internal fun FitApp.loader()=ImageLoader.Builder(context).components {
+internal fun FitApp.loader()=mediaImageLoader(context)
+
+internal fun mediaImageLoader(context:Context)=ImageLoader.Builder(context).components {
     if(Build.VERSION.SDK_INT>=28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
 }.build()
 
