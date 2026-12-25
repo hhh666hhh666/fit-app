@@ -21,12 +21,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -324,11 +328,8 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                             Label("比上次同计划 ${if (total >= prior) "+" else ""}${volumeText(total-prior)} kg", color = Muted)
                         }
                     }
-                    if (!data.isNull("calories")) Label("本次消耗  ${data.str("calories")} 大卡", bold = true)
-                    else if (!summary) Line {
-                        Label("消耗", Modifier.weight(1f), size = 13, color = Muted)
-                        Num("—", size = 16)
-                    }
+                    if (!summary) HistoryCalories(data.str("calories"))
+                    else if (!data.isNull("calories")) Label("本次消耗  ${data.str("calories")} 大卡", bold = true)
                 }
                 Glass {
                     if (summary) Line {
@@ -336,7 +337,10 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                         Label("${moves.size} 项", size = 13, color = Muted)
                     }
                     moves.forEachIndexed { index, m ->
-                        if (index > 0) Spacer(Modifier.height(12.dp))
+                        if (index > 0) {
+                            if (summary) Spacer(Modifier.height(12.dp))
+                            else androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp), color = LineColor)
+                        }
                         Line {
                             Label(m.name, Modifier.weight(1f), bold = true)
                             Label("${m.sets.size} 组 · ${score(listOf(m))}", size = 13, color = Muted)
@@ -353,15 +357,7 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                                         size = 14, color = if (set.pr) Deep else Ink)
                                 }
                             }
-                        } else m.sets.forEachIndexed { i, set ->
-                            Line(Modifier.heightIn(min = 28.dp)) {
-                                Label("第 ${i+1} 组", size = 13, color = Muted)
-                                if (set.pr) Label("PR", bold = true, color = Deep, size = 12)
-                                Spacer(Modifier.weight(1f))
-                                Num(set.display(m.stairs), size = 16, color = if (set.pr) Deep else Ink)
-                                set.seconds?.let { Num(workoutClock(it), size = 13, color = Muted) }
-                            }
-                        }
+                        } else HistoryReadSets(m)
                     }
                 }
                 if (summary) {
@@ -373,7 +369,13 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                     )
                     PageAction("完成", !busy) { finish() }
                 } else {
-                    if (data.str("note").isNotEmpty()) Glass { Label("备注", bold = true); Label(data.str("note")) }
+                    if (data.str("note").isNotEmpty()) Glass {
+                        Label("备注", bold = true)
+                        androidx.compose.material3.Text(data.str("note"), color = Ink, fontSize = 15.sp,
+                            lineHeight = 25.sp, style = androidx.compose.material3.LocalTextStyle.current.copy(
+                                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+                            ))
+                    }
                     Chip("删除记录") { remove = true }
                 }
             }
@@ -390,6 +392,46 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
             busy = true
             app.run {
                 try { app.delete("/workouts/$id"); app.back() } finally { busy = false }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HistoryCalories(value: String) {
+    androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 7.dp, bottom = 2.dp), color = LineColor)
+    Line {
+        Label("消耗", Modifier.weight(1f), size = 13, color = Muted)
+        Num(value.ifBlank { "—" }, size = 16)
+        if (value.isNotBlank()) Label("大卡", size = 13, color = Muted)
+    }
+}
+
+@Composable
+internal fun HistoryReadSets(move: Move) {
+    val clocks = move.sets.map { it.seconds?.let(::workoutClock) }
+    val measurer = rememberTextMeasurer()
+    val style = androidx.compose.material3.LocalTextStyle.current.copy(
+        fontFamily = Digits, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+    // 同一动作共用最宽的用时列。全部未填时，让成绩直接靠右。
+    val clockWidth = clocks.filterNotNull().maxOfOrNull { measurer.measure(it, style).size.width }
+        ?.let { with(LocalDensity.current) { it.toDp().coerceAtLeast(46.dp) } }
+    val compact = compactForm()
+    move.sets.forEachIndexed { index, set ->
+        @Composable fun group() {
+            Label("第 ${index + 1} 组", size = 13, color = Muted)
+            if (set.pr) Label("PR", bold = true, color = Deep, size = 12)
+        }
+        Column {
+            if (compact) Line { group() }
+            Line(Modifier.heightIn(min = 28.dp)) {
+                if (!compact) group()
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    Num(set.display(move.stairs), size = 16, color = if (set.pr) Deep else Ink)
+                }
+                if (clockWidth != null) Box(Modifier.width(clockWidth), contentAlignment = Alignment.CenterEnd) {
+                    clocks[index]?.let { Num(it, size = 13, color = Muted) }
+                }
             }
         }
     }
@@ -528,6 +570,23 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
     var moves by rememberSaveable(stateSaver = moveSaver) { mutableStateOf(original) }
     var pending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    fun validatedBlocks(): List<Obj>? = try {
+        moves.map { move ->
+            require(move.name.isNotBlank()) { "请填写动作名" }
+            json("exerciseId" to move.id, "name" to move.name.trim(),
+                "sets" to move.sets.map {
+                    val row = if (it.durationEdit == null) it else it.copy(seconds = parseSetDuration(it.durationEdit))
+                    row.payload(move.stairs)
+                })
+        }.also { error = "" }
+    } catch (e: IllegalArgumentException) {
+        error = e.message ?: "请核对每组数据"
+        null
+    }
+    fun updateMoves(next: List<Move>) {
+        moves = next
+        if (error.isNotEmpty()) validatedBlocks()
+    }
     Glass(verticalInset = 14.dp) {
         Label("标题", size = 12, color = Muted)
         Field(title, { title = it.take(64) }, "训练标题", Modifier.fillMaxWidth())
@@ -554,7 +613,7 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
         }
     }
     moves.forEachIndexed { i, move ->
-        fun apply(m: Move) { moves = moves.changing(i, m) }
+        fun apply(m: Move) { updateMoves(moves.changing(i, m)) }
         Glass(verticalInset = 14.dp) {
             Line {
                 BasicTextField(move.name, { apply(move.copy(name = it.take(64))) },
@@ -569,7 +628,7 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
                     })
                 Label("${move.sets.size} 组 · ${score(listOf(move))}", size = 12, color = Muted)
                 if (moves.size > 1) Label("移除", Modifier.clickable {
-                    moves = moves.filterIndexed { n, _ -> n != i }
+                    updateMoves(moves.filterIndexed { n, _ -> n != i })
                 }.padding(vertical = 4.dp), size = 12, color = Danger)
             }
             move.sets.forEachIndexed { j, row ->
@@ -618,23 +677,17 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
     Chip("＋ 添加动作") { pending = true }
     if (pending) ExercisePicker(app, { pending = false }) { m ->
         pending = false
-        if (moves.any { it.id == m.id }) app.toast("动作已存在") else moves = moves + m
+        if (moves.any { it.id == m.id }) app.toast("动作已存在") else updateMoves(moves + m)
     }
     Field(note, { note = it.take(500) }, "添加备注…", singleLine = false)
-    if (error.isNotBlank()) Label(error, color = Danger)
-    PageAction("保存修改", title.isNotBlank() && moves.isNotEmpty()) {
-        try {
-            val blocks = moves.map { move ->
-                require(move.name.isNotBlank()) { "请填写动作名" }
-                json("exerciseId" to move.id, "name" to move.name.trim(),
-                    "sets" to move.sets.map {
-                        val row = if (it.durationEdit == null) it else it.copy(seconds = parseSetDuration(it.durationEdit))
-                        row.payload(move.stairs)
-                    })
+    PageBottom {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (error.isNotBlank()) Label(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                size = 13, color = Danger)
+            Action("保存修改", Modifier.fillMaxWidth(), title.isNotBlank() && moves.isNotEmpty()) {
+                val blocks = validatedBlocks() ?: return@Action
+                save(json("title" to title.trim(), "note" to note, "calories" to calories.toIntOrNull(), "blocks" to blocks))
             }
-            save(json("title" to title.trim(), "note" to note, "calories" to calories.toIntOrNull(), "blocks" to blocks))
-        } catch (e: IllegalArgumentException) {
-            error = e.message ?: "请核对每组数据"
         }
     }
 }

@@ -1,0 +1,115 @@
+package com.fitapp.nativeapp
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class TrainingHistoryUiTest {
+    @get:Rule val ui = createComposeRule()
+
+    @Test fun longNoteDoesNotHideErrorsAndOnlyCorrectedDataIsSaved() {
+        val note = "备注".repeat(250)
+        val data = json("title" to "力量训练", "note" to note, "calories" to 320)
+        val move = Move(7L, "卧推", "chest", sets = listOf(Lift("60", "8", seconds = 45)))
+        val saved = mutableListOf<Obj>()
+        ui.setContent {
+            val app = (LocalContext.current.applicationContext as FitApplication).app
+            FitTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                    Box(Modifier.size(300.dp, 520.dp).testTag("page")) {
+                        Page(app, "训练详情") {
+                            DetailForm(app, data, listOf(move)) { saved.add(it) }
+                        }
+                    }
+                }
+            }
+        }
+        val page = ui.onNodeWithTag("page").getUnclippedBoundsInRoot()
+        val save = ui.onNodeWithText("保存修改")
+        fun reject(message: String) {
+            save.assertIsDisplayed().performClick()
+            val error = ui.onNodeWithText(message).assertIsDisplayed()
+            val bounds = error.getUnclippedBoundsInRoot()
+            val button = save.assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(bounds.top >= page.top && bounds.bottom <= button.top && button.bottom <= page.bottom)
+            assertEquals(LiveRegionMode.Polite, error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion])
+            ui.runOnIdle { assertTrue(saved.isEmpty()) }
+        }
+
+        ui.onNodeWithContentDescription("未填").performScrollTo().performTextClearance()
+        val reps = ui.onNodeWithContentDescription("次数")
+        reps.performScrollTo().performTextReplacement("0")
+        assertTrue(ui.onNodeWithText(note).getUnclippedBoundsInRoot().bottom > page.bottom)
+        reject("请填写有效次数")
+        ui.onNodeWithContentDescription("重量").performScrollTo().performTextReplacement("65")
+        ui.onNodeWithText("请填写有效次数").assertIsDisplayed()
+        reps.performScrollTo().performTextReplacement("9")
+        ui.onNodeWithText("请填写有效次数").assertDoesNotExist()
+
+        val duration = ui.onNodeWithContentDescription("01:42")
+        duration.performScrollTo().performTextReplacement("1:99")
+        reject("组用时请按 01:42 填写")
+        duration.performScrollTo().performTextReplacement("01:30")
+        ui.onNodeWithText("组用时请按 01:42 填写").assertDoesNotExist()
+        save.assertIsDisplayed().performClick()
+        ui.runOnIdle {
+            val body = saved.single()
+            assertTrue(body.has("calories") && body.isNull("calories"))
+            assertEquals(note, body.getString("note"))
+            val set = body.arr("blocks").objects().single().arr("sets").objects().single()
+            assertEquals(65.0, set.getDouble("weight"), 0.0)
+            assertEquals(9, set.getInt("reps"))
+            assertEquals(90, set.getInt("durationSec"))
+        }
+    }
+
+    @Test fun narrowLargeFontAlignsScoresWithMissingZeroAndCrossHourTimes() {
+        val move = Move(7L, "卧推", "chest", sets = listOf(
+            Lift("80", "8", seconds = 0), Lift("85", "6"), Lift("100.5", "12", seconds = 45296, pr = true)
+        ))
+        ui.setContent {
+            FitTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                    Glass(Modifier.width(320.dp).padding(horizontal = PageGutter)) {
+                        HistoryCalories("0")
+                        HistoryReadSets(move)
+                        HistoryReadSets(move.copy(sets = listOf(Lift("60", "5"))))
+                    }
+                }
+            }
+        }
+        fun bounds(text: String) = ui.onNodeWithText(text).assertIsDisplayed().getUnclippedBoundsInRoot()
+        bounds("0")
+        bounds("大卡")
+        val zero = bounds("00:00")
+        val longest = bounds("12:34:56")
+        val first = bounds("80 kg × 8")
+        val last = bounds("100.5 kg × 12")
+        assertEquals(first.right.value, bounds("85 kg × 6").right.value, 0.5f)
+        assertEquals(first.right.value, last.right.value, 0.5f)
+        assertEquals(zero.right.value, longest.right.value, 0.5f)
+        assertEquals(zero.height.value, longest.height.value, 0.5f)
+        assertEquals(longest.right.value, bounds("60 kg × 5").right.value, 0.5f)
+        assertTrue(last.right + 7.dp <= longest.left)
+        assertTrue(bounds("PR").bottom <= last.top)
+    }
+
+    @Test fun blankCaloriesHasNoUnit() {
+        ui.setContent { FitTheme { Glass { HistoryCalories("") } } }
+        ui.onNodeWithText("消耗").assertIsDisplayed()
+        ui.onNodeWithText("—").assertIsDisplayed()
+        ui.onNodeWithText("大卡").assertDoesNotExist()
+    }
+}
