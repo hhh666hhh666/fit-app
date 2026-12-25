@@ -5,6 +5,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -179,6 +181,25 @@ fun AutoChanges(app:FitApp) {
     }
 }
 
+private val historyVersion = BuildConfig.VERSION_NAME.substringBefore('-')
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ChangelogHeader(admin: Boolean, dev: Boolean, onBack: () -> Unit, toggle: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 9.dp, end = PageGutter, top = 16.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink) }
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(end = 8.dp)) {
+                Label("当前 v$historyVersion", size = 14, color = Muted)
+                Label("更新日志", size = 31, bold = true)
+            }
+            if (admin) Chip("开发细节", dev, Modifier.align(Alignment.CenterVertically), onClick = toggle)
+        }
+    }
+}
+
 @Composable
 internal fun ChangesPage(app:FitApp) {
     val all=notes(app)
@@ -186,9 +207,9 @@ internal fun ChangesPage(app:FitApp) {
     val access=changesAccess(app,attempt)
     val admin=access==Access.ADMIN
     val dev=admin && app.pref(DEV)!="off"
-    LaunchedEffect(app.userId) { app.setPref(SEEN,BuildConfig.VERSION_NAME.substringBefore('-')) }
-    Page(app,"更新日志",actions={
-        if(admin) Chip("开发细节",dev) { app.setPref(DEV,if(dev)"off" else "on") }
+    LaunchedEffect(app.userId) { app.setPref(SEEN,historyVersion) }
+    Page(app,"更新日志",showHeader=false,dock={
+        ChangelogHeader(admin,dev,app::back) { app.setPref(DEV,if(dev)"off" else "on") }
     }) {
         if(access==Access.FAILED) Chip("账号信息读取失败，重试") { attempt++ }
         all.forEachIndexed { i,release ->
