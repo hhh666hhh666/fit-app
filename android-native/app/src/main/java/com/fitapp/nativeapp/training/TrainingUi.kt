@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
@@ -374,7 +375,10 @@ internal fun ExerciseInfo(app: FitApp, id: Long) {
 
 @Composable
 internal fun ExerciseDetails(e: Obj, demo: @Composable (Modifier) -> Unit) {
-    if (e.optBoolean("media")) Glass {
+    val preset = e.optBoolean("preset")
+    val media = e.optBoolean("media")
+    val target = e.str("target")
+    if (media) Glass {
         demo(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 230.dp)
             .fillMaxWidth().aspectRatio(1f).clip(FormRound).background(Surface))
         Label("动图 © Gym visual", Modifier.align(Alignment.CenterHorizontally), color = Muted, size = 12)
@@ -382,8 +386,8 @@ internal fun ExerciseDetails(e: Obj, demo: @Composable (Modifier) -> Unit) {
     Glass {
         Line {
             Label(e.str("name"), Modifier.weight(1f), size = 22, bold = true)
-            if (!e.optBoolean("preset")) Label("自定义", size = 13, color = Muted)
-            if (e.optBoolean("archived")) Label("已下架", size = 13, color = Muted)
+            if (!preset) Label("自定义", size = 13, color = Muted)
+            else if (e.optBoolean("archived")) Label("已下架", size = 13, color = Muted)
         }
         if (e.str("nameEn").isNotBlank()) Label(e.str("nameEn"), color = Muted)
         if (e.str("metric") == "floors") Label("按层数记录", size = 13, color = Muted)
@@ -394,19 +398,19 @@ internal fun ExerciseDetails(e: Obj, demo: @Composable (Modifier) -> Unit) {
         listOf(
             "肌群" to (muscleNames[e.str("muscle")] ?: e.str("muscle")),
             "器械" to e.str("equipment"),
-            "主要目标肌" to e.str("target"),
+            "主要目标肌" to target,
             "辅助肌群" to (0 until muscles.length()).joinToString("、") { muscles.optString(it) }
         ).forEach { (label, value) ->
             if (value.isNotBlank()) Line {
                 Label(label, color = Muted, size = 14)
-                androidx.compose.material3.Text(value, Modifier.weight(1f), color = Ink,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Text(value, Modifier.weight(1f), color = Ink, textAlign = TextAlign.End)
             }
         }
     }
     val steps = e.arr("steps")
-    if (!e.optBoolean("media") && steps.length() == 0) {
-        Label(if (e.optBoolean("preset")) "这个动作还没有动图和要领。" else "自定义动作没有动图和要领。", color = Muted)
+    if (!media && steps.length() == 0 && target.isBlank()) {
+        Text(if (preset) "这个动作还没有动图和要领。" else "自定义动作没有动图和要领。",
+            Modifier.fillMaxWidth(), color = Muted, fontSize = 12.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
     }
     if (steps.length() > 0) Glass {
         Label("动作要领", bold = true)
