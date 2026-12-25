@@ -3,12 +3,15 @@ package com.fitapp.nativeapp
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.*
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -114,14 +117,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
                             Chip("今日消耗怎么算") { energy = info }
                         }
                     } else Label("记录体重后可估算每日消耗", color = Muted)
-                } else {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Label("还没填个人档案", bold = true)
-                        Label("填一下性别、生日、身高和活动量，就能算出每天消耗。", color = Muted, size = 13)
-                        Chip("去填写", selected = true) { profile = person }
-                    }
-                }
+                } else EmptyBodyProfile { profile = person }
             }
         }
         LoadLife(app, "body", { app.get("/body") as Obj }) { overview ->
@@ -217,6 +213,19 @@ private fun Obj.measurementDate(): String {
     val raw = str("date").take(10)
     val day = runCatching { LocalDate.parse(raw) }.getOrNull() ?: return raw
     return "${day.monthValue}月${day.dayOfMonth}日"
+}
+
+@Composable
+internal fun EmptyBodyProfile(onEdit: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 21.dp)) {
+        Label("还没填个人档案", bold = true)
+        Spacer(Modifier.height(7.dp))
+        Text("填一下性别、生日、身高和活动量，就能算出每天消耗。", color = Muted, fontSize = 13.sp, lineHeight = 21.sp)
+        Spacer(Modifier.height(11.dp))
+        Label("去填写", Modifier.glassFrame(CircleShape, FloatFrost)
+            .clickable(role = Role.Button, onClick = onEdit)
+            .padding(horizontal = 15.dp, vertical = 10.dp), size = 14, bold = true)
+    }
 }
 
 @Composable
@@ -321,7 +330,8 @@ private fun SeriesCard(overview: Obj, fields: Map<String,String>, jin: Boolean) 
                 color = Muted, size = 13)
         } else key(picked) {
             val tips = remember(values, labels, unit) { android.util.LruCache<Int, String>(365) }
-            Trend(values, Modifier.fillMaxWidth().height(180.dp), labels = labels, unit = unit, tooltip = { i ->
+            Trend(values, Modifier.fillMaxWidth().height(180.dp), color = Ink, labels = labels,
+                unit = unit, lineOnly = true, tooltip = { i ->
                 tips[i] ?: run {
                     val date = LocalDate.parse(labels[i])
                     "${date.monthValue}/${date.dayOfMonth} · ${shown(i)}".also { tips.put(i, it) }

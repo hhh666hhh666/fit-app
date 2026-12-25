@@ -401,6 +401,7 @@ private fun DietTrends(app: FitApp, targets: Obj?) {
             }
             val chart: @Composable (Modifier) -> Unit = { modifier ->
                 val color = when (metric) {
+                    "kcal" -> Ink
                     "carb" -> Carb
                     "protein" -> Protein
                     "fat" -> Fat
@@ -408,7 +409,8 @@ private fun DietTrends(app: FitApp, targets: Obj?) {
                     else -> Accent
                 }
                 Trend(points.map { it.optDouble(metric).toFloat() }, modifier, color,
-                    points.map { it.str("date") }, unit, target = goal?.toFloat(), zeroBased = true, inlineHint = false)
+                    points.map { it.str("date") }, unit, target = goal?.toFloat(), zeroBased = true,
+                    inlineHint = false, lineOnly = metric == "kcal")
                 Label("单指按住看数值 · 双指捏合缩放 · 双指拖动平移", color = Muted, size = 12)
             }
             metrics()

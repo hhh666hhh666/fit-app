@@ -95,7 +95,7 @@ internal class TrendReadouts(private val values: List<Float>, private val unit: 
 fun Trend(
     values: List<Float>, modifier: Modifier = Modifier, color: Color = Accent,
     labels: List<String> = emptyList(), unit: String = "", target: Float? = null, zeroBased: Boolean = false,
-    inlineHint: Boolean = true,
+    inlineHint: Boolean = true, lineOnly: Boolean = false,
     tooltip: ((Int) -> String)? = null
 ) {
     if(values.none { it.isFinite() }){ Label("暂无记录",modifier,color=Muted); return }
@@ -174,15 +174,15 @@ fun Trend(
                 .graphicsLayer()
                 .drawWithContent {
                     drawContent()
-                    if (points.isEmpty() || (tooltip != null && !inspecting)) return@drawWithContent
+                    if (points.isEmpty() || ((tooltip != null || lineOnly) && !inspecting)) return@drawWithContent
                     val at = selected()
                     val p = point(at - left, size.width, size.height)
                     if (tooltip == null) {
                         drawLine(color.copy(.6f), Offset(p.x, 0f), Offset(p.x, size.height), 1.dp.toPx())
                     }
                     if (values[at].isFinite()) {
-                        drawCircle(Surface, 6.dp.toPx(), p)
-                        drawCircle(color, 4.dp.toPx(), p)
+                        if (!lineOnly) drawCircle(Surface, 6.dp.toPx(), p)
+                        drawCircle(color, (if (lineOnly) 4.5.dp else 4.dp).toPx(), p)
                     }
                     // 身体趋势的查值气泡只重绘游标层，不让日期和数字的宽度触发整卡重新测量。
                     if (tooltip != null && paint != null) {
@@ -223,7 +223,13 @@ fun Trend(
                 val path=Path()
                 if(points.isEmpty()) return@Canvas
                 for(i in points){val p=position(i); if(i==points.first())path.moveTo(p.x,p.y) else path.lineTo(p.x,p.y)}
-                drawPath(path,color,style=Stroke(2.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
+                val width = if (lineOnly) 1.5.dp else 2.dp
+                drawPath(path,color,style=Stroke(width.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
+                if (lineOnly) {
+                    // 窗口内只有一次有效测量时，仍要能看到这个孤立点。
+                    if (points.size == 1) drawCircle(color, 2.dp.toPx(), position(points.first()))
+                    return@Canvas
+                }
                 path.lineTo(position(points.last()).x,size.height)
                 path.lineTo(position(points.first()).x,size.height)
                 path.close()
