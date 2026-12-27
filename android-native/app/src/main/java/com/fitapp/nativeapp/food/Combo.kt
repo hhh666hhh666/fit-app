@@ -8,11 +8,26 @@ import androidx.compose.ui.Modifier
 // 草稿存展示字段，POST/PUT 仍只传食物 ID 与份量。来源可能晚于编辑器打开才返回。
 internal fun Obj.comboDraftItem(): Obj =
     ingredient().put("foodName", str("foodName")).also { row ->
-        knownFoodUnit()?.let { row.put("unit", it) }
+        str("unit").takeIf(String::isNotBlank)?.let { row.put("unit", it) }
     }
 
 internal fun Obj.comboUnit(sourceUnits: Map<Long, String>) =
     knownFoodUnit(sourceUnits[optLong("foodId")])
+
+// 未记录不等于冲突。已有行允许原量保存，但同一来源的已知单位必须一致。
+internal fun comboUnitConflicts(items: List<Obj>, sourceUnits: Map<Long, String>): Set<Long> =
+    items.groupBy { it.optLong("foodId") }.filter { (id, rows) ->
+        val units = rows.mapNotNull { it.str("unit").takeIf(String::isNotBlank) } + listOfNotNull(sourceUnits[id])
+        units.any { it != "g" && it != "ml" } || units.distinct().size > 1
+    }.keys
+
+internal fun Obj.comboCandidateUnit(sourceUnits: Map<Long, String>): String? {
+    val id = optLong("id")
+    if (id <= 0 || has("foodId") || optBoolean("temporary")) return null
+    val unit = catalogUnit() ?: return null
+    val source = sourceUnits[id]
+    return unit.takeIf { source == null || source == it }
+}
 
 internal fun comboAmountLabel(item: Obj): String = when {
     item.isNull("foodId") -> "来源已删除"
@@ -69,8 +84,9 @@ internal fun findComboDuplicate(
     val parsed = matches.map { portionWeight(it.str("grams"), false, 0.0) }
     val existingTotal = if (parsed.all { it != null }) parsed.filterNotNull().sum() else null
     val added = comboDefaultGrams(food)
-    val units = matches.mapNotNull { it.comboUnit(sourceUnits) } + listOfNotNull(food.catalogUnit())
-    val unit = units.distinct().singleOrNull()
+    val unit = food.comboCandidateUnit(sourceUnits)?.takeIf { candidate ->
+        matches.all { it.str("unit").isBlank() || it.knownFoodUnit() == candidate }
+    }
     val merged = existingTotal?.takeIf { unit != null }?.let {
         (it + added).foodNumber().toDoubleOrNull()?.takeIf { sum -> sum in 0.01..9999.99 }
     }
@@ -82,6 +98,15 @@ internal fun findComboDuplicate(
         addedGrams = added,
         mergedGrams = merged
     )
+}
+
+// 确认框打开期间来源单位可能才返回。只执行用户确认过且仍然有效的同一份合并。
+internal class PendingComboMerge(val offer: ComboDuplicateMerge, private val food: Obj) {
+    fun confirm(items: List<Obj>, sourceUnits: Map<Long, String>): List<Obj>? {
+        val amount = offer.mergedGrams ?: return null
+        if (findComboDuplicate(items, food, sourceUnits) != offer) return null
+        return mergeComboItem(items, offer.foodId, amount, offer.unit)
+    }
 }
 
 internal fun mergeComboItem(
@@ -123,7 +148,7 @@ internal fun ComboEditor(
     var query by remember { mutableStateOf("") }
     var pick by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var pendingMerge by remember { mutableStateOf<ComboDuplicateMerge?>(null) }
+    var pendingMerge by remember { mutableStateOf<PendingComboMerge?>(null) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var sheetVersion by remember { mutableIntStateOf(0) }
     val id = existing.optLong("id")
@@ -143,6 +168,7 @@ internal fun ComboEditor(
     key(sheetVersion) {
         Sheet(if (id > 0) "编辑组合" else "新组合", ::requestClose) {
             Field(title, { title = it.take(64) }, "组合名，例如「工作日早餐」", enabled = !saving)
+            val conflicts = comboUnitConflicts(items, sourceUnits)
             items.forEachIndexed { index, it ->
                 FoodRule()
                 Line {
@@ -154,28 +180,33 @@ internal fun ComboEditor(
                     Field(it.str("grams"), { n ->
                         items = items.mapIndexed { i, row -> if (i == index) Obj(row.toString()).put("grams", n) else row }
                     }, "份量", Modifier.weight(1f), numeric = true, enabled = !saving)
-                    Label(it.comboUnit(sourceUnits) ?: "单位未记录")
+                    if (it.optLong("foodId") in conflicts) Label("单位冲突", color = Danger)
+                    else Label(it.comboUnit(sourceUnits) ?: "单位未记录")
                 }
+                if (it.optLong("foodId") in conflicts) Label("请移除后重新选择该食物", size = 12, color = Danger)
             }
             if (!saving) Chip(if (pick) "收起" else "＋ 添加食物") { pick = !pick }
             if (pick && !saving) {
                 Field(query, { query = it }, "搜索食物")
                 FoodSearch(app, query) { food ->
                     val fid = food.optLong("id")
-                    if (fid <= 0L) return@FoodSearch
+                    val unit = food.comboCandidateUnit(sourceUnits) ?: run {
+                        app.toast("计量单位不明确，请先核对食物库")
+                        return@FoodSearch
+                    }
                     val dup = findComboDuplicate(items, food, sourceUnits)
                     if (dup != null) {
                         when {
                             dup.unit == null -> app.toast("计量单位不明确，请先核对食物库")
                             dup.existingGrams == null -> app.toast("「${dup.foodName}」已在组合中，请先填写有效份量")
                             dup.mergedGrams == null -> app.toast("合并后超过 9999.99${dup.unit}，请直接修改份量")
-                            else -> pendingMerge = dup
+                            else -> pendingMerge = PendingComboMerge(dup, food)
                         }
                     } else {
                         items = items + json(
                             "foodId" to fid,
                             "foodName" to food.str("name"),
-                            "unit" to food.catalogUnit(),
+                            "unit" to unit,
                             "grams" to comboDefaultGrams(food)
                         )
                         pick = false
@@ -183,11 +214,15 @@ internal fun ComboEditor(
                     }
                 }
             }
-            val ready = items.isNotEmpty() && items.all {
+            val ready = conflicts.isEmpty() && items.isNotEmpty() && items.all {
                 it.optLong("foodId") > 0 && portionWeight(it.str("grams"), false, 0.0) != null
             }
             Action("保存组合", Modifier.fillMaxWidth(), !saving && title.isNotBlank() && ready) {
-                if (saving) return@Action
+                if (saving || pendingMerge != null) return@Action
+                if (comboUnitConflicts(items, sourceUnits).isNotEmpty()) {
+                    app.toast("食物单位发生变化，请核对后再保存")
+                    return@Action
+                }
                 val payloadItems = items.map { row ->
                     val weight = portionWeight(row.str("grams"), false, 0.0) ?: run {
                         app.toast("请核对「${row.str("foodName")}」的份量")
@@ -206,7 +241,8 @@ internal fun ComboEditor(
             }
         }
     }
-    pendingMerge?.let { merge ->
+    pendingMerge?.let { pending ->
+        val merge = pending.offer
         val existingText = merge.existingGrams?.foodNumber().orEmpty()
         val addedText = merge.addedGrams.foodNumber()
         val mergedGrams = merge.mergedGrams ?: return@let
@@ -217,10 +253,15 @@ internal fun ComboEditor(
             { pendingMerge = null },
             "合并份量"
         ) {
-            items = mergeComboItem(items, merge.foodId, mergedGrams, merge.unit)
+            if (pendingMerge !== pending || saving) return@Confirm
             pendingMerge = null
-            pick = false
-            query = ""
+            val merged = pending.confirm(items, sourceUnits)
+            if (merged == null) app.toast("份量或单位已变化，请核对后重新选择")
+            else {
+                items = merged
+                pick = false
+                query = ""
+            }
         }
     }
     if (confirmDiscard) {

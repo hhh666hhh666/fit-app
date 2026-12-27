@@ -4,9 +4,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Assert.assertEquals
@@ -41,5 +43,25 @@ class ComboUnitDisplayTest {
         }
         ui.onNodeWithText("单位未记录", substring = true).assertDoesNotExist()
         ui.onNodeWithText("共 250ml  ·  105 大卡").assertExists()
+    }
+
+    @Test fun editorRechecksLateUnitWithoutDroppingUserInput() {
+        val row = json("foodId" to 7L, "foodName" to "豆乳", "unit" to "ml", "grams" to 250)
+        val draft = json("name" to "测试餐", "items" to listOf(row))
+        val units = mutableStateMapOf<Long, String>()
+        ui.setContent {
+            val app = (LocalContext.current.applicationContext as FitApplication).app
+            FitTheme { ComboEditor(app, draft, units) {} }
+        }
+        val save = ui.onNodeWithText("保存组合")
+        ui.onNode(hasSetTextAction() and hasText("250")).performTextReplacement("175.5")
+        save.assertIsEnabled()
+        ui.runOnIdle { units[7L] = "g" }
+        ui.onNodeWithText("单位冲突").assertExists()
+        save.assertIsNotEnabled()
+        ui.runOnIdle { units[7L] = "ml" }
+        ui.onNodeWithText("单位冲突").assertDoesNotExist()
+        ui.onNode(hasSetTextAction() and hasText("175.5")).assertExists()
+        save.assertIsEnabled()
     }
 }
