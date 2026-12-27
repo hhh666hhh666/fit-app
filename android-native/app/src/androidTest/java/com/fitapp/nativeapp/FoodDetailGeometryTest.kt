@@ -41,6 +41,7 @@ class FoodDetailGeometryTest {
         widthDp: Dp = 390.dp,
         fontScale: Float = 1f,
         configWidthDp: Int = 390,
+        header: @Composable () -> Unit = {},
         content: @Composable () -> Unit
     ) {
         compose.setContent {
@@ -53,12 +54,12 @@ class FoodDetailGeometryTest {
                 LocalDensity provides Density(baseDensity.density, fontScale)
             ) {
                 FitTheme {
-                    Column(
-                        Modifier.width(widthDp)
-                            .testTag("food_detail_root")
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        content()
+                    Column(Modifier.width(widthDp).testTag("food_detail_root")) {
+                        // 与 Page 一致，只滚动正文。窄屏查看换算卡后仍应能直接点击页头。
+                        header()
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            content()
+                        }
                     }
                 }
             }
@@ -76,10 +77,11 @@ class FoodDetailGeometryTest {
     @Test fun presetChocolateRegularGeometryAndSpacingStayConsistent() {
         var favorite by mutableStateOf(false)
         var copies = 0
-        render {
+        render(header = {
             PageHeader("食物详情", back = true, onBack = {}, bottomGap = 8.dp) {
                 FoodDetailFavoriteButton(favorite) { favorite = !favorite }
             }
+        }) {
             Box(Modifier.padding(start = PageGutter, end = PageGutter, top = 4.dp, bottom = 32.dp)) {
                 FoodDetailContent(
                     name = "巧克力",
@@ -153,8 +155,10 @@ class FoodDetailGeometryTest {
         compose.onNodeWithText("编辑").assertDoesNotExist()
         compose.onNodeWithText("删除").assertDoesNotExist()
 
-        compose.onNodeWithContentDescription("收藏").performClick()
-        compose.onNodeWithContentDescription("取消收藏").assertExists()
+        val afterScroll = compose.onNodeWithTag("food_detail_favorite").getUnclippedBoundsInRoot()
+        assertEquals("滚动换算卡时收藏按钮应固定在页头", fav, afterScroll)
+        compose.onNodeWithContentDescription("收藏").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("取消收藏").assertExists().assertIsDisplayed()
 
         assertTrue("复制入口触控高应 ≥ 48dp，实际 ${copy.boxHeight()}", copy.boxHeight() >= 48.dp)
         compose.onNodeWithTag("food_detail_copy_action").performScrollTo().performClick()
