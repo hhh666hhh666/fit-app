@@ -425,11 +425,23 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
     }
 }
 
+// M3 1.2.1 的 windowInsets 作用在遮罩外，Android 13+ 还会先为输入法缩短整扇弹窗。
+// 只限制拖动面板（含手柄）的最大高度，让展开锚点按实际尺寸计算。短面板不加顶部空白。
+internal fun Modifier.limitSheetHeight(safe: WindowInsets) = layout { measurable, constraints ->
+    val height = if (constraints.hasBoundedHeight)
+        (constraints.maxHeight - safe.getTop(this)).coerceAtLeast(constraints.minHeight)
+    else constraints.maxHeight
+    val panel = measurable.measure(constraints.copy(maxHeight = height))
+    layout(panel.width, panel.height) { panel.placeRelative(0, 0) }
+}
+
 @Composable fun Sheet(
     title: String, onDismiss: () -> Unit, footer: (@Composable () -> Unit)? = null,
     header: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit
 ) {
     ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+        modifier = Modifier.limitSheetHeight(WindowInsets.safeDrawing),
+        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
         shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=CanvasBottom,scrimColor=Ink.copy(alpha=.32f),
         dragHandle = {
             Box(Modifier.padding(vertical = 9.dp).size(38.dp, 4.dp).background(Tint, CircleShape))

@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -31,13 +32,23 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.time.LocalTime
+import kotlin.math.roundToInt
+
+// 旧端 WebView 只扣底栏，不扣透明状态栏。正文 72vh，顶距、手柄、标题和间隔共
+// 20 + 8 + 20 + 64 + 24 + 24 = 160rpx，整张面板最多 88vh。下方背景延伸至导航栏。
+internal fun mealPanelHeight(width: Int, height: Int, bottom: Int): Int {
+    val viewport = (height - bottom).coerceAtLeast(0)
+    val visible = minOf(viewport * .88f, viewport * .72f + width * (160f / 750f))
+    return visible.roundToInt() + (height - viewport)
+}
 
 /** 先确定面板高度。加载照片、组合和候选时，标题与关闭按钮都不跟着内容跳动。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -46,21 +57,35 @@ internal fun MealPanel(
     date: String, meal: String, time: String, clearable: Boolean,
     dismiss: () -> Unit, changeTime: (String) -> Unit, content: @Composable () -> Unit
 ) {
-    val height = LocalConfiguration.current.screenHeightDp.dp * .835f
+    val safe = WindowInsets.safeDrawing
+    val bottom = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+    val ime = WindowInsets.ime
     ModalBottomSheet(
         onDismissRequest = dismiss,
+        modifier = Modifier.limitSheetHeight(safe).layout { measurable, bounds ->
+            // 约束来自弹窗本身，不依赖各 Android 版本 screenHeightDp 是否已扣除系统栏。
+            // 仅为计算 vh 还原外层已让出的顶边；键盘打开时用足安全空间，不再扣输入法。
+            val height = if (ime.getBottom(this) > 0 || !bounds.hasBoundedHeight) bounds.maxHeight else {
+                val width = minOf(bounds.maxWidth, BottomSheetDefaults.SheetMaxWidth.roundToPx())
+                mealPanelHeight(width, bounds.maxHeight + safe.getTop(this), bottom.getBottom(this))
+                    .coerceIn(bounds.minHeight, bounds.maxHeight)
+            }
+            val sheet = measurable.measure(bounds.copy(maxHeight = height))
+            layout(sheet.width, sheet.height) { sheet.placeRelative(0, 0) }
+        },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = CanvasBottom,
-        // Material 3 1.2 将默认顶部 inset 加在遮罩之外。只避让两侧，底部和键盘由内容处理。
-        windowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
+        // 保留全屏遮罩和延伸至底边的面板背景。顶部由面板限高，底栏由内容避让。
+        windowInsets = safe.only(WindowInsetsSides.Horizontal).union(ime),
         scrimColor = Ink.copy(alpha = .32f),
         dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 4.dp).size(38.dp, 4.dp).background(Tint, CircleShape))
+            Box(Modifier.testTag("meal-handle").padding(top = 10.dp, bottom = 4.dp)
+                .size(38.dp, 4.dp).background(Tint, CircleShape))
         }
     ) {
         SheetUploads()
-        Column(Modifier.fillMaxWidth().height(height).navigationBarsPadding().imePadding()
+        Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().testTag("meal-content")
             .padding(horizontal = PageGutter)) {
             MealHeading(date, meal, time, clearable, dismiss, changeTime)
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
