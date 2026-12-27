@@ -240,11 +240,9 @@ internal fun SessionScreen(app: FitApp) {
 
 @Composable
 private fun CheckWorkout(app: FitApp, model: LiveDraft) {
-    var associate by remember { mutableLongStateOf(0L) }
-    var repeat by remember { mutableStateOf(false) }
     val work = model.work
     val payload = model.state.pending?.obj("body") ?: return
-    Page(app, "结果待核实") {
+    WorkoutVerification(app, read = { app.get(it) as Arr }, verify = model::verify) {
         Glass {
             Label(work.title, bold = true)
             Label("${work.doneCount} 组 · ${workoutClock(payload.optInt("durationSec"))} · ${work.kcal.ifEmpty { "未填" }} 大卡")
@@ -252,33 +250,7 @@ private fun CheckWorkout(app: FitApp, model: LiveDraft) {
                 Label(m.name + "  " + m.sets.filter { it.done }.joinToString("、") { it.display(m.stairs) }, size = 13)
             }
         }
-        if (!model.submitting) {
-            Label("上次提交可能已经保存。请核对时间、动作和组数，再选择对应记录。", color = Muted)
-            Line {
-                Chip("刷新记录") { app.refresh() }
-                Chip("查看完整日志") { app.tab("log") }
-            }
-            TrainingLoad(app, "verify", { (app.get("/workouts?offset=0&limit=20") as Arr).objects() }) { recent ->
-                if (recent.isEmpty()) Label("还没有记录", color = Muted)
-                recent.forEach { item ->
-                    val id = item.getLong("id")
-                    Glass {
-                        Label(item.str("title"), bold = true)
-                        Label(workoutDate(item.str("createdAt")) + " · " + workoutClock(item.optInt("durationSec")), color = Muted)
-                        Line {
-                            Chip("查看详情") { app.go("detail", id) }
-                            Chip("是这条记录") { associate = id }
-                        }
-                    }
-                }
-            }
-            Chip("已核实没有记录，重新提交") { repeat = true }
-        }
     }
-    if (associate > 0) Confirm("确认已保存？", "将关联选中的历史记录并关闭本机草稿，不再提交。",
-        { associate = 0 }) { model.verify(associate); associate = 0 }
-    if (repeat) Confirm("确定再次提交？", "若原请求已成功，这会造成重复记录。请先核对日志。",
-        { repeat = false }) { repeat = false; model.verify(null) }
 }
 
 @Composable
