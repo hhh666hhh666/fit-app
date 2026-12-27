@@ -173,4 +173,55 @@ class TrainingUiTest {
             assertEquals(1, set.getInt("reps"))
         }
     }
+
+    @Test fun circuitAllowsPrefillButCannotCompleteOutOfOrder() {
+        var row by mutableStateOf(Move(null, "划船", "back", circuit = 1, sets = listOf(Lift("22", "6"))))
+        render { app ->
+            SessionMoveCard(app, row, -1, emptySet(), flash = null, editable = true, saved = true,
+                onChange = { row = it }, onComplete = { error("不应越序完成") }, onUndo = {})
+        }
+        field("22").performTextReplacement("23")
+        compose.onNodeWithContentDescription("完成第 1 组").assertIsNotEnabled()
+        compose.runOnIdle { assertEquals("23", row.sets.single().weight) }
+    }
+
+    @Test fun tappingPendingRowDoesNotOpenMenuAndDeletionIsReversible() {
+        val before = listOf(Lift("10", "7"), Lift("12", "8"))
+        var row by mutableStateOf(Move(null, "卧推", "chest", sets = before))
+        render { app ->
+            SessionMoveCard(app, row, 0, emptySet(), flash = null, editable = true, saved = true,
+                onChange = { row = it }, onComplete = {}, onUndo = {})
+        }
+        val target = compose.onNodeWithText("12 kg × 8").performScrollTo()
+        target.assertHasNoClickAction()
+        target.performTouchInput { click() }
+        compose.onNodeWithText("删除这组").assertDoesNotExist()
+        target.performTouchInput { longClick() }
+        compose.onNodeWithText("删除这组").performClick()
+        compose.runOnIdle { assertEquals(before.take(1), row.sets) }
+        compose.onNodeWithText("撤销").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(before, row.sets) }
+    }
+
+    @Test fun completedSetIsPreservedUntilDeletionIsConfirmed() {
+        val before = listOf(Lift("20", "8", done = true), Lift("12", "5"))
+        var row by mutableStateOf(Move(null, "卧推", "chest", sets = before))
+        render { app ->
+            SessionMoveCard(app, row, row.completed, emptySet(), flash = null, editable = true, saved = true,
+                onChange = { row = it }, onComplete = {}, onUndo = {})
+        }
+        fun requestDelete() {
+            compose.onNodeWithText("20 kg × 8").performScrollTo().performTouchInput { longClick() }
+            compose.onNodeWithText("删除这组").performScrollTo().performClick()
+            compose.onNodeWithText("删除第 1 组？").assertExists()
+            compose.runOnIdle { assertEquals(before, row.sets) }
+        }
+        requestDelete()
+        compose.onNodeWithText("取消").performClick()
+        compose.runOnIdle { assertEquals(before, row.sets) }
+        requestDelete()
+        compose.onNodeWithText("删除").performClick()
+        compose.runOnIdle { assertEquals(before.drop(1), row.sets) }
+        compose.onNodeWithText("撤销").assertDoesNotExist()
+    }
 }

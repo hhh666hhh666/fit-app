@@ -149,6 +149,16 @@ internal data class Move(
     }
 }
 
+/** 撤销只插回删除的输入，不覆盖用户在其他组上继续录入的内容。 */
+internal data class RemovedSet(val index: Int, val lift: Lift, val completedBefore: Int) {
+    fun restore(move: Move): Move {
+        // 回收站可能恢复出非连续完成的组，未经操作时应精确还原原来的顺序。
+        val afterDone = if (move.completed > completedBefore) move.sets.indexOfLast { it.done } + 1 else 0
+        val position = index.coerceIn(afterDone, move.sets.size)
+        return move.copy(sets = move.sets.toMutableList().apply { add(position, lift) })
+    }
+}
+
 internal fun <T> List<T>.changing(index: Int, item: T) = toMutableList().also { it[index] = item }.toList()
 
 internal fun List<Move>.renumber(): List<Move> {
@@ -195,6 +205,8 @@ internal data class Workout(
             for (i in group) if (blocks[i].sets.getOrNull(round)?.done == false) yield(i to round)
         }
     }
+
+    val allSetsDone get() = doneCount > 0 && blocks.all { it.sets.all(Lift::done) }
 
     fun next(index: Int = current): Pair<Int, Int>? = pending(index).firstOrNull()
 
