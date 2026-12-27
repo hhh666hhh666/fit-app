@@ -17,14 +17,18 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
     val copy = arg == "copy"
-    val title = if (copy) "复制为自定义" else if (id > 0) "编辑食物" else "新增食物"
+    var hasDraft by rememberSaveable(id, arg) { mutableStateOf(false) }
+    val title = foodEditorTitle(id, arg, hasDraft)
     Page(app, title) {
-        if (id <= 0) FoodForm(app, Obj(), false, recognizeFirst = arg == "recognize")
+        if (id <= 0) FoodForm(app, Obj(), false, recognizeFirst = arg == "recognize", onDraftLoaded = { hasDraft = true })
         else NutritionLoad(app, id, request = { app.get("/foods/$id") as Obj }) { existing ->
             if (existing.optBoolean("preset") && !copy) Label("预置食物只能复制后修改")
             else FoodForm(app, existing, copy)
@@ -63,6 +67,25 @@ internal fun FoodEditorField(
 }
 
 @Composable
+private fun OptionPill(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier.heightIn(min = 38.dp)
+            .clip(CircleShape)
+            .background(if (selected) Tint else Surface)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Label(text, size = 14, color = if (selected) Ink else Muted, bold = selected)
+    }
+}
+
+@Composable
 private fun ServingChoices(value: String, change: (String) -> Unit) {
     var custom by rememberSaveable { mutableStateOf(false) }
     val editing = custom || (value.isNotBlank() && value !in foodUnits)
@@ -72,18 +95,14 @@ private fun ServingChoices(value: String, change: (String) -> Unit) {
             choices.forEach { item ->
                 val input = item == "自定义"
                 val selected = if (input) editing else !editing && value == item
-                Box(Modifier.weight(1f).heightIn(min = 38.dp).clip(CircleShape)
-                    .background(if (selected) Tint else Surface)
-                    .selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton) {
-                        if (input) {
-                            if (!editing) change("")
-                            custom = true
-                        } else {
-                            custom = false
-                            change(if (selected) "" else item)
-                        }
-                    }, contentAlignment = Alignment.Center) {
-                    Label(item, size = 14, bold = selected)
+                OptionPill(item, selected, Modifier.weight(1f)) {
+                    if (input) {
+                        if (!editing) change("")
+                        custom = true
+                    } else {
+                        custom = false
+                        change(if (selected) "" else item)
+                    }
                 }
             }
             repeat(columns - choices.size) { Spacer(Modifier.weight(1f)) }
@@ -93,75 +112,135 @@ private fun ServingChoices(value: String, change: (String) -> Unit) {
 }
 
 @Composable
-private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean, recognizeFirst: Boolean = false) {
+private fun FoodForm(
+    app: FitApp,
+    existing: Obj,
+    copy: Boolean,
+    recognizeFirst: Boolean = false,
+    onDraftLoaded: () -> Unit = {}
+) {
     val existingId = existing.optLong("id")
     val creating = existingId == 0L || copy
     var raw by rememberSaveable { mutableStateOf(Obj(existing.foodFields()).toString()) }
     val fields = remember(raw) { Obj(raw).foodFieldsFromStrings() }
-    fun edit(key: String, value: String) { raw = Obj(raw).put(key,value).toString() }
+    var checkedFields by rememberSaveable { mutableStateOf(listOf<String>()) }
+    fun edit(key: String, value: String) {
+        raw = Obj(raw).put(key, value).toString()
+        if (value.isBlank()) checkedFields = checkedFields - key
+        else if (key !in checkedFields) checkedFields = checkedFields + key
+    }
     var image by rememberSaveable { mutableStateOf<String?>(null) }
     var removeImage by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
     var review by rememberSaveable { mutableStateOf("") }
     var draftRaw by rememberSaveable { mutableStateOf("") }
     var kj by rememberSaveable { mutableStateOf(false) }
     var kjValue by rememberSaveable { mutableStateOf("") }
     val draft = remember(draftRaw) { if (draftRaw.isBlank()) Obj() else Obj(draftRaw) }
+    val uncertain = remember(draft) { draft.arr("uncertain").texts() }
+    val uncertainSet = remember(uncertain, checkedFields) { uncertain.toSet() - checkedFields.toSet() }
+    val missing = remember(draft) { draft.arr("missing").texts() }
+    val summary = remember(draft, fields, checkedFields) { recognitionSummary(draft, fields, checkedFields.toSet()) }
+    val dupId = draft.optLong("duplicateFoodId")
+    val dupName = draft.str("duplicateFoodName")
+    // FoodRecognitionService.findDuplicateOwn 只报告用户自建条目，允许与预置项同名。
+    // 不为猜测预置重名再做全库检索。实际编辑仍按读取到的食物所有权校验。
+    val dupAction = duplicateFoodAction(dupId, dupName, fields["name"].orEmpty(), preset = false)
     val serving = fields["portionGrams"]?.positiveFoodValue()
+    val portionLabel = fields["portionLabel"].orEmpty().ifBlank { "份" }
     val unit = fields["unit"] ?: "g"
     val cover = existing.str("imageKey")
     val chooseCover = rememberPickImage(app, crop = true) { uris ->
-        image = uris.firstOrNull()?.toString()
+        image = uris.firstOrNull()?.toString() ?: return@rememberPickImage
         removeImage = false
     }
     val aiGroup = remember { "food-label-${java.util.UUID.randomUUID()}" }
     val pending = app.queued(aiGroup)
     var suggest by remember { mutableStateOf<Obj?>(null) }
+    var discard by remember { mutableStateOf(false) }
+    val hasChanges = fields != existing.foodFields() || image != null || removeImage
     DisposableEffect(aiGroup) { onDispose { app.cancelUploads(aiGroup) } }
+    LaunchedEffect(draftRaw) { if (draftRaw.isNotEmpty()) onDraftLoaded() }
     fun updateFromDraft(source: Obj) {
         val fresh = source.obj("draft").foodFields()
         raw = Obj(fields + fresh.filterValues { it.isNotBlank() }).toString()
         draftRaw = source.toString()
+        checkedFields = emptyList()
         kj = false
         kjValue = ""
         suggest = null
+        onDraftLoaded()
+    }
+    fun cancelRecognition() {
+        if (leaving) return
+        leaving = true
+        app.cancelUploads(aiGroup)
+        app.back()
+    }
+    if (discard) Confirm("放弃本次填写？", "返回食物库后，未保存的内容会丢失。",
+        { discard = false }, "放弃", true) {
+        discard = false
+        cancelRecognition()
+    }
+    @Composable fun recognitionSummaryCard() {
+        if (draftRaw.isEmpty()) return
+        Glass {
+            Label("已填入识别草稿，请核对换算、份量和标记项。", color = Ink, size = 13, bold = true)
+            if (summary.missingLabels.isNotEmpty()) {
+                Label("待补充 · " + summary.missingLabels.joinToString("、"), color = Danger, size = 13)
+            }
+            if (summary.uncertainLabels.isNotEmpty()) {
+                Label("待核对 · " + summary.uncertainLabels.joinToString("、"), color = Accent, size = 13)
+            }
+            dupAction?.let { dup ->
+                FoodRule()
+                Label(dup.message, color = Danger, size = 13)
+                Line {
+                    Chip("查看已有食物") { app.go("food-detail", dup.id) }
+                    if (dup.preset != null) {
+                        Chip(dup.primaryLabel) { app.go(dup.primaryRoute, dup.id, dup.primaryArg) }
+                    }
+                }
+            }
+        }
     }
     @Composable fun recognition() {
         if (creating) Glass {
             Label("拍营养成分表，自动填写", bold = true)
-            RecognitionPicker(app, aiGroup, false) { _, _, response ->
-                if (fields["name"].isNullOrBlank() && nutrientLabels.keys.all { fields[it].isNullOrBlank() })
-                    updateFromDraft(response) else suggest = response
+            if (!saving) RecognitionPicker(app, aiGroup, false, onPickCancelled = { hasHint ->
+                if (recognizeFirst && !hasChanges && !hasHint && draftRaw.isEmpty() &&
+                    suggest == null && !app.queued(aiGroup)) cancelRecognition()
+            }) { _, _, response ->
+                if (!hasChanges && !copy) updateFromDraft(response) else suggest = response
+            }
+            if (recognizeFirst && draftRaw.isEmpty() && !saving) {
+                Chip("取消并返回食物库") { if (hasChanges) discard = true else cancelRecognition() }
             }
             suggest?.let { proposed ->
                 Confirm("使用识别结果", "识别到的数值将替换已填写的同名字段，请核对后再保存。",
                     { suggest = null }) { updateFromDraft(proposed) }
             }
-            if (draftRaw.isNotEmpty()) {
-                Label("已填入识别草稿。请核对换算、份量和标记项。", color = Accent, size = 13)
-                val needs = draft.arr("missing").texts().filter { fields[it].isNullOrBlank() }
-                if (needs.isNotEmpty()) Label("待补充 · " + needs.joinToString("、") { nutrientLabels[it] ?: it }, color = Danger)
-                if (draft.optLong("duplicateFoodId") > 0 && fields["name"] == draft.str("duplicateFoodName")) {
-                    Label("已有「${draft.str("duplicateFoodName")}」，请改名或编辑已有食物。")
-                    Chip("编辑已有食物") { app.go("food-edit", draft.getLong("duplicateFoodId")) }
-                }
-            }
         }
     }
+    recognitionSummaryCard()
     if (recognizeFirst) recognition()
     Glass {
-        Label("食物名称", color = Muted, size = 14)
+        Line {
+            Label("食物名称", Modifier.weight(1f), color = Muted, size = 14)
+            if ("name" in uncertainSet) Label("待核对", color = Accent, size = 12)
+        }
         FoodEditorField(fields["name"].orEmpty(), { edit("name", it.take(64)) }, "如：鸡胸肉（生）", Modifier.fillMaxWidth())
         Label("别名（选填）", color = Muted, size = 14)
         FoodEditorField(fields["aliases"].orEmpty(), { edit("aliases", it) }, "别名，逗号分隔 · 最多 10 个", Modifier.fillMaxWidth())
         Line {
             Label("数值基准", Modifier.weight(1f), size = 14)
-            listOf("g","ml").forEach { Chip("每 100$it", unit == it) { edit("unit",it) } }
+            listOf("g", "ml").forEach { OptionPill("每 100$it", unit == it) { edit("unit", it) } }
         }
         Line {
             Label("生熟", Modifier.weight(1f), size = 14)
-            mapOf("" to "未标","raw" to "生重","cooked" to "熟重").forEach { (key, name) ->
-                Chip(name, fields["cookState"] == key) { edit("cookState",key) }
+            mapOf("" to "未标", "raw" to "生重", "cooked" to "熟重").forEach { (key, name) ->
+                OptionPill(name, fields["cookState"] == key) { edit("cookState", key) }
             }
         }
         Label("营养一律按每 100$unit 填，包装只印了每份的，先换算成每 100 再填。", size = 13, color = Muted)
@@ -170,9 +249,8 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean, recognizeFirst: 
         Label("常用份（可选）", bold = true)
         Label("按什么算一份", size = 14, color = Muted)
         ServingChoices(fields["portionLabel"].orEmpty()) { edit("portionLabel", it) }
-        val name = fields["portionLabel"].orEmpty().ifBlank { "份" }
         Line {
-            Label("一${name}多少（$unit）", Modifier.weight(1f), size = 14)
+            Label("一${portionLabel}多少（$unit）", Modifier.weight(1f), size = 14)
             FoodEditorField(fields["portionGrams"].orEmpty(), { edit("portionGrams", it) },
                 "如：50", Modifier.weight(1f), numeric = true)
         }
@@ -183,7 +261,7 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean, recognizeFirst: 
         Line {
             if (image != null) coil.compose.AsyncImage(Uri.parse(image), "封面", preview,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            else if (!removeImage && cover.isNotBlank()) Photo(app,"/foods/$existingId/image?kind=thumb&v=${Uri.encode(cover)}",preview)
+            else if (!removeImage && cover.isNotBlank()) Photo(app, "/foods/$existingId/image?kind=thumb&v=${Uri.encode(cover)}", preview)
             Chip("选封面") { chooseCover() }
             if (image != null || (!removeImage && cover.isNotBlank())) Chip("移除") {
                 image = null
@@ -192,56 +270,79 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean, recognizeFirst: 
         }
     }
     if (!recognizeFirst) recognition()
-    val uncertain = draft.arr("uncertain").texts()
-    val missing = draft.arr("missing").texts()
     @Composable fun Nutrient(key: String, title: String) {
         val energy = key == "kcal"
         val input = fields[key].orEmpty()
         val annotation = when {
             input.isBlank() && key in missing -> "待补"
-            key in uncertain -> "待核对"
+            key in uncertainSet -> "待核对"
             else -> ""
         }
-        Line {
-            Label(if (energy && kj) "热量（千焦）" else title,Modifier.weight(1f),size=14)
-            if (annotation.isNotBlank()) Label(annotation,color=Accent,size=12)
-            FoodEditorField(if (energy && kj) kjValue else input, { value ->
-                if (kj && energy) {
-                    kjValue = value
-                    edit(key, value.foodValue()?.let { (it / 4.184).foodNumber(4) }.orEmpty())
-                } else edit(key,value)
-            }, "—", Modifier.width(108.dp), numeric = true)
-        }
-        val n = input.foodValue()
-        if (n != null && (serving != null || energy)) {
-            val perServing = if (serving != null) "每份 ${(n * serving / 100).foodNumber()}" else ""
-            val equivalent = when {
-                !energy -> ""
-                kj -> "≈ ${n.foodNumber()} 大卡"
-                else -> "≈ ${(n * 4.184).foodNumber()} 千焦"
+        val hintLine = nutrientHintLine(key, input, serving, portionLabel, energy && kj)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Line {
+                Label(if (energy && kj) "热量（千焦）" else title, Modifier.weight(1f), size = 14)
+                if (annotation.isNotBlank()) Label(annotation, color = Accent, size = 12)
+                FoodEditorField(if (energy && kj) kjValue else input, { value ->
+                    if (kj && energy) {
+                        kjValue = value
+                        edit(key, value.foodValue()?.let { (it / KjPerKcal).foodNumber(4) }.orEmpty())
+                    } else edit(key, value)
+                }, "—", Modifier.width(108.dp), numeric = true)
             }
-            Label(listOf(equivalent,perServing).filter(String::isNotBlank).joinToString(" · "), size = 12, color = Muted)
+            if (hintLine.isNotBlank()) {
+                androidx.compose.material3.Text(
+                    hintLine,
+                    Modifier.fillMaxWidth(),
+                    color = Muted,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.End
+                )
+            }
         }
     }
     Glass {
         Line {
             Label("每 100$unit 营养", Modifier.weight(1f), bold = true)
-            Chip(if (kj) "切换大卡" else "切换千焦") {
-                kj = !kj
-                kjValue = fields["kcal"]?.foodValue()?.let { (it * 4.184).foodNumber(2) }.orEmpty()
+            OptionPill("大卡", !kj) {
+                if (kj) {
+                    kj = false
+                    kjValue = ""
+                }
+            }
+            OptionPill("千焦", kj) {
+                if (!kj) {
+                    kj = true
+                    kjValue = fields["kcal"]?.foodValue()?.let { (it * KjPerKcal).foodNumber(2) }.orEmpty()
+                }
             }
         }
-        nutrientLabels.forEach { (key,label) -> Nutrient(key,label) }
+        nutrientLabels.forEach { (key, label) -> Nutrient(key, label) }
     }
     (nutrientGroups + ("升糖指数" to mapOf("gi" to "GI"))).forEach { (group, entries) ->
-        val used = entries.keys.count { !fields[it].isNullOrEmpty() }
-        var expanded by rememberSaveable(group) { mutableStateOf(false) }
+        val used = entries.keys.count { !fields[it].isNullOrBlank() }
+        val hasUncertain = entries.keys.any { it in uncertainSet }
+        val isGi = group == "升糖指数"
+        var expanded by rememberSaveable(group) {
+            mutableStateOf(shouldExpandNutrientGroup(group, entries, fields, uncertainSet))
+        }
+        LaunchedEffect(draftRaw) {
+            if (draftRaw.isNotEmpty() && shouldExpandNutrientGroup(group, entries, fields, uncertainSet)) {
+                expanded = true
+            }
+        }
+        val stateText = when {
+            isGi && used > 0 -> "已填 ${fields["gi"].orEmpty()}"
+            isGi -> "选填 · 未填"
+            hasUncertain && !expanded -> "选填 · $used · 待核对"
+            else -> "选填 · $used"
+        }
         Glass {
             Line(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
-                Label(group,Modifier.weight(1f),bold = true)
-                Label("选填 · $used  ${if (expanded) "⌃" else "⌄"}",color = Muted)
+                Label(group, Modifier.weight(1f), bold = true)
+                Label("$stateText  ${if (expanded) "⌃" else "⌄"}", color = if (hasUncertain && !expanded) Accent else Muted)
             }
-            if (expanded) entries.forEach { (key,title) -> Nutrient(key,title) }
+            if (expanded) entries.forEach { (key, title) -> Nutrient(key, title) }
         }
     }
     fun save(body: Obj) {
@@ -251,11 +352,11 @@ private fun FoodForm(app: FitApp, existing: Obj, copy: Boolean, recognizeFirst: 
         val shouldDelete = removeImage && !creating && cover.isNotBlank()
         app.run {
             try {
-                val result = if (creating) app.post("/foods",body) else app.put("/foods/$existingId",body)
+                val result = if (creating) app.post("/foods", body) else app.put("/foods/$existingId", body)
                 val newId = (result as Obj).getLong("id")
                 // The food is committed already. A failed image operation must not resend the create.
                 app.back()
-                if (next != null) app.upload("/foods/$newId/image",next,"食物封面",group = "cover-$newId") {}
+                if (next != null) app.upload("/foods/$newId/image", next, "食物封面", group = "cover-$newId") {}
                 else if (shouldDelete) app.delete("/foods/$newId/image")
                 app.toast("食物已保存")
             } finally { saving = false }

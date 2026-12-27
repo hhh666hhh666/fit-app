@@ -1,22 +1,93 @@
 package com.fitapp.nativeapp
 
-import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
+
+internal data class ComboSummary(val itemCount: Int, val deletedCount: Int, val kcalText: String)
+
+internal fun comboSummary(c: Obj): ComboSummary {
+    val rows = c.arr("items").objects()
+    return ComboSummary(
+        itemCount = rows.size,
+        deletedCount = rows.count { it.isNull("foodId") },
+        kcalText = "${c.amount("totalKcal", 0)} 大卡"
+    )
+}
+
+internal fun comboDefaultGrams(food: Obj): Double =
+    food.optDouble("portionGrams").takeIf { it.isFinite() && it > 0 } ?: 100.0
+
+internal fun comboDraftSnapshot(name: String, items: List<Obj>): String {
+    val rows = Arr()
+    items.forEach { row ->
+        val id = if (row.isNull("foodId")) -1L else row.optLong("foodId")
+        val rawGrams = row.str("grams").trim()
+        val normalizedGrams = rawGrams.foodValue()?.foodNumber() ?: rawGrams
+        rows.put(Arr().apply {
+            put(id)
+            put(normalizedGrams)
+        })
+    }
+    return Arr().apply {
+        put(name.trim())
+        put(rows)
+    }.toString()
+}
+
+internal data class ComboDuplicateMerge(
+    val foodId: Long,
+    val foodName: String,
+    val unit: String,
+    val existingGrams: Double?,
+    val addedGrams: Double,
+    val mergedGrams: Double?
+)
+
+internal fun findComboDuplicate(items: List<Obj>, food: Obj): ComboDuplicateMerge? {
+    val fid = food.optLong("id")
+    if (fid <= 0L) return null
+    val matches = items.filter { !it.isNull("foodId") && it.optLong("foodId") == fid }
+    if (matches.isEmpty()) return null
+    val parsed = matches.map { portionWeight(it.str("grams"), false, 0.0) }
+    val existingTotal = if (parsed.all { it != null }) parsed.filterNotNull().sum() else null
+    val added = comboDefaultGrams(food)
+    val merged = existingTotal?.let {
+        (it + added).foodNumber().toDoubleOrNull()?.takeIf { sum -> sum in 0.01..9999.99 }
+    }
+    return ComboDuplicateMerge(
+        foodId = fid,
+        foodName = food.str("name").ifBlank { matches.first().str("foodName") },
+        unit = food.foodUnit(),
+        existingGrams = existingTotal,
+        addedGrams = added,
+        mergedGrams = merged
+    )
+}
+
+internal fun mergeComboItem(items: List<Obj>, foodId: Long, mergedGrams: Double): List<Obj> {
+    var replaced = false
+    val result = mutableListOf<Obj>()
+    for (row in items) {
+        if (!row.isNull("foodId") && row.optLong("foodId") == foodId) {
+            if (!replaced) {
+                result.add(Obj(row.toString()).put("grams", mergedGrams))
+                replaced = true
+            }
+        } else {
+            result.add(row)
+        }
+    }
+    return result
+}
 
 @Composable
 internal fun ComboContents(c: Obj) {
     c.arr("items").objects().forEach { item ->
         Line {
-            Label(item.str("foodName"),Modifier.weight(1f))
-            Label(if (item.isNull("foodId")) "来源已删除" else "${item.amount("grams")}${item.foodUnit()}", color=Muted)
+            Label(item.str("foodName"), Modifier.weight(1f))
+            Label(if (item.isNull("foodId")) "来源已删除" else "${item.amount("grams")}${item.foodUnit()}", color = Muted)
         }
     }
 }
@@ -28,49 +99,119 @@ internal fun ComboEditor(app: FitApp, existing: Obj, close: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var pick by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var pendingMerge by remember { mutableStateOf<ComboDuplicateMerge?>(null) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var sheetVersion by remember { mutableIntStateOf(0) }
     val id = existing.optLong("id")
-    Sheet(if (id>0) "编辑组合" else "新组合",close) {
-        Field(title,{title=it.take(64)},"组合名，例如「工作日早餐」")
-        items.forEachIndexed { index, it ->
-            FoodRule()
-            Line {
-                Label(it.str("foodName"),Modifier.weight(1f))
-                Chip("移除") { items = items.filterIndexed { i,_ -> i != index } }
-            }
-            if (it.isNull("foodId")) Label("已下架，请先移除",color=Danger)
-            else Line {
-                Field(it.str("grams"),{ n ->
-                    items = items.mapIndexed { i, row -> if (i == index) Obj(row.toString()).put("grams",n) else row }
-                },"份量",Modifier.weight(1f), numeric=true)
-                Label(it.foodUnit())
-            }
+    val initialSnapshot = remember(existing) {
+        comboDraftSnapshot(existing.str("name"), existing.arr("items").objects())
+    }
+    val dirty = remember(title, items, initialSnapshot) {
+        comboDraftSnapshot(title, items) != initialSnapshot
+    }
+    fun requestClose() {
+        if (saving) {
+            sheetVersion++
+            return
         }
-        Chip(if (pick) "收起" else "＋ 添加食物") { pick = !pick }
-        if (pick) {
-            Field(query,{query=it},"搜索食物")
-            FoodSearch(app,query) { food ->
-                val fid = food.getLong("id")
-                if (items.any { it.optLong("foodId") == fid }) app.toast("已在组合中，请直接修改份量")
-                else {
-                    items = items + json("foodId" to fid,"foodName" to food.str("name"),"unit" to food.foodUnit(),
-                        "grams" to food.optDouble("portionGrams",100.0))
-                    pick=false
-                    query=""
+        if (dirty) confirmDiscard = true else close()
+    }
+    key(sheetVersion) {
+        Sheet(if (id > 0) "编辑组合" else "新组合", ::requestClose) {
+            Field(title, { title = it.take(64) }, "组合名，例如「工作日早餐」", enabled = !saving)
+            items.forEachIndexed { index, it ->
+                FoodRule()
+                Line {
+                    Label(it.str("foodName"), Modifier.weight(1f))
+                    if (!saving) Chip("移除") { items = items.filterIndexed { i, _ -> i != index } }
+                }
+                if (it.isNull("foodId")) Label("已下架，请先移除", color = Danger)
+                else Line {
+                    Field(it.str("grams"), { n ->
+                        items = items.mapIndexed { i, row -> if (i == index) Obj(row.toString()).put("grams", n) else row }
+                    }, "份量", Modifier.weight(1f), numeric = true, enabled = !saving)
+                    Label(it.foodUnit())
+                }
+            }
+            if (!saving) Chip(if (pick) "收起" else "＋ 添加食物") { pick = !pick }
+            if (pick && !saving) {
+                Field(query, { query = it }, "搜索食物")
+                FoodSearch(app, query) { food ->
+                    val fid = food.optLong("id")
+                    if (fid <= 0L) return@FoodSearch
+                    val dup = findComboDuplicate(items, food)
+                    if (dup != null) {
+                        when {
+                            dup.existingGrams == null -> app.toast("「${dup.foodName}」已在组合中，请先填写有效份量")
+                            dup.mergedGrams == null -> app.toast("合并后超过 9999.99${dup.unit}，请直接修改份量")
+                            else -> pendingMerge = dup
+                        }
+                    } else {
+                        items = items + json(
+                            "foodId" to fid,
+                            "foodName" to food.str("name"),
+                            "unit" to food.foodUnit(),
+                            "grams" to comboDefaultGrams(food)
+                        )
+                        pick = false
+                        query = ""
+                    }
+                }
+            }
+            val ready = items.isNotEmpty() && items.all {
+                it.optLong("foodId") > 0 && portionWeight(it.str("grams"), false, 0.0) != null
+            }
+            Action("保存组合", Modifier.fillMaxWidth(), !saving && title.isNotBlank() && ready) {
+                if (saving) return@Action
+                val payloadItems = items.map { row ->
+                    val weight = portionWeight(row.str("grams"), false, 0.0) ?: run {
+                        app.toast("请核对「${row.str("foodName")}」的份量")
+                        return@Action
+                    }
+                    json("foodId" to row.getLong("foodId"), "grams" to weight)
+                }
+                saving = true
+                val body = json("name" to title.trim(), "items" to Arr(payloadItems))
+                app.run {
+                    try {
+                        if (id > 0) app.put("/combos/$id", body) else app.post("/combos", body)
+                        close()
+                    } finally { saving = false }
                 }
             }
         }
-        val ready = items.isNotEmpty() && items.all {
-            it.optLong("foodId")>0 && portionWeight(it.str("grams"), false,0.0)!=null
+    }
+    pendingMerge?.let { merge ->
+        val existingText = merge.existingGrams?.foodNumber().orEmpty()
+        val addedText = merge.addedGrams.foodNumber()
+        val mergedGrams = merge.mergedGrams ?: return@let
+        val mergedText = mergedGrams.foodNumber()
+        Confirm(
+            "合并重复食物",
+            "「${merge.foodName}」已在组合中，当前 $existingText${merge.unit}。确认后将再加入 $addedText${merge.unit}，合并为 $mergedText${merge.unit}。",
+            { pendingMerge = null },
+            "合并份量"
+        ) {
+            items = mergeComboItem(items, merge.foodId, mergedGrams)
+            pendingMerge = null
+            pick = false
+            query = ""
         }
-        Action("保存组合",Modifier.fillMaxWidth(), !saving && title.isNotBlank() && ready) {
-            saving=true
-            val body = json("name" to title.trim(),"items" to Arr(items.map { it.ingredient() }))
-            app.run {
-                try {
-                    if (id>0) app.put("/combos/$id",body) else app.post("/combos",body)
-                    close()
-                } finally { saving=false }
-            }
+    }
+    if (confirmDiscard) {
+        Confirm(
+            "放弃未保存的改动？",
+            "组合内容尚未保存，关闭后修改将丢失。",
+            {
+                confirmDiscard = false
+                // 手势或遮罩关闭会先隐藏 Material 弹层，继续编辑时重新挂载并保留外侧草稿。
+                sheetVersion++
+            },
+            "放弃",
+            true
+        ) {
+            confirmDiscard = false
+            close()
         }
     }
 }

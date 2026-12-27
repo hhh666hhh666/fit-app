@@ -110,7 +110,7 @@ internal fun FoodCatalog(
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 36.dp)) {
             item(key = "tools") {
                 PageHeader("食物库", true, app::back) {
-                    Chip("＋ 新增") { app.go("food-edit") }
+                    FoodCreateButton("＋ 新增") { app.go("food-edit") }
                 }
                 Column(card.padding(top = 4.dp, bottom = 14.dp), Arrangement.spacedBy(14.dp)) {
                     Segments(listOf("食物", "组合"), 0, Modifier.fillMaxWidth()) {

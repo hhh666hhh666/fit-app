@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -17,6 +18,81 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import kotlinx.coroutines.CancellationException
+
+internal const val ExportPreviewLimit = 4096
+
+internal data class ExportPreview(
+    val preview: String,
+    val truncated: Boolean,
+    val totalChars: Int,
+    val previewChars: Int
+)
+
+internal fun buildExportPreview(text: String, maxChars: Int = ExportPreviewLimit): ExportPreview {
+    val limit = maxChars.coerceAtLeast(0)
+    val truncated = text.length > limit
+    val end = if (truncated && limit > 0 && text[limit - 1].isHighSurrogate()) limit - 1 else limit
+    val preview = if (truncated) text.take(end) else text
+    return ExportPreview(preview, truncated, text.length, preview.length)
+}
+
+internal data class ImportFailure(val name: String, val reason: String)
+
+internal data class ImportSummary(
+    val imported: Int,
+    val skipped: List<String>,
+    val failed: List<ImportFailure>
+) {
+    val summaryText: String get() = "成功 $imported 项 · 跳过 ${skipped.size} 项 · 失败 ${failed.size} 项"
+    val shouldKeepInput: Boolean get() = failed.isNotEmpty()
+    val failedText: String get() = failed.joinToString("\n") { "${it.name}：${it.reason}" }
+}
+
+internal fun parseFoodImportResult(result: Obj): ImportSummary {
+    // 仅当响应合同完整时才允许清空原始输入，格式异常不能当作 0 条失败。
+    require(result.opt("imported") is Number && result.optInt("imported", -1) >= 0 &&
+        result.optJSONArray("failed") != null && result.optJSONArray("skipped") != null) {
+        "导入结果不完整，已保留原文。请先核对食物库。"
+    }
+    val rawFailed = result.arr("failed")
+    val failed = List(rawFailed.length()) { i ->
+        val row = rawFailed.optJSONObject(i)
+        ImportFailure(
+            name = row?.str("name").orEmpty().trim().ifBlank { "（未命名）" },
+            reason = row?.str("reason").orEmpty().trim().ifBlank { "未知原因" }
+        )
+    }
+    return ImportSummary(
+        imported = result.optInt("imported").coerceAtLeast(0),
+        skipped = result.arr("skipped").texts(),
+        failed = failed
+    )
+}
+
+internal enum class FoodDetailFailure { NOT_FOUND, TEMPORARY }
+
+internal fun classifyFoodDetailError(error: Throwable): FoodDetailFailure =
+    if (error is ApiError && error.code == 404) FoodDetailFailure.NOT_FOUND
+    else FoodDetailFailure.TEMPORARY
+
+internal fun foodDetailServingText(grams: Double?, unit: String): String = when {
+    grams == null -> "请选择有效份量"
+    grams == 100.0 -> "以下数值为每 100$unit（原始基准）"
+    else -> "试算预览：以下数值按 ${grams.foodNumber()}$unit 折算（原始基准：每 100$unit）"
+}
+
+@Composable
+internal fun FoodCreateButton(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 38.dp).clip(CircleShape).background(Ember)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Label(label, size = 14, color = Surface, bold = true)
+    }
+}
 
 @Composable
 internal fun FoodLibrary(app: FitApp) {
@@ -25,34 +101,51 @@ internal fun FoodLibrary(app: FitApp) {
     var dialog by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<Obj?>(null) }
     var combo by remember { mutableStateOf<Obj?>(null) }
+    var expandedComboId by rememberSaveable { mutableStateOf<Long?>(null) }
     val foods = androidx.compose.foundation.lazy.rememberLazyListState()
     if (!combos) {
         FoodCatalog(app, foods, query, { query = it }, { combos = true }, { dialog = it })
     } else {
         Page(app, "食物组合", restoreList = true, actions = {
-            Chip("＋ 新建") { combo = Obj() }
+            FoodCreateButton("＋ 新建") { combo = Obj() }
         }) {
             Segments(listOf("食物", "组合"), 1, Modifier.fillMaxWidth()) { combos = it == 1 }
-            NutritionLoad(app,"combos",request = { (app.get("/combos") as Arr).objects() }) { rows ->
+            NutritionLoad(app, "combos", request = { (app.get("/combos") as Arr).objects() }) { rows ->
                 if (rows.isEmpty()) EmptyCard("还没有组合", "点右上角「新建」，或在记录一餐时点「存为组合」。")
                 rows.forEach { c ->
+                    val cid = c.optLong("id")
+                    val expanded = expandedComboId == cid
+                    val summary = comboSummary(c)
+                    val meta = buildString {
+                        append("${summary.itemCount} 项")
+                        if (summary.deletedCount > 0) append(" · 含 ${summary.deletedCount} 项已删")
+                    }
                     Glass {
-                        Line {
-                            Label(c.str("name"),Modifier.weight(1f),bold = true)
-                            Num("${c.amount("totalKcal",0)} 大卡",size=16)
+                        Line(Modifier.fillMaxWidth().clickable {
+                            expandedComboId = if (expanded) null else cid
+                        }) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Label(c.str("name"), bold = true)
+                                Label(meta, size = 12, color = if (summary.deletedCount > 0) Danger else Muted)
+                            }
+                            Num(summary.kcalText, size = 15)
+                            Label(if (expanded) "⌃" else "⌄", size = 14, color = Muted)
                         }
-                        ComboContents(c)
-                        Line {
-                            Chip("编辑") { combo = c }
-                            Chip("删除") { deleting = c }
+                        if (expanded) {
+                            FoodRule()
+                            ComboContents(c)
+                            Line {
+                                Chip("编辑") { combo = c }
+                                Chip("删除") { deleting = c }
+                            }
                         }
                     }
                 }
             }
-            Label("组合包含多种食物和各自的固定克数。记餐时可以整份加入，修改组合不影响已保存的记录。", size=13, color=Muted)
+            Label("点开组合查看明细与操作。组合包含多种食物和各自的固定克数，修改组合不影响已保存的记录。", size = 13, color = Muted)
         }
     }
-    if (dialog.isNotEmpty()) DataExchange(app,dialog) { dialog = "" }
+    if (dialog.isNotEmpty()) DataExchange(app, dialog) { dialog = "" }
     deleting?.let { target ->
         Confirm("删除组合", "删除「${target.str("name")}」后无法恢复，已记的饮食不受影响。",
             { deleting = null }, "删除", true) {
@@ -60,7 +153,7 @@ internal fun FoodLibrary(app: FitApp) {
             app.run { app.delete("/combos/${target.getLong("id")}") }
         }
     }
-    combo?.let { ComboEditor(app,it) { combo = null } }
+    combo?.let { ComboEditor(app, it) { combo = null } }
 }
 
 @Composable
@@ -89,34 +182,75 @@ internal fun FoodSearch(app: FitApp, query: String, choose: (Obj) -> Unit) {
 @Composable
 private fun DataExchange(app: FitApp, mode: String, close: () -> Unit) {
     val clipboard = LocalClipboardManager.current
-    Sheet("$mode 自建食物",close) {
+    Sheet("$mode 自建食物", close) {
         if (mode == "导出") {
-            NutritionLoad(app,"export",request = { (app.get("/foods/export") as Arr).toString(2) }) { text ->
-                Label("仅包含自建食物的营养信息，不含图片。")
-                Action("复制全部 JSON") {
-                    clipboard.setText(AnnotatedString(text))
-                    app.toast("已复制")
+            NutritionLoad(app, "export", request = { (app.get("/foods/export") as Arr).toString(2) }) { text ->
+                if (text.trim() == "[]") {
+                    EmptyCard("还没有可导出的自建食物", "先新建或导入自建食物后再导出备份。")
+                } else {
+                    val exportPreview = remember(text) { buildExportPreview(text) }
+                    Label("仅包含自建食物的营养信息，不含图片。", color = Muted, size = 13)
+                    Action("复制全部 JSON", Modifier.fillMaxWidth()) {
+                        clipboard.setText(AnnotatedString(text))
+                        app.toast("已复制全部 JSON（共 ${exportPreview.totalChars} 字）")
+                    }
+                    if (exportPreview.truncated) {
+                        Label(
+                            "预览已截断（仅显示前 ${exportPreview.previewChars} / ${exportPreview.totalChars} 字）。请使用上方「复制全部 JSON」获取完整备份。",
+                            color = Accent,
+                            size = 13,
+                            bold = true
+                        )
+                    }
+                    SelectionContainer { Label(exportPreview.preview, size = 12) }
+                    if (exportPreview.truncated) {
+                        Label("…（预览已截断）", color = Muted, size = 12)
+                    }
                 }
-                SelectionContainer { Label(text.take(4096) + if (text.length > 4096) "\n…（仅截取预览）" else "", size = 12) }
             }
         } else {
             var input by remember { mutableStateOf("") }
             var loading by remember { mutableStateOf(false) }
-            var output by remember { mutableStateOf<Obj?>(null) }
-            Field(input,{input = it},"粘贴自建食物 JSON",Modifier.fillMaxWidth().height(168.dp),singleLine=false)
-            Action("确认导入", enabled = !loading && input.isNotBlank()) {
+            var output by remember { mutableStateOf<ImportSummary?>(null) }
+            Field(input, { input = it }, "粘贴自建食物 JSON", Modifier.fillMaxWidth().height(168.dp), singleLine = false)
+            Action("确认导入", Modifier.fillMaxWidth(), enabled = !loading && input.isNotBlank()) {
+                if (loading) return@Action
+                val submitted = input
                 loading = true
+                output = null
                 app.run {
                     try {
-                        output = app.post("/foods/import",json("text" to input)) as Obj
-                        input = ""
+                        val result = app.post("/foods/import", json("text" to submitted)) as? Obj
+                        val summary = parseFoodImportResult(result ?: Obj())
+                        output = summary
+                        if (!summary.shouldKeepInput && input == submitted) input = ""
                     } finally { loading = false }
                 }
             }
-            output?.let { result ->
-                Label("已导入 ${result.optInt("imported")} 项 · 跳过 ${result.arr("skipped").length()} 项")
-                if (result.arr("skipped").length() > 0) Label(result.arr("skipped").texts().joinToString("、"),color=Muted)
-                result.arr("failed").objects().forEach { Label("${it.str("name")} · ${it.str("reason")}",color = Danger) }
+            output?.let { summary ->
+                Label(summary.summaryText, bold = true)
+                if (summary.shouldKeepInput) {
+                    Label("请核对原 JSON，修正后只重新导入失败项。", size = 12, color = Muted)
+                }
+                if (summary.skipped.isNotEmpty()) {
+                    Label("跳过（同名）：" + summary.skipped.joinToString("、"), size = 13, color = Muted)
+                }
+                if (summary.failed.isNotEmpty()) {
+                    Line {
+                        Label("失败明细（${summary.failed.size}）", Modifier.weight(1f), color = Danger, bold = true)
+                        Chip("复制原因") {
+                            clipboard.setText(AnnotatedString(summary.failedText))
+                            app.toast("已复制失败项和原因")
+                        }
+                    }
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            summary.failed.forEachIndexed { index, item ->
+                                Label("${index + 1}. ${item.name} · ${item.reason}", size = 13, color = Danger)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -157,6 +291,7 @@ internal fun FoodDetailFavoriteButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FoodDetailHeroCard(
     name: String,
@@ -170,25 +305,36 @@ internal fun FoodDetailHeroCard(
     cooking: String = ""
 ) {
     Glass(modifier.testTag("food_detail_hero"), verticalInset = CardInset) {
-        if (archived) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Label(name, Modifier.weight(1f, fill = false), size = 20, bold = true)
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Label(name, Modifier.align(Alignment.CenterVertically), size = 20, bold = true)
+            if (cooking.isNotBlank()) {
+                val badgeBg = if (cooking == "生重") Tint else Wash
+                val badgeFg = if (cooking == "生重") Ink else Deep
                 Box(
-                    Modifier.clip(CircleShape)
+                    Modifier.align(Alignment.CenterVertically)
+                        .testTag("food_detail_cook_badge")
+                        .clip(CircleShape)
+                        .background(badgeBg)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Label(cooking, size = 11, color = badgeFg, bold = true)
+                }
+            }
+            if (archived) {
+                Box(
+                    Modifier.align(Alignment.CenterVertically)
+                        .clip(CircleShape)
                         .background(Tint)
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Label("已下架", size = 11, color = Muted)
                 }
             }
-        } else {
-            Label(name, size = 20, bold = true)
         }
-        if (cooking.isNotBlank()) Label(cooking, size = 12, color = Muted, bold = true)
         Label(if (preset) "来源：系统预置（只读）" else "来源：自定义", size = 12, color = Muted)
         if (aliases.isNotEmpty()) Label("别名 · ${aliases.joinToString("、")}", size = 12, color = Muted)
         if (category.isNotBlank()) Label(category, size = 12, color = Muted)
@@ -262,7 +408,20 @@ internal fun FoodDetailConverterCard(
             .padding(horizontal = CardInset, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Label("营养换算", size = 15, bold = true)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Label("营养换算", size = 15, bold = true)
+            Box(
+                Modifier.clip(CircleShape)
+                    .background(Tint)
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Label("试算", size = 11, color = Muted, bold = true)
+            }
+        }
+        Label("只换算本页营养数值，不会修改食物。原始基准为每 100$unit。", size = 12, color = Muted)
         servingDescription?.let { Label(it, size = 13, color = Muted) }
         if (stacked) {
             Field(raw, onRawChange, "份量", Modifier.fillMaxWidth(), numeric = true)
@@ -414,14 +573,47 @@ internal fun FoodDetail(app: FitApp, id: Long) {
     var viewed by rememberSaveable(id) { mutableStateOf(false) }
     var raw by rememberSaveable(id) { mutableStateOf("100") }
     var portions by rememberSaveable(id) { mutableStateOf(false) }
-    LaunchedEffect(id) {
-        if (!viewed) {
-            viewed = true
-            app.run { app.post("/foods/$id/view") }
-        }
-    }
     var favorite by remember(id) { mutableStateOf<Boolean?>(null) }
     var updating by remember { mutableStateOf(false) }
+    var foodState by remember(app, id) { mutableStateOf<Obj?>(null) }
+    var failure by remember(app, id) {
+        mutableStateOf<Pair<FoodDetailFailure, String>?>(
+            if (id <= 0L) FoodDetailFailure.NOT_FOUND to "食物不存在" else null
+        )
+    }
+    var retry by remember(app, id) { mutableIntStateOf(0) }
+    LaunchedEffect(app, app.revision, id, retry) {
+        if (id <= 0L) {
+            foodState = null
+            failure = FoodDetailFailure.NOT_FOUND to "食物不存在"
+            return@LaunchedEffect
+        }
+        failure = null
+        try {
+            val loaded = app.get("/foods/$id") as Obj
+            foodState = loaded
+            favorite = loaded.optBoolean("favorite")
+            if (!viewed) {
+                viewed = true
+                app.run { app.post("/foods/$id/view") }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val kind = classifyFoodDetailError(e)
+            if (kind == FoodDetailFailure.NOT_FOUND) {
+                foodState = null
+                favorite = null
+            }
+            val message = if (e is ApiError) e.message else "食物详情暂时无法读取"
+            failure = kind to message
+        }
+    }
+    fun returnToLibrary() {
+        val prev = app.stack.getOrNull(app.stack.lastIndex - 1)
+        app.back()
+        if (prev?.route != "foods") app.go("foods")
+    }
     Page(app, "食物详情", headerGap = 8.dp, contentBottom = 32.dp, actions = {
         favorite?.let { starred ->
             FoodDetailFavoriteButton(starred, enabled = !updating) {
@@ -437,7 +629,29 @@ internal fun FoodDetail(app: FitApp, id: Long) {
             }
         }
     }) {
-        NutritionLoad(app, id, request = { app.get("/foods/$id") as Obj }) { food ->
+        val currentError = failure
+        val food = foodState
+        if (food == null && currentError == null) {
+            LoadingListSection()
+            Label("正在加载…", color = Muted)
+        } else if (currentError?.first == FoodDetailFailure.NOT_FOUND) {
+            Glass {
+                Label("食物不存在或已删除", size = 17, bold = true)
+                Label("该食物可能已被删除或移除，历史饮食记录仍会保留当时的营养信息。", size = 13, color = Muted)
+                Action("返回食物库", Modifier.fillMaxWidth()) { returnToLibrary() }
+            }
+        } else if (food == null && currentError != null) {
+            Glass {
+                Label(currentError.second, color = Danger)
+                Chip("重试") { retry++ }
+            }
+        } else if (food != null) {
+            if (currentError != null) {
+                Line {
+                    Label(currentError.second, Modifier.weight(1f), color = Danger)
+                    Chip("重试") { retry++ }
+                }
+            }
             val preset = food.optBoolean("preset")
             val archived = food.optBoolean("archived")
             val unit = food.foodUnit()
@@ -458,13 +672,12 @@ internal fun FoodDetail(app: FitApp, id: Long) {
                     present.map { (key, title) -> FoodDetailMetric(title, metricValue(key)) }
                 )
             }
-            LaunchedEffect(food) { favorite = food.optBoolean("favorite") }
             FoodDetailContent(
                 name = name,
                 preset = preset,
                 archived = archived,
                 category = food.str("category"),
-                servingText = if (grams == null) "请选择有效份量" else "以下数值为每 ${grams.foodNumber()}$unit",
+                servingText = foodDetailServingText(grams, unit),
                 referenceNote = name.endsWith('*'),
                 aliases = food.arr("aliases").texts(),
                 cooking = food.cookLabel(),

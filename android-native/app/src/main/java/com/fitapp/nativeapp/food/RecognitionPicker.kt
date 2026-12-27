@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 internal fun RecognitionPicker(
     app: FitApp, group: String, meal: Boolean,
     cancel: (() -> Unit)? = null, enabled: Boolean = true,
+    onPickCancelled: ((hasHint: Boolean) -> Unit)? = null,
     recognized: (Uri, String, Obj) -> Unit
 ) {
     var hint by rememberSaveable { mutableStateOf("") }
@@ -29,7 +30,9 @@ internal fun RecognitionPicker(
     val freshCallback by rememberUpdatedState(recognized)
     val pick = rememberPickImage(app) { uris ->
         val source = uris.firstOrNull()
-        if (source != null && enabled && !app.queued(group)) {
+        if (source == null) {
+            onPickCancelled?.invoke(hint.isNotBlank())
+        } else if (enabled && !app.queued(group)) {
             val message = hint.trim()
             if (message.isNotBlank()) {
                 app.setPref("recognitionHints",Arr((listOf(message) + previous).distinct().take(5)).toString())

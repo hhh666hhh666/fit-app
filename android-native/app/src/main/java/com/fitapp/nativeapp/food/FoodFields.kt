@@ -54,6 +54,133 @@ internal val nutrientGroups = linkedMapOf(
 )
 internal val extraNutrients = nutrientGroups.values.flatMap { it.keys } + "gi"
 
+internal const val KjPerKcal = 4.184
+
+private val unitParens = Regex("""[（(]([^（）()]+)[）)]\s*$""")
+
+internal fun foodFieldLabel(key: String): String = when (key) {
+    "name" -> "食物名称"
+    "gi" -> "GI"
+    else -> nutrientLabels[key]
+        ?: nutrientGroups.values.firstNotNullOfOrNull { it[key] }
+        ?: key
+}
+
+internal fun nutrientDisplayUnit(key: String): String {
+    if (key == "kcal") return "大卡"
+    val label = nutrientLabels[key] ?: nutrientGroups.values.firstNotNullOfOrNull { it[key] } ?: return ""
+    return unitParens.find(label)?.groupValues?.get(1)?.trim().orEmpty()
+}
+
+internal fun nutrientHintLine(
+    key: String,
+    input: String,
+    portionGrams: Double?,
+    portionName: String,
+    kjMode: Boolean
+): String {
+    // GI 是无量纲指数，改变份量不能按克数等比例缩放。
+    if (key == "gi") return ""
+    val value = input.foodValue() ?: return ""
+    val energy = key == "kcal"
+    val servingLabel = portionName.trim().ifBlank { "份" }
+    val unit = nutrientDisplayUnit(key)
+    val equivalent = when {
+        !energy -> ""
+        kjMode -> "≈ ${value.foodNumber()} 大卡"
+        else -> "≈ ${(value * KjPerKcal).foodNumber()} 千焦"
+    }
+    val perServing = if (portionGrams != null && portionGrams > 0) {
+        val amount = (value * portionGrams / 100.0).foodNumber()
+        if (unit.isNotEmpty()) "每$servingLabel $amount $unit" else "每$servingLabel $amount"
+    } else ""
+    return listOf(equivalent, perServing).filter(String::isNotBlank).joinToString(" · ")
+}
+
+internal fun shouldExpandNutrientGroup(
+    group: String,
+    entries: Map<String, String>,
+    fields: Map<String, String>,
+    uncertainKeys: Set<String> = emptySet()
+): Boolean {
+    if (entries.keys.any { it in uncertainKeys }) return true
+    return group == "升糖指数" && entries.keys.any { !fields[it].isNullOrBlank() }
+}
+
+internal fun foodEditorTitle(id: Long, arg: String, hasDraft: Boolean = false): String = when {
+    arg == "copy" -> "复制为自定义"
+    id > 0 -> "编辑食物"
+    arg == "recognize" && hasDraft -> "确认识别结果"
+    arg == "recognize" -> "拍照识别"
+    else -> "新增食物"
+}
+
+internal data class RecognitionSummary(
+    val missingLabels: List<String>,
+    val uncertainLabels: List<String>
+)
+
+internal fun recognitionSummary(
+    draft: Obj, fields: Map<String, String>, checked: Set<String> = emptySet()
+): RecognitionSummary {
+    val missingKeys = draft.arr("missing").texts().filter { fields[it].isNullOrBlank() }.distinct()
+    val missingSet = missingKeys.toSet()
+    val uncertainKeys = draft.arr("uncertain").texts().distinct().filterNot { it in missingSet || it in checked }
+    return RecognitionSummary(
+        missingLabels = missingKeys.map(::foodFieldLabel),
+        uncertainLabels = uncertainKeys.map(::foodFieldLabel)
+    )
+}
+
+internal data class DuplicateFoodAction(
+    val id: Long,
+    val name: String,
+    val preset: Boolean?,
+    val message: String,
+    val primaryLabel: String,
+    val primaryRoute: String,
+    val primaryArg: String
+)
+
+internal fun duplicateFoodAction(
+    dupId: Long,
+    dupName: String,
+    currentName: String,
+    preset: Boolean?
+): DuplicateFoodAction? {
+    val targetName = dupName.trim()
+    if (dupId <= 0L || targetName.isEmpty() || currentName.trim() != targetName) return null
+    return when (preset) {
+        true -> DuplicateFoodAction(
+            id = dupId,
+            name = targetName,
+            preset = true,
+            message = "已有同名预置食物「$targetName」，预置项只读，可查看或复制后编辑。",
+            primaryLabel = "复制后编辑",
+            primaryRoute = "food-edit",
+            primaryArg = "copy"
+        )
+        false -> DuplicateFoodAction(
+            id = dupId,
+            name = targetName,
+            preset = false,
+            message = "已有同名食物「$targetName」，建议查看或直接修改已有条目，避免重复创建。",
+            primaryLabel = "直接编辑",
+            primaryRoute = "food-edit",
+            primaryArg = ""
+        )
+        null -> DuplicateFoodAction(
+            id = dupId,
+            name = targetName,
+            preset = null,
+            message = "已有同名食物「$targetName」，建议先查看已有条目或改名后再保存。",
+            primaryLabel = "查看已有食物",
+            primaryRoute = "food-detail",
+            primaryArg = ""
+        )
+    }
+}
+
 internal fun foodWritePayload(fields: Map<String, String>, sourceId: Long? = null): Obj {
     val name = fields["name"].orEmpty().trim()
     require(name.length in 1..64) { "请填写 1 至 64 字的食物名称" }

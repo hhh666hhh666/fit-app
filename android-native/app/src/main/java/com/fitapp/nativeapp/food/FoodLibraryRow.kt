@@ -70,7 +70,7 @@ internal fun FoodLibraryRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FoodThumb(app, food, temporary, onAdd != null)
+        FoodThumb(app, food, temporary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.25.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(name, Modifier.weight(1f, fill = false), color = Ink,
@@ -137,7 +137,7 @@ private fun Obj.matchingAlias(query: String): String? {
 }
 
 @Composable
-private fun FoodThumb(app: FitApp, food: Obj, temporary: Boolean, meal: Boolean) {
+private fun FoodThumb(app: FitApp, food: Obj, temporary: Boolean) {
     val id = food.optLong("id")
     val key = food.str("imageKey")
     val shape = RoundedCornerShape(12.dp)
@@ -153,10 +153,10 @@ private fun FoodThumb(app: FitApp, food: Obj, temporary: Boolean, meal: Boolean)
                 modifier = Modifier
                     .size(40.dp)
                     .clip(shape)
-                    .background(Sun.copy(alpha = 0.08f)),
+                    .background(Sun.copy(alpha = .08f)),
                 contentAlignment = Alignment.Center
             ) {
-                BowlIcon(Modifier.size(if (meal) 24.dp else 20.dp), meal)
+                BowlIcon(Modifier.size(24.dp))
             }
         }
         if (!temporary && !food.optBoolean("preset")) {
@@ -181,7 +181,7 @@ private fun FoodThumb(app: FitApp, food: Obj, temporary: Boolean, meal: Boolean)
 }
 
 @Composable
-private fun BowlIcon(modifier: Modifier, meal: Boolean) {
+private fun BowlIcon(modifier: Modifier) {
     Canvas(modifier) {
         val sx = size.width / 24f
         val sy = size.height / 24f
@@ -199,7 +199,7 @@ private fun BowlIcon(modifier: Modifier, meal: Boolean) {
             moveTo(14.6f * sx, 7.8f * sy)
             lineTo(14.6f * sx, 5.4f * sy)
         }
-        drawPath(path, color = if (meal) Muted.copy(alpha = .58f) else Sun, style = stroke)
+        drawPath(path, color = Muted.copy(alpha = .58f), style = stroke)
     }
 }
 
