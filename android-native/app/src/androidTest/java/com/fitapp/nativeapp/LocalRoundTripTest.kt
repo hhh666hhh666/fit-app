@@ -142,8 +142,8 @@ class LocalRoundTripTest {
         ui.onNodeWithText("4 个动作 · 开始前先看清练什么").assertIsDisplayed()
         ui.onNodeWithText("删除计划").assertDoesNotExist()
         capture("plan-preview")
-        ui.onNodeWithText("开始训练").performScrollTo().assertIsDisplayed().assertIsEnabled()
-        ui.onNodeWithText("先不练").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("开始训练").assertIsDisplayed().assertIsEnabled()
+        ui.onNodeWithText("先不练").assertIsDisplayed().performClick()
         ui.onNodeWithText("先不练").assertDoesNotExist()
         ui.onNodeWithText("预览测试计划").assertIsDisplayed()
         main {
@@ -521,6 +521,9 @@ class LocalRoundTripTest {
         waitForLabel("合成甲一")
         ui.onNodeWithText("合成甲一").performTouchInput { longClick() }
         waitForLabel("已选 1 项")
+        ui.onNodeWithText("＋ 新增").assertDoesNotExist()
+        ui.onNodeWithText("合成甲一").assertIsOn()
+        ui.onNodeWithText("合成甲二").assertIsOff()
         ui.onNodeWithText("全选").performClick()
         waitForLabel("已选 2 项")
         search.performTextReplacement("合成乙")
@@ -551,6 +554,7 @@ class LocalRoundTripTest {
         check(ui.onAllNodesWithText("已选 3 项").fetchSemanticsNodes().isEmpty()) { "Selection still includes all three" }
         ui.onNodeWithText("已选 0 项").assertIsDisplayed()
         ui.onNodeWithText("取消").performClick()
+        ui.onNodeWithText("＋ 新增").assertIsDisplayed()
         main { check((get("/exercises") as Arr).objects().count { it.str("name").startsWith("合成") } == 3) }
     }
 
@@ -796,8 +800,14 @@ class LocalRoundTripTest {
         waitForLabel("冲突样本")
         ui.onNodeWithText("冲突样本").performClick()
         waitForLabel("开始训练")
-        ui.onNodeWithText("开始训练").performScrollTo().performClick()
+        ui.onNodeWithText("开始训练").assertIsDisplayed().performClick()
         waitForLabel("已有训练进行中")
+        ui.onNodeWithText("已完成 0 组 · 已练", substring = true).assertExists()
+        ui.onNodeWithText("开新训练").performScrollTo().performClick()
+        waitForLabel("移入回收站并开新训练？")
+        ui.onNodeWithText("取消").performClick()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("移入回收站并开新训练？").fetchSemanticsNodes().isEmpty() }
+        main { check(readWorkout().active?.startedAt == started) }
         ui.onAllNodesWithContentDescription("关闭").onLast().performClick()
         main {
             val before = requireNotNull(readWorkout().active)
@@ -846,34 +856,45 @@ class LocalRoundTripTest {
             go("diet", arg = "breakfast")
         }
         waitForLabel("搜索食物库")
-        waitForLabel("＋ 拍照记录这一餐")
+        waitForLabel("拍照记录这一餐")
         ui.onNodeWithText("AI 识别").assertIsDisplayed()
-        ui.onNodeWithText("本餐合计").assertIsDisplayed()
+        ui.onNodeWithText("合计 0 大卡").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("还没有记录").assertExists()
-        waitForLabel("＋")
+        ui.onNodeWithText("本餐合计").assertDoesNotExist()
+        ui.onNodeWithText("完成").assertDoesNotExist()
+        ui.onNodeWithText("更多").assertDoesNotExist()
+        ui.onNodeWithText("拍照记录这一餐").performScrollTo()
         capture("meal-open")
         ui.onNode(hasSetTextAction()).performTextInput(title)
-        ui.waitUntil(15000) {
-            ui.onAllNodes(hasText(title) and !hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
-        }
-        ui.onAllNodesWithText("＋").onFirst().performScrollTo().performClick()
+        val add = hasContentDescription("记一份$title")
+        ui.waitUntil(15000) { ui.onAllNodes(add).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("AI 识别").performScrollTo().performClick()
+        waitForLabel("给 AI 一点提示（选填）")
+        ui.onNodeWithText("拍照记录这一餐").assertExists()
+        ui.onNodeWithText("合计 0 大卡").assertExists()
+        ui.onNodeWithText("取消").performScrollTo().performClick()
+        ui.waitUntil(15000) { ui.onAllNodes(add).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasSetTextAction()).assertTextContains(title)
+        ui.onNode(add).performScrollTo().performClick()
         waitForLabel("加入这一餐")
         ui.onNodeWithText("块").assertIsSelected()
+        ui.onNodeWithText("返回搜索").assertExists()
+        ui.onNodeWithText("拍照记录这一餐").assertExists()
+        ui.onNodeWithText("合计 0 大卡").assertExists()
         ui.onNode(hasSetTextAction()).performClick().performTextReplacement("2")
         waitForLabel("共 100g  ·  120 大卡")
         ui.onNodeWithText("加入这一餐").performScrollTo().assertIsDisplayed()
-        ui.onNodeWithText("完成").assertIsDisplayed()
         capture("meal-portion")
         ui.onNodeWithText("加入这一餐").performClick()
         waitForLabel("已记 1 项")
-        ui.onNode(hasText("120 大卡") and hasAnySibling(hasText("本餐合计"))).assertIsDisplayed()
+        ui.onNodeWithText("合计 120 大卡").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("已记 1 项").performScrollTo()
-        waitForLabel("＋")
+        ui.waitUntil(15000) { ui.onAllNodes(add).fetchSemanticsNodes().isNotEmpty() }
         capture("meal-saved")
         ui.onNodeWithText("清除").performClick()
         waitForLabel("选择时刻")
-        ui.onNodeWithText("完成").performClick()
-        ui.waitUntil(15000) { ui.onAllNodesWithText("本餐合计").fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithContentDescription("关闭").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("合计 120 大卡").fetchSemanticsNodes().isEmpty() }
         main {
             val item = (get("/diet?date=$day") as Obj).dayMeal("breakfast").arr("items").objects().single()
             check(item.str("time").isBlank())
@@ -1238,7 +1259,7 @@ class LocalRoundTripTest {
         waitForLabel("已选 1 项")
         ui.onNodeWithText("全选").performClick()
         waitForLabel("已选 50 项")
-        ui.onNodeWithText("加载更多").performScrollTo().performClick()
+        ui.onNodeWithText("加载更多").performScrollTo()
         ui.waitUntil(15000) {
             ui.onAllNodesWithText("合成日志", substring = true).fetchSemanticsNodes().size == 51
         }

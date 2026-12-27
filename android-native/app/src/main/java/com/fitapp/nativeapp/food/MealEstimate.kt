@@ -71,8 +71,15 @@ internal data class EstimateInput(
 }
 
 @Composable
-internal fun MealEstimate(app:FitApp, ai:Boolean, enabled:Boolean, save:(Obj,Double)->Unit) {
-    val group=remember { "meal-ai-${java.util.UUID.randomUUID()}" }
+internal fun MealEstimate(app: FitApp, enabled: Boolean, cancel: () -> Unit, save: (Obj, Double) -> Unit) =
+    MealEstimate(app, enabled, cancel, remember { "meal-ai-${java.util.UUID.randomUUID()}" }, save)
+
+@Composable
+internal fun MealEstimate(
+    app: FitApp, enabled: Boolean, cancel: () -> Unit,
+    group: String,
+    save: (Obj, Double) -> Unit
+) {
     var source by remember { mutableStateOf<Uri?>(null) }
     var hint by remember { mutableStateOf("") }
     var history by remember { mutableStateOf(emptyList<Obj>()) }
@@ -91,10 +98,13 @@ internal fun MealEstimate(app:FitApp, ai:Boolean, enabled:Boolean, save:(Obj,Dou
             RoundedCornerShape(10.dp)) else Modifier
     val waiting=app.queued(group)
     DisposableEffect(group) { onDispose { app.cancelUploads(group) } }
+    fun leave() {
+        app.cancelUploads(group)
+        cancel()
+    }
 
-    if (ai && source == null) {
-        Label("拍摄饭菜估算份量，或上传包装上的营养表。", size=13,color=Muted)
-        RecognitionPicker(app,group,true) { uri, prompt, draft ->
+    if (source == null) {
+        RecognitionPicker(app, group, meal = true, cancel = ::leave, enabled = enabled) { uri, prompt, draft ->
             changed=emptySet()
             source=uri
             hint=prompt
@@ -103,10 +113,11 @@ internal fun MealEstimate(app:FitApp, ai:Boolean, enabled:Boolean, save:(Obj,Dou
         }
         return
     }
-    if (ai) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Line {
             Label("识别草稿 · 第 ${form.draft.optInt("round",1)} 轮", Modifier.weight(1f),bold=true)
-            Chip("换图") {
+            if (enabled) Chip("取消") { leave() }
+            if (enabled) Chip("换图") {
                 app.cancelUploads(group)
                 source=null
                 reply=""
@@ -115,7 +126,8 @@ internal fun MealEstimate(app:FitApp, ai:Boolean, enabled:Boolean, save:(Obj,Dou
         }
         form.draft.arr("questions").texts().forEach { Label(it,size=13,color=Accent) }
         Field(reply,{ reply=it.take(1000) },"补充重量、食材或纠正识别结果",singleLine=false)
-        Action("重新估算",enabled=reply.isNotBlank() && !waiting) {
+        Action("重新估算",enabled=enabled && reply.isNotBlank() && !waiting) {
+            if (app.queued(group)) return@Action
             val previous=history
             val answer=reply.trim()
             val fields=buildMap {
@@ -145,7 +157,7 @@ internal fun MealEstimate(app:FitApp, ai:Boolean, enabled:Boolean, save:(Obj,Dou
         key in uncertain -> " · 待核对"
         else -> ""
     }
-    if (ai) Label(if (form.draft.str("kind") == "photo") "饭菜估算 · 请核对份量和营养" else "营养标签 · 请核对换算", color = Muted, size = 13)
+    Label(if (form.draft.str("kind") == "photo") "饭菜估算 · 请核对份量和营养" else "营养标签 · 请核对换算", color = Muted, size = 13)
     Line(highlightField("name")) {
         Label("名称${status("name")}", Modifier.weight(1f), size = 14)
         Field(form.values["name"].orEmpty(), { form = form.edit("name", it.take(64)) }, "名称", Modifier.weight(2f))
@@ -170,7 +182,9 @@ internal fun MealEstimate(app:FitApp, ai:Boolean, enabled:Boolean, save:(Obj,Dou
                 Modifier.width(118.dp),numeric=true)
         }
     }
-    Action("确认记入 · 不加入食物库",Modifier.fillMaxWidth(),enabled && !waiting) {
+    Label("确认后记入本餐，不加入食物库。", size = 13, color = Muted)
+    Action("记进这一餐",Modifier.fillMaxWidth(),enabled && !waiting) {
+        if (app.queued(group)) return@Action
         val grams=form.grams
         val normalized=form.asPer100()
         when {

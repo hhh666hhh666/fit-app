@@ -91,11 +91,26 @@ internal class TrendReadouts(private val values: List<Float>, private val unit: 
         ?: trendLabel(values[index], unit).also { cache.put(index, it) }
 }
 
+// 未上报的数值断线，明确给出的 0 是有效读数。体重等稀疏样本可继续连接相邻测量。
+internal fun trendSegments(indices: List<Int>): List<IntRange> {
+    if (indices.isEmpty()) return emptyList()
+    var start = indices.first()
+    return buildList {
+        for (i in 1..indices.lastIndex) {
+            if (indices[i] != indices[i - 1] + 1) {
+                add(start..indices[i - 1])
+                start = indices[i]
+            }
+        }
+        add(start..indices.last())
+    }
+}
+
 @Composable
 fun Trend(
     values: List<Float>, modifier: Modifier = Modifier, color: Color = Accent,
     labels: List<String> = emptyList(), unit: String = "", target: Float? = null, zeroBased: Boolean = false,
-    inlineHint: Boolean = true, lineOnly: Boolean = false,
+    inlineHint: Boolean = true, lineOnly: Boolean = false, breakOnMissing: Boolean = false,
     tooltip: ((Int) -> String)? = null
 ) {
     if(values.none { it.isFinite() }){ Label("暂无记录",modifier,color=Muted); return }
@@ -118,6 +133,7 @@ fun Trend(
     val left=right-count
     val window=values.subList(left,right)
     val points=window.indices.filter { window[it].isFinite() }
+    val segments = if (breakOnMissing && points.size < window.size) trendSegments(points) else emptyList()
     val goal = target?.takeIf { it.isFinite() && it > 0 }
     val low = if (zeroBased) 0f else points.minOfOrNull { window[it] } ?: 0f
     val peak = points.maxOfOrNull { window[it] } ?: low
@@ -220,21 +236,31 @@ fun Trend(
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
                 }
                 fun position(i: Int) = point(i, size.width, size.height)
-                val path=Path()
-                if(points.isEmpty()) return@Canvas
-                for(i in points){val p=position(i); if(i==points.first())path.moveTo(p.x,p.y) else path.lineTo(p.x,p.y)}
+                if (points.isEmpty()) return@Canvas
                 val width = if (lineOnly) 1.5.dp else 2.dp
-                drawPath(path,color,style=Stroke(width.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
-                if (lineOnly) {
-                    // 窗口内只有一次有效测量时，仍要能看到这个孤立点。
-                    if (points.size == 1) drawCircle(color, 2.dp.toPx(), position(points.first()))
-                    return@Canvas
+                val stroke = Stroke(width.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val fill = Brush.verticalGradient(listOf(color.copy(.2f), Color.Transparent))
+                fun drawSeries(indices: Iterable<Int>, first: Int, last: Int) {
+                    if (first == last) {
+                        drawCircle(color, 2.dp.toPx(), position(first))
+                        return
+                    }
+                    val path = Path()
+                    for (i in indices) {
+                        val p = position(i)
+                        if (i == first) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                    }
+                    drawPath(path, color, style = stroke)
+                    if (!lineOnly) {
+                        path.lineTo(position(last).x, size.height)
+                        path.lineTo(position(first).x, size.height)
+                        path.close()
+                        if (points.size < 32) for (i in indices) drawCircle(color, 2.dp.toPx(), position(i))
+                        drawPath(path, fill)
+                    }
                 }
-                path.lineTo(position(points.last()).x,size.height)
-                path.lineTo(position(points.first()).x,size.height)
-                path.close()
-                if(points.size<32) for(i in points) drawCircle(color,2.dp.toPx(),position(i))
-                drawPath(path,Brush.verticalGradient(listOf(color.copy(.2f),Color.Transparent)))
+                if (segments.isEmpty()) drawSeries(points, points.first(), points.last())
+                else for (segment in segments) drawSeries(segment, segment.first, segment.last)
             }
         }
         Line { Label(labels.getOrNull(left).orEmpty(),size=11,color=Muted)
