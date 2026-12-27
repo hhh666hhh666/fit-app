@@ -63,6 +63,59 @@ class WorkoutVerificationTest {
         ui.runOnIdle { assertEquals(listOf(179L), choices) }
     }
 
+    private fun restartAfterDrift() {
+        ui.onNodeWithText("训练列表已变化", substring = true).assertExists()
+        ui.onNodeWithText("是这条记录").assertDoesNotExist()
+        ui.onNodeWithText("已核实没有记录，重新提交").assertDoesNotExist()
+        ui.onNodeWithText("查看较新记录").assertDoesNotExist()
+        ui.onNodeWithText("查看更早记录").assertDoesNotExist()
+        ui.onNodeWithText("从第一页重新核对").performScrollTo().performClick()
+    }
+
+    @Test fun deletedEarlierRowCannotHideTheCandidateAndAllowAnUnverifiedResubmit() {
+        val reads = mutableListOf<String>()
+        val choices = mutableListOf<Long?>()
+        render({ path ->
+            reads.add(path)
+            when (reads.size) {
+                1 -> rows(1, 21)
+                2 -> rows(22, 1) // 第 1 条已删除，第 21 条现在是首页末项。
+                else -> rows(2, 21)
+            }
+        }) { choices.add(it) }
+        ui.onNodeWithText("查看更早记录").performScrollTo().performClick()
+        restartAfterDrift()
+        ui.onNodeWithText("训练21").assertExists()
+        ui.runOnIdle {
+            assertEquals(listOf(0, 20, 0).map { "/workouts?offset=$it&limit=21" }, reads)
+            assertEquals(emptyList<Long?>(), choices)
+        }
+    }
+
+    @Test fun emptyOlderPageAndShiftOnTheWayBackBothRequireAFreshFirstPage() {
+        val reads = mutableListOf<String>()
+        val choices = mutableListOf<Long?>()
+        render({ path ->
+            reads.add(path)
+            when (reads.size) {
+                1, 3 -> rows(1, 21)
+                2 -> Arr()
+                4 -> rows(21, 1)
+                else -> rows(0, 21) // 新记录排到首位，预读项变成第 20 条。
+            }
+        }) { choices.add(it) }
+        ui.onNodeWithText("查看更早记录").performScrollTo().performClick()
+        restartAfterDrift()
+        ui.onNodeWithText("查看更早记录").performScrollTo().performClick()
+        ui.onNodeWithText("查看较新记录").performScrollTo().performClick()
+        restartAfterDrift()
+        ui.onNodeWithText("训练0").assertExists()
+        ui.runOnIdle {
+            assertEquals(listOf(0, 20, 0, 20, 0, 0).map { "/workouts?offset=$it&limit=21" }, reads)
+            assertEquals(emptyList<Long?>(), choices)
+        }
+    }
+
     @Test fun exactPageHasNoEmptyNextPageAndResubmitRemainsExplicit() {
         val choices = mutableListOf<Long?>()
         render({ rows(1, 20) }) { choices.add(it) }
