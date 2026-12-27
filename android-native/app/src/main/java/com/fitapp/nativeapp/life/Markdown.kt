@@ -145,7 +145,7 @@ internal fun refDescription(row:Obj):String {
 
 @Composable
 internal fun DiaryPhoto(
-    app: FitApp, load: suspend () -> File, ready: () -> Unit = {}, open: () -> Unit
+    app: FitApp, load: suspend () -> File, ready: () -> Unit = {}, missing: () -> Unit = {}, open: () -> Unit
 ) {
     var retry by remember { mutableIntStateOf(0) }
     key(retry) {
@@ -157,7 +157,10 @@ internal fun DiaryPhoto(
             try { file = load() }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (e is ApiError && e.code == 404) gone = true else failed = true
+                if (e is ApiError && e.code == 404) {
+                    gone = true
+                    missing()
+                } else failed = true
             }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Tint),
@@ -202,23 +205,41 @@ internal fun diaryViewer(ready: Map<Int, AlbumRow>, clicked: Int): DiaryViewer? 
     return if (index < 0) null else DiaryViewer(positions, index)
 }
 
+internal class DiaryPhotoSession(
+    val ready: MutableMap<Int, AlbumRow>, position: MutableState<Int?>
+) {
+    var viewer by position
+    val removed = mutableStateMapOf<String, Boolean>()
+
+    fun deleted(path: String) {
+        removed[path] = true
+        if (viewer?.let { ready[it]?.path } == path) viewer = null
+        ready.filterValues { it.path == path }.keys.forEach { ready.remove(it) }
+    }
+}
+
+@Composable
+internal fun rememberDiaryPhotos(doc: List<MdBlock>, epoch: Int, revision: Int): DiaryPhotoSession {
+    // Refresh cached originals on every revision. A background upload must not reset the
+    // current image or its zoom. Only a different document, account or confirmed loss closes it.
+    val ready = remember(doc, epoch) { mutableStateMapOf<Int, AlbumRow>() }
+    val viewer = remember(doc, epoch) { mutableStateOf<Int?>(null) }
+    return remember(doc, epoch, revision) { DiaryPhotoSession(ready, viewer) }
+}
+
 @Composable
 internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentGuide:Boolean=false) {
     val doc=remember(source,diary) { parseDiary(source,diary) }
     val clipboard=LocalClipboardManager.current
-    val session = remember(doc, app.epoch, app.revision) { Any() }
-    val ready = remember(session) { mutableStateMapOf<Int, AlbumRow>() }
-    val removed = remember(session) { mutableStateMapOf<String, Boolean>() }
-    var viewer by remember(session) { mutableStateOf<Int?>(null) }
-    viewer?.let { position ->
-        val deck = diaryViewer(ready, position) ?: return@let
-        val photo = ready[position] ?: return@let
-        Dialog(onDismissRequest = { viewer = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            key(position) {
-                AlbumViewer(app, photo, deck.index, deck.positions.size, { viewer = deck.move(it) }, { viewer = null }) {
-                    removed[photo.path] = true
-                    ready.filterValues { it.path == photo.path }.keys.forEach { ready.remove(it) }
-                    viewer = null
+    val session = rememberDiaryPhotos(doc, app.epoch, app.revision)
+    session.viewer?.let { position ->
+        val deck = diaryViewer(session.ready, position) ?: return@let
+        val photo = session.ready[position] ?: return@let
+        Dialog(onDismissRequest = { session.viewer = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            key(position, photo.path) {
+                AlbumViewer(app, photo, deck.index, deck.positions.size,
+                    { session.viewer = deck.move(it) }, { session.viewer = null }) {
+                    session.deleted(photo.path)
                 }
             }
         }
@@ -249,12 +270,14 @@ internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentG
                 if (id <= 0) DeletedDiaryPhoto()
                 else {
                     val row = remember { AlbumRow(block.body, id) }
-                    if (removed[row.path] == true) DeletedDiaryPhoto()
+                    if (session.removed[row.path] == true) DeletedDiaryPhoto()
                     else DiaryPhoto(app, load = {
                         // A cached original may outlive its server record. Only a confirmed 404 means deleted.
                         app.picture(row.path) { app.get("${row.path}/details") }
-                    }, ready = { ready[index] = row }) {
-                        viewer = index
+                    }, ready = {
+                        if (session.removed[row.path] != true) session.ready[index] = row
+                    }, missing = { session.deleted(row.path) }) {
+                        session.viewer = index
                     }
                 }
             }
