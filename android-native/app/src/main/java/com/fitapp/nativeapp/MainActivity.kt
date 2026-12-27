@@ -106,7 +106,7 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
     label: String, value: String, hint: String, password: Boolean = false,
     enabled: Boolean, change: (String) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).background(Surface, FormRound)
+    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).background(LoginSurface, FormRound)
         .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Label(label, Modifier.widthIn(min = 52.dp), size = 13, color = Muted)
         Spacer(Modifier.width(10.dp))
@@ -117,7 +117,7 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
             cursorBrush = SolidColor(Accent), textStyle = LocalTextStyle.current.copy(color = Ink, fontSize = 15.sp),
             decorationBox = { input ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text(hint, color = Muted, fontSize = 14.sp, maxLines = 1,
+                    if (value.isEmpty()) Text(hint, color = LoginHint, fontSize = 14.sp, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     input()
                 }
@@ -151,9 +151,9 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
             }
             LoginField("用户名",name,"字母、数字或下划线，3–32 位",enabled=!waiting,change=rename)
             LoginField("密码",pass,"至少 6 位",password=true,enabled=!waiting) { pass=it.take(64) }
-            if(error.isNotBlank()) Label(error,color=Danger,size=13)
             Action(if(waiting)"请稍候…" else if(register)"注册" else "登录",
                 Modifier.fillMaxWidth().padding(top=10.dp).heightIn(min=54.dp),!waiting) { submit(pass) }
+            if (error.isNotBlank()) Label(error, color = Danger, size = 13)
             Text(AccessNotice, color=Muted, fontSize=15.sp, lineHeight=23.sp)
         }
     }
@@ -211,6 +211,13 @@ private val tabs=listOf("home","log","stats","profile")
 
 @Composable private fun BottomBar(app:FitApp,current:String,modifier:Modifier) {
     val active=app.pref("activeWorkout")=="1"
+    var ask by remember(active) { mutableStateOf(false) }
+    if (ask) Confirm("已有训练进行中", "继续上次训练，还是选择新计划？选择计划前会保留原进度。",
+        { ask = false }, confirmText = "开新训练", dismissText = "继续上次",
+        onDismissAction = { ask = false; app.go("session") }) {
+        ask = false
+        app.go("start")
+    }
     val fx=app.pref("resumeFx","meteor")
     val animate=active && fx!="off" && android.animation.ValueAnimator.areAnimatorsEnabled()
     val labels=listOf("首页","日志","统计","我的")
@@ -224,7 +231,7 @@ private val tabs=listOf("home","log","stats","profile")
                 val color=if(selected) Ink else Muted
                 Box(Modifier.weight(1f).fillMaxHeight().semantics { this.selected=selected }.clickable(role=Role.Tab) {if(!selected) app.tab(key)},
                     contentAlignment=Alignment.Center) {
-                    Column(Modifier.size(58.dp,50.dp).background(if(selected) Tint else Color.Transparent,CircleShape),
+                    Column(Modifier.size(56.dp,50.dp).background(if(selected) SelectedTab else Color.Transparent,CircleShape),
                         Arrangement.Center,Alignment.CenterHorizontally) {
                         FitIcon(icons[i],color,Modifier.size(22.dp),selected)
                         Label(labels[i],size=11,color=color,bold=selected)
@@ -258,9 +265,9 @@ private val tabs=listOf("home","log","stats","profile")
                     }
                 }
             }
-        }.padding(4.dp).shadow(9.dp,CircleShape,ambientColor=Accent,spotColor=Deep)
+        }.padding(4.dp).actionShadow()
             .clip(CircleShape).background(Ember).semantics { contentDescription=if(active)"继续训练" else "开始训练" }
-            .combinedClickable(onLongClick={app.go("start")},onClick={app.go(if(active)"session" else "start")}),
+            .combinedClickable(onLongClick={ if (active) ask = true else app.go("start") },onClick={app.go(if(active)"session" else "start")}),
             contentAlignment=Alignment.Center) {
             FitIcon(if(active) Glyph.Play else Glyph.Barbell,Surface,Modifier.size(28.dp))
         }

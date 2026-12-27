@@ -12,6 +12,9 @@ internal data class TrainingStatsData(
     data class Record(val exerciseId: Long, val name: String, val lift: Lift, val date: LocalDate)
 }
 
+// 纪录接口只有重量与次数，没有自重动作标识。零负重不能推断训练方式。
+internal fun Lift.recordText() = "$weight kg × $reps"
+
 private fun invalidStats(): Nothing = throw ApiError(-2, "训练统计数据异常，请重新加载")
 
 // JSONObject.optInt 会把缺失、非法值与实际零次混在一起，还会截断小数。

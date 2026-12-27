@@ -7,6 +7,10 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
@@ -17,9 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
@@ -66,7 +68,7 @@ internal fun TrainingPair(label: String, value: String, suffix: String = "", mod
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Label(label, size = 13, color = Muted)
         Line {
-            Num(value, size = 26)
+            DisplayNum(value, size = 26)
             if (suffix.isNotEmpty()) Label(suffix, size = 13, color = Muted)
         }
     }
@@ -77,7 +79,7 @@ internal fun TrainingStats(app: FitApp) {
     val periods = linkedMapOf("week" to "本周", "month" to "本月", "year" to "全年")
     var period by rememberSaveable { mutableStateOf("week") }
     Page(app, "统计", back = false, tabPage = true, actions = {
-        Segments(periods.values.toList(),periods.keys.indexOf(period)) { period=periods.keys.elementAt(it) }
+        Segments(periods.values.toList(),periods.keys.indexOf(period), ripple = false) { period=periods.keys.elementAt(it) }
     }) {
         TrainingLoad(app, period, { readTrainingStats(app.get("/stats?period=$period")) }) { data ->
             val minutes = workoutMinutes(data.durationSec)
@@ -88,14 +90,13 @@ internal fun TrainingStats(app: FitApp) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Label("${periods[period]}训练", size = 13, color = Muted)
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Num(data.count.toString(), Modifier.alignByBaseline(), numberSize)
+                            DisplayNum(data.count.toString(), Modifier.alignByBaseline(), numberSize)
                             Label("次", Modifier.alignByBaseline(), size = 13, color = Muted)
                         }
                     }
                     Column(Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Label("总训练时长", size = 13, color = Muted)
-                        val digits = SpanStyle(fontFamily = Digits, color = Ink,
-                            fontWeight = FontWeight.ExtraBold, fontSize = numberSize.sp)
+                        val digits = FitType.metric.toSpanStyle().copy(color = Ink, fontSize = numberSize.sp)
                         Text(buildAnnotatedString {
                             if (minutes >= 60) {
                                 withStyle(digits) { append((minutes / 60).toString()) }
@@ -113,7 +114,7 @@ internal fun TrainingStats(app: FitApp) {
                 Line {
                     Label("近 4 周训练次数", Modifier.weight(1f), bold = true)
                     val average = weeks.average()
-                    Label(String.format(Locale.ROOT, "周均 %.1f 次", average), size = 13, color = Muted)
+                    Num(String.format(Locale.ROOT, "周均 %.1f 次", average), size = 13, color = Muted)
                 }
                 Row(Modifier.fillMaxWidth().heightIn(min = 140.dp), verticalAlignment = Alignment.Bottom) {
                     weeks.forEachIndexed { i, n ->
@@ -135,16 +136,19 @@ internal fun TrainingStats(app: FitApp) {
                 val prs = data.records
                 Line {
                     Label("个人最好成绩",Modifier.weight(1f),bold=true)
-                    Label("${prs.size} 项",size=13,color=Muted)
+                    Num("${prs.size} 项",size=13,color=Muted)
                 }
-                if (prs.isEmpty()) Label("完成力量训练后，在这里查看个人纪录", color = Muted)
+                if (prs.isEmpty()) {
+                    Label("还没有个人纪录", bold = true)
+                    Label("完成一次力量训练后，在这里查看每个动作的最好成绩。", size = 13, color = Muted)
+                }
                 else Column(Modifier.padding(top = 2.dp)) {
                     prs.forEach { pr ->
                         HorizontalDivider(color = LineColor, thickness = 0.5.dp)
                         Line(Modifier.fillMaxWidth().clickable { app.go("exercise-detail", pr.exerciseId) }
                             .padding(vertical = 14.dp)) {
-                            Label(pr.name, Modifier.weight(1f), bold = true)
-                            Num(pr.lift.display(false), size = 14)
+                            Label(pr.name, Modifier.weight(1f), size = 14)
+                            Text(pr.lift.recordText(), style = FitType.number, fontSize = 14.sp, color = Ink)
                             Label(pr.date.toString().drop(5).replace("-", "月") + "日", size = 12, color = Muted)
                         }
                     }
@@ -188,27 +192,40 @@ internal fun ExercisePicker(
 internal fun ExerciseLibrary(app: FitApp) {
     var adding by rememberSaveable { mutableStateOf(false) }
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    Page(app, "动作库", headerGap = 6.dp, restoreList = true, actions = { Chip("＋ 新增") { adding = true } },
-        onBack = { dispatcher?.onBackPressed() ?: app.back() }) {
-        ExerciseList(app)
+    val muscle = rememberSaveable { mutableStateOf("") }
+    val selecting = remember(app.userId) { mutableStateOf(false) }
+    Page(app, "动作库", headerGap = 6.dp, restoreList = true, actions = {
+        if (selecting.value) Chip("取消") { dispatcher?.onBackPressed() }
+        else Chip("＋ 新增") { adding = true }
+    }, onBack = { dispatcher?.onBackPressed() ?: app.back() }) {
+        ExerciseList(app, filter = muscle, multiMode = selecting)
     }
-    if (adding) CreateExercise(app, null, { adding = false })
+    if (adding) CreateExercise(app, null, { adding = false }, muscle.value)
 }
 
 @Composable
-private fun CreateExercise(app: FitApp, source: Obj?, dismiss: () -> Unit, pick: ((Move) -> Unit)? = null) {
+private fun CreateExercise(
+    app: FitApp, source: Obj?, dismiss: () -> Unit, filter: String, pick: ((Move) -> Unit)? = null
+) {
     var name by rememberSaveable { mutableStateOf(source?.str("name").orEmpty()) }
-    var muscle by rememberSaveable { mutableStateOf(source?.str("muscle") ?: "chest") }
+    var muscle by rememberSaveable { mutableStateOf(initialMuscle(source, filter)) }
     var busy by remember { mutableStateOf(false) }
     Sheet(if (source == null) "新增动作" else "复制为自定义动作", { if (!busy) dismiss() }) {
-        Label("动作名称", bold = true)
-        Field(name, { name = it.take(64) }, "例如：哑铃推举")
+        if (source != null) Label("将创建独立动作，不继承原动作的个人纪录和上次提示，历史训练不变。",
+            size = 13, color = Muted)
+        Line {
+            Label("动作名称", Modifier.weight(1f), bold = true)
+            val left = 64 - name.length
+            Label(if (left >= 0) "还能输入 $left 字" else "超出 ${-left} 字",
+                size = 12, color = if (left < 0) Danger else Muted)
+        }
+        Field(name, { name = it }, "例如：哑铃推举", Modifier.fillMaxWidth(), enabled = !busy)
         Label("肌群", bold = true)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             muscleNames.forEach { (k, v) -> Chip(v, muscle == k) { muscle = k } }
         }
         if (source?.str("metric") == "floors") Label("自定义动作按重量和次数记录，无法复制层数口径。", color = Muted)
-        Action("创建", Modifier.fillMaxWidth(), !busy && name.isNotBlank()) {
+        Action("创建", Modifier.fillMaxWidth(), !busy && name.isNotBlank() && name.length <= 64) {
             busy = true
             app.run {
                 try {
@@ -221,15 +238,22 @@ private fun CreateExercise(app: FitApp, source: Obj?, dismiss: () -> Unit, pick:
     }
 }
 
+internal fun initialMuscle(source: Obj?, filter: String): String =
+    source?.str("muscle")?.takeIf { it in muscleNames } ?: filter.takeIf { it in muscleNames } ?: "chest"
+
+private const val ExerciseBatch = 60
+
 @Composable
 private fun ExerciseList(
-    app: FitApp, pick: ((Move) -> Unit)? = null, ordered: List<Move>? = null, existing: Set<Long> = emptySet()
+    app: FitApp, pick: ((Move) -> Unit)? = null, ordered: List<Move>? = null, existing: Set<Long> = emptySet(),
+    filter: MutableState<String> = rememberSaveable { mutableStateOf("") },
+    multiMode: MutableState<Boolean> = remember(app.userId) { mutableStateOf(false) }
 ) {
-    var muscle by rememberSaveable { mutableStateOf("") }
+    var muscle by filter
     var search by rememberSaveable { mutableStateOf("") }
-    var limit by rememberSaveable { mutableIntStateOf(40) }
+    var limit by rememberSaveable { mutableIntStateOf(ExerciseBatch) }
     var selected by remember(app.userId) { mutableStateOf(emptySet<Long>()) }
-    var selecting by remember(app.userId) { mutableStateOf(false) }
+    var selecting by multiMode
     fun cancelSelection() {
         selecting = false
         selected = emptySet()
@@ -239,7 +263,7 @@ private fun ExerciseList(
     var copy by remember { mutableStateOf<Obj?>(null) }
     var busy by remember { mutableStateOf(false) }
     BackHandler(selecting) { if (!busy) cancelSelection() }
-    LibrarySearch(search, "搜索动作（中英文都行）") { search = it; limit = 40 }
+    LibrarySearch(search, "搜索动作（中英文都行）") { search = it; limit = ExerciseBatch }
     TrainingLoad(app, "exercises", { (app.get("/exercises") as Arr).objects() }) { all ->
         val counts = remember(all) { all.groupingBy { it.str("muscle") }.eachCount() }
         Row(Modifier.fillMaxWidth().glassFrame(CircleShape).padding(4.dp)
@@ -249,7 +273,7 @@ private fun ExerciseList(
                 val active = muscle == k
                 Label(if (count > 0) "$v $count" else v,
                     Modifier.clip(CircleShape).background(if (active) Surface else androidx.compose.ui.graphics.Color.Transparent)
-                        .selectable(active, role = Role.Tab) { muscle = k; limit = 40 }
+                        .selectable(active, role = Role.Tab) { if (muscle != k) { muscle = k; limit = ExerciseBatch } }
                         .padding(horizontal = 13.dp, vertical = 7.dp),
                     size = 13, color = if (active) Ink else Muted, bold = active)
             }
@@ -275,8 +299,11 @@ private fun ExerciseList(
                 }
             }
             PageBottom {
-                SelectionControls(selected.size, scope.isNotEmpty() && selected.containsAll(scope),
-                    { if (!busy) selected = selected.toggleScope(scope) }, { if (!busy) cancelSelection() }) {
+                Line(Modifier.fillMaxWidth().glassFrame(FitRound, FloatFrost).padding(8.dp)) {
+                    Label("已选 ${selected.size} 项", Modifier.weight(1f), size = 13, bold = true)
+                    Chip(if (scope.isNotEmpty() && selected.containsAll(scope)) "取消全选" else "全选") {
+                        if (!busy) selected = selected.toggleScope(scope)
+                    }
                     if (selected.isNotEmpty() && !busy) Chip("删除") {
                         focusManager.clearFocus()
                         confirm = true
@@ -317,18 +344,19 @@ private fun ExerciseList(
                         selected = selected.toggleScope(setOf(id))
                     }
                 }
+                val interaction = if (selecting) Modifier.toggleable(
+                    value = id in selected, enabled = editable && !busy, role = Role.Checkbox,
+                    onValueChange = { toggle() }
+                ) else Modifier.combinedClickable(
+                    onClick = { if (pick != null) pick(Move.exercise(e)) else app.go("exercise-detail", id) },
+                    onLongClick = if (editable && pick == null) toggle else null,
+                    onLongClickLabel = "选择删除"
+                )
                 Line(Modifier.clip(RoundedCornerShape(12.dp))
                     .background(if (id in selected || order >= 0) Wash else Surface.copy(alpha = 0f))
-                    .combinedClickable(
-                        onClick = {
-                            when {
-                                selecting -> toggle()
-                                pick != null -> pick(Move.exercise(e))
-                                else -> app.go("exercise-detail", id)
-                            }
-                        }, onLongClick = if (editable && pick == null) toggle else null,
-                        onLongClickLabel = "选择删除"
-                    ).padding(vertical = 5.5.dp)) {
+                    .then(interaction).padding(vertical = 5.5.dp)) {
+                    if (selecting) Checkbox(checked = id in selected, onCheckedChange = null,
+                        enabled = editable && !busy)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Label(e.str("name"), bold = true)
                         Label(muscleNames[e.str("muscle")] ?: e.str("muscle"), size = 13, color = Muted)
@@ -336,16 +364,23 @@ private fun ExerciseList(
                     if (ordered != null && id in existing) Label("已添加", color = Muted, size = 13)
                     else if (order >= 0) Num((order + 1).toString(), color = Accent, size = 18)
                     else if (pick != null) Label("＋", color = Accent, size = 21)
-                    else if (editable) Chip(if (id in selected) "已选择" else if (archived) "已下架" else "自定义",
-                        id in selected) { toggle() }
+                    else if (editable && !selecting) Chip(if (archived) "已下架" else "自定义") { toggle() }
                     if (pick == null && !selecting) Label("›", size = 20, color = Muted)
                     if (archived && pick == null && !selecting) Chip("复制") { copy = e }
                 }
             }
-            if (limit < matches.size) Chip("加载更多") { limit += 40 }
+            // /exercises returns the entire catalogue. Only compose the next batch when its
+            // boundary enters the clipped viewport, both in the library and in the picker.
+            if (limit < matches.size) key(limit, muscle, search) {
+                var atEnd by remember { mutableStateOf(false) }
+                Spacer(Modifier.fillMaxWidth().height(1.dp).onGloballyPositioned {
+                    atEnd = !it.boundsInWindow().isEmpty
+                })
+                if (atEnd) LaunchedEffect(Unit) { limit += ExerciseBatch }
+            }
         }
     }
-    if (adding || copy != null) CreateExercise(app, copy, { copy = null; adding = false }, pick)
+    if (adding || copy != null) CreateExercise(app, copy, { copy = null; adding = false }, muscle, pick)
     if (confirm) Confirm("删除 ${selected.size} 个动作？", "已完成的历史训练不受影响。已下架的预置只对自己隐藏。",
         { confirm = false }, confirmText = "删除", destructive = true) {
         confirm = false
@@ -365,13 +400,28 @@ private fun ExerciseList(
 @Composable
 internal fun ExerciseInfo(app: FitApp, id: Long) {
     Page(app, "动作详情") {
-        TrainingLoad(app, id, { app.get("/exercises/$id") as Obj }) { e ->
-            ExerciseDetails(e) { frame ->
+        TrainingLoad(app, id, {
+            try {
+                ExerciseResult(app.get("/exercises/$id") as Obj)
+            } catch (e: ApiError) {
+                when (e.code) {
+                    403 -> ExerciseResult(null, "当前无权查看这个动作")
+                    404 -> ExerciseResult(null, "动作不存在或已删除")
+                    else -> throw e
+                }
+            }
+        }, clearOnError = true) { result ->
+            if (result.data == null) Glass {
+                Label(result.reason, bold = true)
+                Chip("返回上一页") { app.back() }
+            } else ExerciseDetails(result.data) { frame ->
                 RemoteImage(app, "/exercises/$id/media?kind=gif", frame, fit = true)
             }
         }
     }
 }
+
+private data class ExerciseResult(val data: Obj?, val reason: String = "")
 
 @Composable
 internal fun ExerciseDetails(e: Obj, demo: @Composable (Modifier) -> Unit) {
