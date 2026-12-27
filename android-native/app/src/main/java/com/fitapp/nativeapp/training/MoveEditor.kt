@@ -375,9 +375,10 @@ private fun TargetSets(move: Move, live: Boolean, apply: (Move) -> Unit) {
             }
         }) {
             Label("${move.name} · $min 至 $max 组", bold = true)
-            Field(count, { count = it }, "输入组数", Modifier.fillMaxWidth(), numeric = true)
+            Field(count, { count = it }, "输入组数",
+                Modifier.fillMaxWidth().semantics { contentDescription = "目标组数输入框" }, numeric = true)
             if (!valid) Label("请输入 $min 至 $max 的整数", size = 13, color = Danger)
-            else if (value != null && value < sets.size) {
+            else if (value < sets.size) {
                 Label("将从末尾移除 ${sets.size - value} 组未完成目标，已完成组保留。", size = 13, color = Danger)
             }
         }

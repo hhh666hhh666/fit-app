@@ -35,7 +35,7 @@ class PlanFormInteractionTest {
         render()
         ui.onNodeWithText("卧推").performScrollTo().performClick()
         ui.onNodeWithContentDescription("输入目标组数").performScrollTo().performClick()
-        val input = ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        val input = ui.onNode(hasSetTextAction() and hasContentDescription("目标组数输入框"))
         input.performTextReplacement("21")
         ui.onNodeWithText("应用组数").assertIsNotEnabled()
         input.performTextReplacement("3")
