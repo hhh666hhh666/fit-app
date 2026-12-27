@@ -1942,8 +1942,10 @@ class LocalRoundTripTest {
             var detail = note
             waitForLabel(detail)
             for (n in 1..7) {
+                waitForLabel("共 4 条")
                 ui.onNode(hasClickAction() and hasText(detail)).performScrollTo().assertIsDisplayed().performClick()
                 waitForLabel("编辑记录")
+                ui.onNode(hasSetTextAction() and hasText(note)).assertExists()
                 if (n > 1) option(n - 1).assertIsSelected()
                 option(n).assertIsNotSelected().performClick().assertIsSelected()
                 ui.onNode(hasText("保存") and hasClickAction()).assertIsDisplayed().performClick()
@@ -1951,19 +1953,23 @@ class LocalRoundTripTest {
                     ui.onAllNodesWithText("编辑记录").fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus()
                 }
                 detail = (if (isStool) "$n 型 · " else "") + labels[n - 1] + " · $note"
-                waitForLabel(detail)
                 main {
                     val all = (get("/bowel?limit=31&offset=0") as Arr).objects()
                     check(all.size == 4)
                     val saved = all.single { it.getLong("id") == row.getLong("id") }
                     check(saved.getString("kind") == kind && saved.getString("note") == note)
                     check(saved.getString("occurredAt") == row.getString("occurredAt"))
-                    check(saved.getInt(field) == n && saved.isNull(if (isStool) "color" else "bristol"))
+                    check(saved.optInt(field) == n && saved.isNull(if (isStool) "color" else "bristol")) {
+                        "保存后 $field 预期 $n，读回 ${saved.optInt(field)}"
+                    }
                 }
+                waitForLabel(detail)
             }
         }
+        // 大字号时周期选择器外有横向滚动层。先把所属统计区纵向滚入视口。
+        ui.onNodeWithText("统计").performScrollTo().assertIsDisplayed()
         for (days in listOf(7, 30, 90)) {
-            ui.onNodeWithText("$days 天").performScrollTo().performClick().assertIsSelected()
+            ui.onNodeWithText("$days 天").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
             waitForLabel("一天里的钟点")
             for ((key, threshold) in listOf("bristol" to 30, "color" to 90)) {
                 for (i in 0..6) {
