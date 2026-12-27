@@ -1,5 +1,6 @@
 package com.fitapp.nativeapp
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
@@ -8,6 +9,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -64,6 +68,62 @@ class BowelHeadingTest {
         assertTrue(action?.invoke(layouts) == true)
         node.assertTextFits(text, layouts.single())
         node.getUnclippedBoundsInRoot()
+    }
+
+    private fun checkSummary(width: Dp, scale: Float, expected: String) {
+        val info = json("count" to 4, "perDay" to .5, "avgIntervalHours" to 23.9)
+        val stats = json("stool" to info, "urine" to info)
+        ui.setContent {
+            FitTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                    Column(Modifier.requiredWidth(width).verticalScroll(rememberScrollState())
+                        .padding(horizontal = PageGutter)) {
+                        Glass { BowelStats(stats) }
+                    }
+                }
+            }
+        }
+        val nodes = ui.onAllNodesWithText(expected)
+        nodes.assertCountEquals(2)
+        for (i in 0..1) {
+            val node = nodes[i].assertIsDisplayed()
+            val layouts = mutableListOf<TextLayoutResult>()
+            val action = node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action
+            assertTrue(action?.invoke(layouts) == true)
+            val layout = layouts.single()
+            node.assertTextFits(expected, layout)
+            assertEquals(expected.lines().size, layout.lineCount)
+        }
+        val left = nodes[0].getUnclippedBoundsInRoot()
+        val right = nodes[1].getUnclippedBoundsInRoot()
+        assertTrue(left.right <= right.left)
+        assertEquals(left.top.value, right.top.value, .5f)
+    }
+
+    @Test fun phoneSummaryKeepsBothHourlyIntervalsOnOneLine() {
+        checkSummary(393.dp, 1f, "平均每天 0.5 · 间隔 23.9 小时")
+    }
+
+    @Test fun narrowLargeFontBreaksOnlyBetweenCompleteSummaryPhrases() {
+        checkSummary(320.dp, 1.5f, "平均每天 0.5\n间隔 23.9 小时")
+    }
+
+    @Test fun urineBarsUseTheTranslucentLunchColorAndStoolBarsStayOpaque() {
+        val stats = json("days" to listOf(json("stool" to 1, "urine" to 1)))
+        ui.setContent {
+            FitTheme {
+                Column(Modifier.background(Color.White).verticalScroll(rememberScrollState())) { BowelStats(stats) }
+            }
+        }
+        val pixels = ui.onNodeWithContentDescription("大便1次 小便1次").performScrollTo().captureToImage().toPixelMap()
+        fun checkAt(y: Int, expected: Color) {
+            val color = pixels[pixels.width / 2, y]
+            assertEquals(expected.red, color.red, 2f / 255f)
+            assertEquals(expected.green, color.green, 2f / 255f)
+            assertEquals(expected.blue, color.blue, 2f / 255f)
+        }
+        checkAt(pixels.height / 4, MealInks[1].copy(alpha = .6f).compositeOver(Color.White))
+        checkAt(pixels.height * 3 / 4, MealInks[0])
     }
 
     @Test fun regularHeadingsKeepBothEmptyHints() {

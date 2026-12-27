@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
@@ -171,32 +172,55 @@ private fun BowelRecordRow(row: Obj, open: () -> Unit) {
     }
 }
 
+@Composable
+private fun BowelSummary(stats: Obj) {
+    val style = FitType.detailNumber.copy(fontSize = 11.sp)
+    val measurer = rememberTextMeasurer()
+    val gap = 12.dp
+    val summaries = bowelKinds.keys.map { key ->
+        val info = stats.obj(key)
+        val perDay = info.optDouble("perDay", 0.0).toBigDecimal().stripTrailingZeros().toPlainString()
+        val hours = info.optDouble("avgIntervalHours")
+        val interval = when {
+            !hours.isFinite() -> "—"
+            hours < 1 -> "${(hours * 60).roundToInt()} 分钟"
+            hours < 48 -> "${info.str("avgIntervalHours")} 小时"
+            else -> "${(hours / 2.4).roundToInt() / 10.0} 天"
+        }
+        "平均每天 $perDay" to "间隔 $interval"
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        val half = (constraints.maxWidth - with(LocalDensity.current) { gap.roundToPx() }) / 2
+        fun width(text: String) = measurer.measure(text, style, softWrap = false).size.width
+        // 两列一起换行，数字和单位留在同一句。若单个短语也放不下，改为上下排列。
+        val stack = summaries.any { (daily, interval) -> width(daily) > half || width(interval) > half }
+        val available = if (stack) constraints.maxWidth else half
+        val split = summaries.any { (daily, interval) -> width("$daily · $interval") > available }
+        @Composable fun summary(index: Int, modifier: Modifier) {
+            val (key, name) = bowelKinds.entries.elementAt(index)
+            val (daily, interval) = summaries[index]
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(MealInks[index], CircleShape))
+                    Label(name, color = Muted, size = 13)
+                }
+                DisplayNum("${stats.obj(key).optInt("count")} 次")
+                Text(if (split) "$daily\n$interval" else "$daily · $interval", color = Muted, style = style)
+            }
+        }
+        if (stack) Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            summaries.indices.forEach { summary(it, Modifier.fillMaxWidth()) }
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            summaries.indices.forEach { summary(it, Modifier.weight(1f)) }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BowelStats(s: Obj) {
     val days = s.arr("days").objects()
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        bowelKinds.forEach { (key, name) ->
-            val info = s.obj(key)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val accent = MealInks[if (key == "stool") 0 else 1]
-                    Box(Modifier.size(8.dp).background(accent, CircleShape))
-                    Label(name, color = Muted, size = 13)
-                }
-                DisplayNum("${info.optInt("count")} 次")
-                val hours = info.optDouble("avgIntervalHours")
-                val interval = when {
-                    !hours.isFinite() -> "—"
-                    hours < 1 -> "${(hours * 60).roundToInt()} 分钟"
-                    hours < 48 -> "${info.str("avgIntervalHours")} 小时"
-                    else -> "${(hours / 2.4).roundToInt() / 10.0} 天"
-                }
-                Label("平均每天 ${info.optDouble("perDay", 0.0).toBigDecimal().stripTrailingZeros().toPlainString()} · 间隔 $interval",
-                    color = Muted, size = 12)
-            }
-        }
-    }
+    BowelSummary(s)
     @Composable fun chart(title: String, data: List<Pair<Int, Int>>, axis: List<String>) {
         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             Label(title, bold = true)
@@ -273,7 +297,7 @@ internal fun BowelStats(s: Obj) {
 private fun Stacked(data: List<Pair<Int,Int>>) {
     val max = (data.maxOfOrNull { it.first + it.second } ?: 0).coerceAtLeast(1)
     val stoolColor = MealInks[0]
-    val urineColor = MealInks[1]
+    val urineColor = MealInks[1].copy(alpha = .6f)
     Canvas(Modifier.fillMaxWidth().height(85.dp).semantics {
         contentDescription = data.joinToString("，") { "大便${it.first}次 小便${it.second}次" }
     }) {
