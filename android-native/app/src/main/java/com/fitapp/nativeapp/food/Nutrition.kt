@@ -20,7 +20,15 @@ internal fun Double.foodNumber(digits: Int = 2): String =
     if (!isFinite()) "—" else BigDecimal.valueOf(this).setScale(digits, HALF_UP).stripTrailingZeros().toPlainString()
 
 internal fun Obj.amount(key: String, digits: Int = 2): String = optDouble(key, Double.NaN).foodNumber(digits)
-internal fun Obj.foodUnit() = if (str("unit") == "ml") "ml" else "g"
+// 餐次快照可能不含单位。此时只能用同一来源的已知单位，不能从 grams 字段名推断为克。
+internal fun Obj.knownFoodUnit(sourceUnit: String? = null): String? =
+    str("unit").takeIf { it == "g" || it == "ml" } ?: sourceUnit?.takeIf { it == "g" || it == "ml" }
+
+// 食物库（含精简数据）按 FoodService.normalizeUnit 缺省为 g；不能把此规则套到临时条目。
+internal fun Obj.catalogUnit() = knownFoodUnit()
+    ?: "g".takeIf { optLong("id") > 0 && !has("foodId") && !optBoolean("temporary") && str("unit").isBlank() }
+
+internal fun Obj.foodUnit() = knownFoodUnit() ?: "g"
 internal fun Obj.portionName() = str("portionUnit", str("portionLabel")).trim()
     .replaceFirst(Regex("^[一1]\\s*"), "").ifBlank { "份" }
 internal fun Obj.cookLabel() = when (str("cookState")) {

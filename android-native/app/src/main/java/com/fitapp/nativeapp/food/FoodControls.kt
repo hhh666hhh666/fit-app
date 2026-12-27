@@ -114,30 +114,28 @@ internal fun FoodAmount(
     onConfirm: (Double, Boolean) -> Unit
 ) {
     val serving = food.optDouble("portionGrams", 0.0)
-    val unit = food.foodUnit()
+    // 食物库候选含 id 和库单位。历史编辑的营养快照不带 id，仅沿用已查明的单位。
+    val unit = food.catalogUnit()
     val name = food.portionName()
     var byPortion by rememberSaveable { mutableStateOf(serving > 0 && food.optBoolean("byPortion", true)) }
     var raw by rememberSaveable { mutableStateOf(if (byPortion) (initial / serving).foodNumber(4) else initial.foodNumber()) }
     val grams = portionWeight(raw, byPortion, serving)
+    fun changeMode(portions: Boolean) {
+        if (byPortion == portions) return
+        raw = if (portions) raw.positiveFoodValue()?.let { (it / serving).foodNumber(4) }.orEmpty()
+            else grams?.foodNumber().orEmpty()
+        byPortion = portions
+    }
     Line {
         Field(raw, { raw = it }, "份量", Modifier.weight(1f), numeric = true)
         if (serving > 0) {
-            Chip(name, byPortion) {
-                if (!byPortion) {
-                    raw = raw.positiveFoodValue()?.let { (it / serving).foodNumber(4) }.orEmpty()
-                    byPortion = true
-                }
-            }
-            Chip(unit, !byPortion) {
-                if (byPortion) {
-                    raw = grams?.foodNumber().orEmpty()
-                    byPortion = false
-                }
-            }
-        } else Label(unit)
+            Chip(name, byPortion) { changeMode(true) }
+            Chip(unit ?: "原份量", !byPortion) { changeMode(false) }
+        } else Label(unit ?: "原份量")
     }
+    if (unit == null) Label("单位未记录，请按原来的计量方式填写。", size = 12, color = Muted)
     if (grams != null) {
-        val g = if (serving > 0 && !byPortion) "约 ${(grams / serving).foodNumber()} $name" else "共 ${grams.foodNumber()}$unit"
+        val g = if (serving > 0 && !byPortion) "约 ${(grams / serving).foodNumber()} $name" else "共 ${grams.foodNumber()}${unit.orEmpty()}"
         Label("$g  ·  ${(grams * food.optDouble("kcal") / 100).foodNumber(1)} 大卡", color = Muted)
         Label(food.nutritionProfile(grams / 100), size = 13)
     }

@@ -94,7 +94,7 @@ internal fun recordedAmount(item: Obj, sourceUnit: String?): String {
     val serving = item.optDouble("portionGrams")
     val portion = if (serving.isFinite() && serving > 0)
         "${(item.optDouble("grams") / serving).foodNumber()}${item.portionName()}" else ""
-    val unit = item.str("unit").takeIf { it == "ml" || it == "g" } ?: sourceUnit
+    val unit = item.knownFoodUnit(sourceUnit)
     // 无来源的临时食品和已删除的旧食品均可能没有单位快照，此时不推断克或毫升。
     if (unit == null) return portion.ifEmpty { "份量 ${item.amount("grams")}（单位未记录）" }
     return listOf(portion, "${item.amount("grams")}$unit").filter { it.isNotEmpty() }.joinToString(" · ")
@@ -254,10 +254,13 @@ internal fun MealSheetContent(
                 app.get("/foods/$id") as? Obj
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: ApiError) {
+                if (e.code == 404) continue
+                break
             } catch (_: Exception) {
                 break
             }
-            if (source != null) units[id] = source.foodUnit()
+            source?.catalogUnit()?.let { units[id] = it }
         }
     }
     val allowAdd = enabled && editing == null && !retiming
@@ -298,7 +301,9 @@ internal fun MealSheetContent(
                     MealCandidates(app, recognize = { if (allowAdd) mode = "AI 识别" else app.toast("请先完成当前操作") }, onLoaded = { rows ->
                         rows.forEach { row ->
                             val food = row.optJSONObject("food")
-                            if (food != null && food.optLong("id") > 0) units[food.getLong("id")] = food.foodUnit()
+                            if (food != null && food.optLong("id") > 0) {
+                                food.catalogUnit()?.let { units[food.getLong("id")] = it }
+                            }
                         }
                     }) { if (allowAdd) adding = it else app.toast("请先完成当前操作") }
                 }
@@ -400,7 +405,7 @@ internal fun MealSheetContent(
                 }
             } else if (eligible.isNotEmpty() && allowEdit) {
                 Chip("存为组合", modifier = Modifier.fillMaxWidth()) {
-                    combo = json("items" to Arr(eligible.map { it.ingredient().put("foodName", it.str("foodName")) }))
+                    combo = json("items" to Arr(eligible.map { it.comboDraftItem() }))
                 }
             }
         }
@@ -413,7 +418,7 @@ internal fun MealSheetContent(
             retiming = false
         }
     }
-    combo?.let { ComboEditor(app,it) { combo=null } }
+    combo?.let { ComboEditor(app, it, sourceUnits = units) { combo = null } }
 }
 
 @Composable
@@ -469,7 +474,8 @@ private fun MealEditor(app: FitApp, writer: MealWriter, item: Obj, onChanged: ()
             }
             val foodId=item.optLong("foodId")
             val source = if (foodId > 0) app.get("/foods/$foodId") as Obj else item
-            actual.put("unit",source.foodUnit())
+            val unit = item.knownFoodUnit(if (foodId > 0) source.catalogUnit() else null)
+            if (unit != null) actual.put("unit", unit)
             val serving=if(item.optDouble("portionGrams")>0) item else source
             if (serving.optDouble("portionGrams")>0) {
                 actual.put("portionUnit",serving.portionName()).put("portionGrams",serving.getDouble("portionGrams"))

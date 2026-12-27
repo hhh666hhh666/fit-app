@@ -5,6 +5,20 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 
+// 草稿存展示字段，POST/PUT 仍只传食物 ID 与份量。来源可能晚于编辑器打开才返回。
+internal fun Obj.comboDraftItem(): Obj =
+    ingredient().put("foodName", str("foodName")).also { row ->
+        knownFoodUnit()?.let { row.put("unit", it) }
+    }
+
+internal fun Obj.comboUnit(sourceUnits: Map<Long, String>) =
+    knownFoodUnit(sourceUnits[optLong("foodId")])
+
+internal fun comboAmountLabel(item: Obj): String = when {
+    item.isNull("foodId") -> "来源已删除"
+    else -> item.amount("grams") + (item.knownFoodUnit() ?: "（单位未记录）")
+}
+
 internal data class ComboSummary(val itemCount: Int, val deletedCount: Int, val kcalText: String)
 
 internal fun comboSummary(c: Obj): ComboSummary {
@@ -39,13 +53,15 @@ internal fun comboDraftSnapshot(name: String, items: List<Obj>): String {
 internal data class ComboDuplicateMerge(
     val foodId: Long,
     val foodName: String,
-    val unit: String,
+    val unit: String?,
     val existingGrams: Double?,
     val addedGrams: Double,
     val mergedGrams: Double?
 )
 
-internal fun findComboDuplicate(items: List<Obj>, food: Obj): ComboDuplicateMerge? {
+internal fun findComboDuplicate(
+    items: List<Obj>, food: Obj, sourceUnits: Map<Long, String> = emptyMap()
+): ComboDuplicateMerge? {
     val fid = food.optLong("id")
     if (fid <= 0L) return null
     val matches = items.filter { !it.isNull("foodId") && it.optLong("foodId") == fid }
@@ -53,26 +69,32 @@ internal fun findComboDuplicate(items: List<Obj>, food: Obj): ComboDuplicateMerg
     val parsed = matches.map { portionWeight(it.str("grams"), false, 0.0) }
     val existingTotal = if (parsed.all { it != null }) parsed.filterNotNull().sum() else null
     val added = comboDefaultGrams(food)
-    val merged = existingTotal?.let {
+    val units = matches.mapNotNull { it.comboUnit(sourceUnits) } + listOfNotNull(food.catalogUnit())
+    val unit = units.distinct().singleOrNull()
+    val merged = existingTotal?.takeIf { unit != null }?.let {
         (it + added).foodNumber().toDoubleOrNull()?.takeIf { sum -> sum in 0.01..9999.99 }
     }
     return ComboDuplicateMerge(
         foodId = fid,
         foodName = food.str("name").ifBlank { matches.first().str("foodName") },
-        unit = food.foodUnit(),
+        unit = unit,
         existingGrams = existingTotal,
         addedGrams = added,
         mergedGrams = merged
     )
 }
 
-internal fun mergeComboItem(items: List<Obj>, foodId: Long, mergedGrams: Double): List<Obj> {
+internal fun mergeComboItem(
+    items: List<Obj>, foodId: Long, mergedGrams: Double, unit: String? = null
+): List<Obj> {
     var replaced = false
     val result = mutableListOf<Obj>()
     for (row in items) {
         if (!row.isNull("foodId") && row.optLong("foodId") == foodId) {
             if (!replaced) {
-                result.add(Obj(row.toString()).put("grams", mergedGrams))
+                val merged = Obj(row.toString()).put("grams", mergedGrams)
+                if (unit != null) merged.put("unit", unit)
+                result.add(merged)
                 replaced = true
             }
         } else {
@@ -87,13 +109,15 @@ internal fun ComboContents(c: Obj) {
     c.arr("items").objects().forEach { item ->
         Line {
             Label(item.str("foodName"), Modifier.weight(1f))
-            Label(if (item.isNull("foodId")) "来源已删除" else "${item.amount("grams")}${item.foodUnit()}", color = Muted)
+            Label(comboAmountLabel(item), color = Muted)
         }
     }
 }
 
 @Composable
-internal fun ComboEditor(app: FitApp, existing: Obj, close: () -> Unit) {
+internal fun ComboEditor(
+    app: FitApp, existing: Obj, sourceUnits: Map<Long, String> = emptyMap(), close: () -> Unit
+) {
     var title by remember { mutableStateOf(existing.str("name")) }
     var items by remember { mutableStateOf(existing.arr("items").objects().map { Obj(it.toString()) }) }
     var query by remember { mutableStateOf("") }
@@ -130,7 +154,7 @@ internal fun ComboEditor(app: FitApp, existing: Obj, close: () -> Unit) {
                     Field(it.str("grams"), { n ->
                         items = items.mapIndexed { i, row -> if (i == index) Obj(row.toString()).put("grams", n) else row }
                     }, "份量", Modifier.weight(1f), numeric = true, enabled = !saving)
-                    Label(it.foodUnit())
+                    Label(it.comboUnit(sourceUnits) ?: "单位未记录")
                 }
             }
             if (!saving) Chip(if (pick) "收起" else "＋ 添加食物") { pick = !pick }
@@ -139,9 +163,10 @@ internal fun ComboEditor(app: FitApp, existing: Obj, close: () -> Unit) {
                 FoodSearch(app, query) { food ->
                     val fid = food.optLong("id")
                     if (fid <= 0L) return@FoodSearch
-                    val dup = findComboDuplicate(items, food)
+                    val dup = findComboDuplicate(items, food, sourceUnits)
                     if (dup != null) {
                         when {
+                            dup.unit == null -> app.toast("计量单位不明确，请先核对食物库")
                             dup.existingGrams == null -> app.toast("「${dup.foodName}」已在组合中，请先填写有效份量")
                             dup.mergedGrams == null -> app.toast("合并后超过 9999.99${dup.unit}，请直接修改份量")
                             else -> pendingMerge = dup
@@ -150,7 +175,7 @@ internal fun ComboEditor(app: FitApp, existing: Obj, close: () -> Unit) {
                         items = items + json(
                             "foodId" to fid,
                             "foodName" to food.str("name"),
-                            "unit" to food.foodUnit(),
+                            "unit" to food.catalogUnit(),
                             "grams" to comboDefaultGrams(food)
                         )
                         pick = false
@@ -192,7 +217,7 @@ internal fun ComboEditor(app: FitApp, existing: Obj, close: () -> Unit) {
             { pendingMerge = null },
             "合并份量"
         ) {
-            items = mergeComboItem(items, merge.foodId, mergedGrams)
+            items = mergeComboItem(items, merge.foodId, mergedGrams, merge.unit)
             pendingMerge = null
             pick = false
             query = ""

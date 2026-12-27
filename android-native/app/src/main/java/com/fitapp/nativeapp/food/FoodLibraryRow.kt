@@ -53,7 +53,7 @@ internal fun FoodLibraryRow(
     val temporary = onHoldTemporary != null
     val lastAmount = if (temporary) food.optDouble("grams").takeIf { it.isFinite() && it > 0 } else null
     val scale = (lastAmount ?: serving ?: 100.0) / 100
-    val unit = food.foodUnit()
+    val unit = if (temporary) food.knownFoodUnit() ?: " · 单位未知" else food.foodUnit()
     val portion = when {
         lastAmount != null -> "上次 ${lastAmount.foodNumber()}$unit"
         serving != null -> "1${food.portionName()}（${serving.foodNumber()}$unit）"
