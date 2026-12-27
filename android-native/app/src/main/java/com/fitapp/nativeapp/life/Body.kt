@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import java.time.*
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -19,29 +20,82 @@ import java.math.RoundingMode
 private val girths = linkedMapOf("chest" to "胸围", "waist" to "腰围", "hip" to "臀围", "arm" to "臂围")
 private val activity = mapOf("sedentary" to "久坐", "light" to "经常走动", "active" to "体力工作")
 
+private val bodyFieldNames = mapOf("weight" to "体重", "bodyFat" to "体脂率") + girths
+
+/** The source is a single measurement. Unit changes do not make a prefilled value manual. */
+internal fun bodyPrefillHint(date: String, data: Map<String, String>, edited: Set<String>): String? {
+    if (date.isBlank()) return null
+    val remaining = bodyFieldNames.filterKeys { it !in edited && !data[it].isNullOrBlank() }.values
+    if (remaining.isEmpty()) return null
+    return "已预填 $date 的${remaining.joinToString("、")}，没量的项目请清空"
+}
+
+internal fun bodyPageLabel(page: Int, rows: Int, total: Int): String {
+    val more = rows > 20
+    val end = page * 20 + minOf(rows, 20)
+    return when {
+        page == 0 && !more -> "共 $rows 条"
+        rows == 0 -> "第 ${page + 1} 页"
+        !more -> "第 ${page + 1} / ${page + 1} 页"
+        total > end -> "第 ${page + 1} / ${(total - 1) / 20 + 1} 页"
+        else -> "第 ${page + 1} 页"
+    }
+}
+
+internal fun energySubstitution(e: Obj): String? {
+    val adjustment = when (e.str("sex")) {
+        "male" -> "+ 5"
+        "female" -> "− 161"
+        else -> return null
+    }
+    if (listOf("weightKg", "heightCm", "age", "bmr").any { e.str(it).isBlank() }) return null
+    return "10 × ${e.str("weightKg")} kg + 6.25 × ${e.str("heightCm")} cm − 5 × ${e.str("age")} 岁 $adjustment ≈ ${e.str("bmr")} 大卡"
+}
+
 internal fun displayMass(kg: String, jin: Boolean): String {
     val n = kg.toBigDecimalOrNull() ?: return ""
     return (if (jin) n * BigDecimal(2) else n)
         .setScale(if (jin) 1 else 2, RoundingMode.HALF_UP).toPlainString()
 }
 
+private fun weightKg(text: String, jin: Boolean): BigDecimal {
+    val number = text.toBigDecimalOrNull()
+    require(number != null && text.matches(Regex("""\d+(\.\d+)?"""))) { "请检查体重数值" }
+    require(number.scale() <= (if (jin) 1 else 2)) { "斤最多一位小数，千克最多两位" }
+    val kg = if (jin) number.divide(BigDecimal(2)) else number
+    require(kg.toDouble() in 20.0..400.0) { "体重应在 20–400 kg 之间" }
+    return kg
+}
+
+/** Only direct typing replaces the exact kg value. A display in 斤 is intentionally rounded. */
+internal data class BodyWeightInput(val kg: String, val jin: Boolean, val typed: String? = null) {
+    val text: String get() = typed ?: displayMass(kg, jin)
+
+    private fun exactKg(): String = when {
+        typed == null -> kg
+        typed.isBlank() -> ""
+        else -> weightKg(typed.trim(), jin).toPlainString()
+    }
+
+    fun switchTo(toJin: Boolean) = BodyWeightInput(exactKg(), toJin)
+
+    fun payload(other: Map<String, String>, at: LocalDateTime) =
+        measurement(other + ("weight" to exactKg()), false, at)
+}
+
 internal fun measurement(data: Map<String, String>, jin: Boolean, at: LocalDateTime): Obj {
     val payload = json("measuredAt" to at.format(minuteFormat), "note" to data["note"].orEmpty().trim())
-    val fields = girths + mapOf("weight" to "体重", "bodyFat" to "体脂率")
     var any = false
-    fields.forEach { (key, label) ->
+    bodyFieldNames.forEach { (key, label) ->
         val text = data[key].orEmpty().trim()
         if (text.isEmpty()) return@forEach
-        var n = text.toBigDecimalOrNull()
-        require(n != null && text.matches(Regex("""\d+(\.\d+)?"""))) { "请检查${label}数值" }
-        when (key) {
-            "weight" -> {
-                require(n.scale() <= (if (jin) 1 else 2)) { "斤最多一位小数，千克最多两位" }
-                if (jin) n = n.divide(BigDecimal(2))
-                require(n.toDouble() in 20.0..400.0) { "体重应在 20–400 kg 之间" }
-            }
-            "bodyFat" -> require(n.scale() <= 1 && n.toDouble() in 3.0..75.0) { "体脂率 3–75，最多一位小数" }
-            else -> require(n.toDouble() in 10.0..250.0) { "$label 应在 10–250 cm 之间" }
+        val n = if (key == "weight") weightKg(text, jin) else {
+            val number = text.toBigDecimalOrNull()
+            require(number != null && text.matches(Regex("""\d+(\.\d+)?"""))) { "请检查${label}数值" }
+            if (key == "bodyFat") require(number.scale() <= 1 && number.toDouble() in 3.0..75.0) {
+                "体脂率 3–75，最多一位小数"
+            } else require(number.toDouble() in 10.0..250.0) { "$label 应在 10–250 cm 之间" }
+            number
         }
         payload.put(key, n)
         any = true
@@ -88,19 +142,22 @@ internal fun BodyPage(app: FitApp, arg: String) {
     val jin = app.pref("weightUnit", "jin") == "jin"
     val unit = if (jin) "斤" else "kg"
     var deleting by remember { mutableStateOf(false) }
+    var recordCount by remember(app.userId, app.revision) { mutableIntStateOf(-1) }
     fun leave() {
+        if (deleting) return
         if (selecting) { selecting=false; selected=emptySet() }
         else app.back()
     }
     BackHandler(selecting) { leave() }
-    Page(app, "身体档案",onBack=::leave,footer={
-        if(!selecting) Action("＋  记录今天的数据", Modifier.fillMaxWidth()) { new = true }
-    },actions = {
+    Page(app, "身体档案",onBack=::leave,actions = {
         Chip(if (selecting) "取消" else "管理") {
-            selected = emptySet()
-            selecting = !selecting
+            if (!deleting) {
+                selected = emptySet()
+                selecting = !selecting
+            }
         }
     }) {
+        if (!selecting) PageAction("＋  记录今天的数据") { new = true }
         LoadLife(app, "profile", { app.get("/profile") as Obj }) { person ->
             Glass {
                 Line {
@@ -121,11 +178,16 @@ internal fun BodyPage(app: FitApp, arg: String) {
             }
         }
         LoadLife(app, "body", { app.get("/body") as Obj }) { overview ->
+            SideEffect { recordCount = overview.optInt("recordCount", -1) }
             BodyCards(overview, jin) { app.setPref("weightUnit", if (jin) "kg" else "jin") }
             if (new) {
                 LaunchedEffect(app.userId) {
-                    val last = runCatching { (app.get("/body/records?limit=20&offset=0") as Arr)
-                        .objects().firstOrNull { !it.isNull("weight") } }.getOrNull()
+                    val last = try {
+                        (app.get("/body/records?limit=20&offset=0") as Arr)
+                            .objects().firstOrNull { !it.isNull("weight") }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) { null }
                     val source=last ?: overview.obj("latest")
                     editor = Obj(source.toString()).apply {
                         put("prefilled",source.str("date").take(10))
@@ -139,15 +201,15 @@ internal fun BodyPage(app: FitApp, arg: String) {
             Line {
                 Label("全部记录", Modifier.weight(1f), bold = true)
                 if (deleting) Label("正在删除…",size=13,color=Muted)
-                else if (selected.isNotEmpty()) Chip("删除 ${selected.size} 项") { delete = true }
             }
             LoadLife(app, page, {
                 (app.get("/body/records?limit=21&offset=${page * 20}") as Arr).objects()
             }) { rows ->
                 if (rows.isEmpty()) Label("还没有记录", color = Muted)
                 val visible=rows.take(20).mapTo(mutableSetOf()) { it.getLong("id") }
-                if(selecting && visible.isNotEmpty()) Chip(if(selected.containsAll(visible)) "取消全选" else "全选本页") {
-                    selected = selected.toggleScope(visible)
+                if (selecting) PageBottom {
+                    MeasurementSelection(selected.size, visible.isNotEmpty(), selected.containsAll(visible), deleting,
+                        { selected = selected.toggleScope(visible) }, { delete = true })
                 }
                 rows.take(20).forEach { row ->
                     val id = row.getLong("id")
@@ -158,9 +220,9 @@ internal fun BodyPage(app: FitApp, arg: String) {
                     val diff = displayMass(row.str("diff"), jin)
                     HorizontalDivider(color = LineColor)
                     Column(Modifier.fillMaxWidth().combinedClickable(onLongClick = {
-                        selecting = true
-                        selected = selected + id
+                        if (!deleting) { selecting = true; selected = selected + id }
                     }, onClick = {
+                        if (deleting) return@combinedClickable
                         if (selecting) selected = if (id in selected) selected - id else selected + id
                         else editor = row
                     }).padding(vertical = 8.dp)) {
@@ -178,7 +240,11 @@ internal fun BodyPage(app: FitApp, arg: String) {
                         row.str("note").takeIf { it.isNotBlank() }?.let { Label(it, size = 14) }
                     }
                 }
-                Pages(page, rows.size > 20) { page = it }
+                if (rows.isNotEmpty() || page > 0) Line {
+                    if (page > 0) Chip("上一页") { page-- }
+                    Label(bodyPageLabel(page, rows.size, recordCount), Modifier.weight(1f), size = 13, color = Muted)
+                    if (rows.size > 20) Chip("下一页") { page++ }
+                }
             }
         }
     }
@@ -189,6 +255,16 @@ internal fun BodyPage(app: FitApp, arg: String) {
             Label("基础代谢 ${e.str("bmr")} × 活动系数 ${e.str("activityFactor")} = ${e.str("baseKcal")} 大卡")
             Label("日常活动不含专门训练。另加今天手填训练消耗 ${e.str("trainingKcal", "0")} 大卡。")
             DisplayNum("合计 ${e.str("totalKcal")} 大卡")
+            energySubstitution(e)?.let { formula ->
+                var expanded by remember { mutableStateOf(false) }
+                Chip(if (expanded) "收起计算步骤" else "查看计算步骤") { expanded = !expanded }
+                if (expanded) {
+                    Label("基础代谢 · Mifflin-St Jeor", bold = true)
+                    Label(formula)
+                    Label("基础代谢和乘以活动系数后的结果分步四舍五入，再加上训练消耗。", color = Muted, size = 13)
+                    Label("${e.str("baseKcal")} + ${e.str("trainingKcal", "0")} = ${e.str("totalKcal")} 大卡")
+                }
+            }
         }
     }
     editor?.let { row -> BodyForm(app, row, jin, { editor = null }) { page = 0 } }
@@ -206,6 +282,21 @@ internal fun BodyPage(app: FitApp, arg: String) {
                 } finally { deleting=false }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MeasurementSelection(
+    count: Int, hasRows: Boolean, all: Boolean, deleting: Boolean,
+    toggle: () -> Unit, remove: () -> Unit
+) {
+    FlowRow(Modifier.fillMaxWidth().glassFrame(FitRound, FloatFrost).padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Label("已选 $count 项", Modifier.padding(vertical = 8.dp), size = 13, bold = true)
+        if (!deleting && hasRows) Chip(if (all) "取消全选" else "全选本页", onClick = toggle)
+        if (!deleting && count > 0) Chip("删除 $count 项", onClick = remove)
     }
 }
 
@@ -348,34 +439,47 @@ private fun BodyForm(app: FitApp, row: Obj, jin: Boolean, dismiss: () -> Unit, s
     val data = remember(row) {
         mutableStateMapOf<String,String>().apply {
             (girths.keys + "bodyFat").forEach { put(it, row.str(it)) }
-            put("weight", displayMass(row.str("weight"), jin))
             put("note", row.str("note"))
         }
     }
-    var at by remember { mutableStateOf(row.str("date").toMinute()) }
+    var weight by remember(row) { mutableStateOf(BodyWeightInput(row.str("weight"), jin)) }
+    var edited by remember(row) { mutableStateOf(emptySet<String>()) }
+    var at by remember(row) { mutableStateOf(row.str("date").toMinute()) }
     var error by remember { mutableStateOf("") }
     Sheet(if (id > 0) "编辑记录" else "记录身体数据", dismiss) {
         DateLine(at) { at = it }
-        if (id == 0L && data["weight"].orEmpty().isNotBlank()) {
-            Label("已预填 ${row.str("prefilled")} 的测量，没量的项目请清空", color = Muted, size = 13)
+        if (id == 0L) bodyPrefillHint(row.str("prefilled"), data + ("weight" to weight.text), edited)?.let {
+            Label(it, color = Muted, size = 13)
         }
         Line {
             Label("体重单位",Modifier.weight(1f),size=13,color=Muted)
-            for ((n,u) in listOf("斤" to true,"千克" to false)) Chip(n,jin==u) {
-                if(jin!=u) {
-                    data["weight"]=switchMass(data["weight"].orEmpty(),u)
-                    app.setPref("weightUnit",if(u)"jin" else "kg")
+            for ((n, u) in listOf("斤" to true, "千克" to false)) Chip(n, weight.jin == u) {
+                if (weight.jin != u) {
+                    try {
+                        weight = weight.switchTo(u)
+                        error = ""
+                        app.setPref("weightUnit", if (u) "jin" else "kg")
+                    } catch (e: IllegalArgumentException) {
+                        error = e.message.orEmpty()
+                    }
                 }
             }
         }
-        val fields = mapOf("weight" to ("体重 " + if (jin) "斤" else "kg"), "bodyFat" to "体脂率 %") +
+        val fields = mapOf("weight" to ("体重 " + if (weight.jin) "斤" else "kg"), "bodyFat" to "体脂率 %") +
             girths.mapValues { it.value + " cm" }
         fields.entries.chunked(2).forEach { entries ->
             Line {
                 entries.forEach { (k, name) ->
                     Column(Modifier.weight(1f)) {
                         Label(name, size = 13, color = Muted)
-                        Field(data[k].orEmpty(), { data[k] = it }, "未测", numeric = true)
+                        val shown = if (k == "weight") weight.text else data[k].orEmpty()
+                        Field(shown, {
+                            if (it != shown) {
+                                edited = edited + k
+                                if (k == "weight") weight = weight.copy(typed = it) else data[k] = it
+                                error = ""
+                            }
+                        }, "未测", numeric = true)
                     }
                 }
             }
@@ -383,7 +487,7 @@ private fun BodyForm(app: FitApp, row: Obj, jin: Boolean, dismiss: () -> Unit, s
         Field(data["note"].orEmpty(), { data["note"] = it.take(64) }, "备注（选填）")
         if (error.isNotEmpty()) Label(error, color = Danger)
         SaveAction(app) {
-            val payload = try { measurement(data, jin, at) } catch (e: IllegalArgumentException) {
+            val payload = try { weight.payload(data, at) } catch (e: IllegalArgumentException) {
                 error = e.message.orEmpty()
                 return@SaveAction
             }

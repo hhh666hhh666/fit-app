@@ -37,6 +37,12 @@ import java.time.format.DateTimeParseException
 private const val BowelPageSize = 30
 
 private val bowelKinds = mapOf("stool" to "大便", "urine" to "小便")
+internal fun bowelEditTitle(fresh: Boolean, original: String, current: String): String = when {
+    !fresh || current !in bowelKinds -> "编辑记录"
+    current != original -> "改为${bowelKinds.getValue(current)}（待保存）"
+    else -> "已记一次${bowelKinds.getValue(current)}"
+}
+
 private val bristol = listOf("一颗颗的硬球","结块的香肠状","有裂纹的香肠状","光滑的香肠状","边缘清楚的软团","糊状","水样")
 private val colors = listOf("无色透明","浅黄","黄","深黄","琥珀","茶褐","红／粉")
 
@@ -207,7 +213,7 @@ internal fun BowelStats(s: Obj) {
     val stoolHours = s.obj("stool").arr("hours")
     val urineHours = s.obj("urine").arr("hours")
     chart("一天里的钟点", (0..23).map { stoolHours.optInt(it) to urineHours.optInt(it) },
-        listOf("0 时", "6 时", "12 时", "18 时", "23 时"))
+        listOf("0 时", "6 时", "12 时", "18 时", "24 时"))
 
     // 两组共用列宽，条形长度分别按各组的最大次数计算。
     val shapes = bristol.indices.map { s.arr("bristol").optInt(it) }
@@ -340,7 +346,7 @@ private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit)
     val path = "/bowel/$id"
     val stool = draft.kind == "stool"
     val context = LocalContext.current
-    val title = if (fresh) "已记一次${bowelKinds[row.str("kind")]}" else "编辑记录"
+    val title = bowelEditTitle(fresh, initial.kind, draft.kind)
     Sheet(title, { if (!busy) done() }, footer = {
         Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -363,8 +369,11 @@ private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit)
             }
         }
     }) {
-        if (fresh) Label(if (stool) "可以改时刻、补形态和备注；不用改就直接关掉"
-            else "可以改时刻、补颜色和备注；不用改就直接关掉", size = 13, color = Muted)
+        if (fresh) {
+            val field = if (stool) "形态" else "颜色"
+            val hint = if (draft.kind == initial.kind) "不用改就直接关掉" else "保存后才会更改类型"
+            Label("可以改时刻、补${field}和备注，$hint", size = 13, color = Muted)
+        }
         BowelEditorGroup {
             Line(Modifier.heightIn(min = 48.dp)) {
                 Label("类型", Modifier.weight(1f), color = Muted)
