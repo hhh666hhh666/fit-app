@@ -163,7 +163,9 @@ fun Trend(
         }
         Row(Modifier.fillMaxWidth().weight(1f)) {
             if(points.isNotEmpty()) {
-                Column(Modifier.fillMaxHeight().padding(vertical=4.dp),
+                // 短刻度保留稳定的横轴起点，避免字体或数位变化使同一触点落在相邻日期。
+                // 长刻度和大字模式仍按实际内容扩展，手势与折线继续共用画布坐标系。
+                Column(Modifier.widthIn(min = 32.dp).fillMaxHeight().padding(vertical=4.dp),
                     verticalArrangement=if(high==low) Arrangement.Center else Arrangement.SpaceBetween,
                     horizontalAlignment=Alignment.End) {
                     Label(trendLabel(high,unit),size=11,color=Muted)

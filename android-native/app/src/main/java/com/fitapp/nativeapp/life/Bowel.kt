@@ -203,7 +203,10 @@ internal fun BowelStats(s: Obj) {
             Spacer(Modifier.height(6.dp))
             Stacked(data)
             Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            // 日期只有数字，小时还包含汉字。两行预留相同的刻度行高，避免后续标题随字形偏移。
+            val axisHeight = with(LocalDensity.current) { 18.sp.toDp() }
+            Row(Modifier.fillMaxWidth().heightIn(min = axisHeight),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 axis.forEach { Label(it, size = 12, color = Muted) }
             }
         }
