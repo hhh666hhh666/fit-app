@@ -127,21 +127,24 @@ internal fun FoodAmount(
     }
     var raw by rememberSaveable { mutableStateOf(if (byPortion) portionsOf(initial) else initial.foodNumber()) }
     var exact by rememberSaveable { mutableStateOf(initial.takeIf { it in 0.01..9999.99 }) }
-    val grams = exact ?: portionWeight(raw, byPortion, serving)
+    // 切换单位和提交时读取当下输入，避免记住旧回调中的初始份量。
+    fun currentWeight() = exact ?: portionWeight(raw, byPortion, serving)
+    val grams = currentWeight()
     fun input(value: String) {
         if (value != raw) exact = null
         raw = value
     }
     fun changeMode(portions: Boolean) {
         if (byPortion == portions || saving) return
-        exact = grams
-        raw = grams?.let { if (portions) portionsOf(it) else it.foodNumber() }.orEmpty()
+        val amount = currentWeight()
+        exact = amount
+        raw = amount?.let { if (portions) portionsOf(it) else it.foodNumber() }.orEmpty()
         byPortion = portions
     }
     if (returnToSearch != null) {
         MealPortionCard(food, raw, ::input, byPortion, ::changeMode,
             grams, confirm, enabled, saving, returnToSearch) {
-            if (grams != null && enabled && !saving) onConfirm(grams, byPortion)
+            if (enabled && !saving) currentWeight()?.let { onConfirm(it, byPortion) }
         }
         return
     }
@@ -159,7 +162,7 @@ internal fun FoodAmount(
         Label(food.nutritionProfile(grams / 100), size = 13)
     }
     Action(confirm, Modifier.fillMaxWidth(), enabled && grams != null) {
-        if (grams != null) onConfirm(grams, byPortion)
+        if (enabled && !saving) currentWeight()?.let { onConfirm(it, byPortion) }
     }
 }
 
