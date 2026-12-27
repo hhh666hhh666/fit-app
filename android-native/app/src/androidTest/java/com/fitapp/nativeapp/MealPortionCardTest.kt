@@ -23,6 +23,32 @@ class MealPortionCardTest {
     @Test fun regularKeepsAmountAndAddSideBySide() = checkCard(390, 1f, stacked = false)
     @Test fun narrowLargeTextKeepsInputOnItsOwnLine() = checkCard(320, 1.5f, stacked = true)
 
+    @Test fun switchingUnitsDoesNotRoundTripThroughTheDisplayedFraction() {
+        val drink = json("unit" to "ml", "portionGrams" to 300, "portionUnit" to "瓶", "kcal" to 45,
+            "byPortion" to false)
+        val saved = mutableListOf<Pair<Double, Boolean>>()
+        ui.setContent {
+            FitTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    FoodAmount(100.0, drink, "保存修改") { grams, portion -> saved.add(grams to portion) }
+                }
+            }
+        }
+        val field = ui.onNode(hasSetTextAction())
+        val save = ui.onNodeWithText("保存修改")
+        field.assertTextContains("100")
+        ui.onNodeWithText("瓶").performClick()
+        field.assertTextContains("0.3333")
+        save.performScrollTo().performClick()
+        ui.onNodeWithText("ml").performScrollTo().performClick()
+        field.assertTextContains("100")
+        save.performScrollTo().performClick()
+        ui.onNodeWithText("瓶").performScrollTo().performClick()
+        field.performTextReplacement("0.5")
+        save.performScrollTo().performClick()
+        ui.runOnIdle { assertEquals(listOf(100.0 to true, 100.0 to false, 150.0 to true), saved) }
+    }
+
     private fun checkCard(width: Int, scale: Float, stacked: Boolean) {
         val drink = json("id" to 6L, "name" to "豆乳", "unit" to "ml", "portionLabel" to "瓶",
             "portionGrams" to 250, "kcal" to 42, "protein" to 3.5, "carb" to 4, "fat" to 1.3)

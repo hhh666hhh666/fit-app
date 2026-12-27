@@ -120,23 +120,33 @@ internal fun FoodAmount(
     val unit = food.catalogUnit()
     val name = food.portionName()
     var byPortion by rememberSaveable { mutableStateOf(serving > 0 && food.optBoolean("byPortion", true)) }
-    var raw by rememberSaveable { mutableStateOf(if (byPortion) (initial / serving).foodNumber(4) else initial.foodNumber()) }
-    val grams = portionWeight(raw, byPortion, serving)
+    // 份数是显示值。未编辑时不能用四舍五入后的 0.3333 份反推原来的 100 克。
+    fun portionsOf(amount: Double): String {
+        val count = amount / serving
+        return count.foodNumber(if (count > 0 && count < .0001) 8 else 4)
+    }
+    var raw by rememberSaveable { mutableStateOf(if (byPortion) portionsOf(initial) else initial.foodNumber()) }
+    var exact by rememberSaveable { mutableStateOf(initial.takeIf { it in 0.01..9999.99 }) }
+    val grams = exact ?: portionWeight(raw, byPortion, serving)
+    fun input(value: String) {
+        if (value != raw) exact = null
+        raw = value
+    }
     fun changeMode(portions: Boolean) {
         if (byPortion == portions || saving) return
-        raw = if (portions) raw.positiveFoodValue()?.let { (it / serving).foodNumber(4) }.orEmpty()
-            else grams?.foodNumber().orEmpty()
+        exact = grams
+        raw = grams?.let { if (portions) portionsOf(it) else it.foodNumber() }.orEmpty()
         byPortion = portions
     }
     if (returnToSearch != null) {
-        MealPortionCard(food, raw, { raw = it }, byPortion, ::changeMode,
+        MealPortionCard(food, raw, ::input, byPortion, ::changeMode,
             grams, confirm, enabled, saving, returnToSearch) {
             if (grams != null && enabled && !saving) onConfirm(grams, byPortion)
         }
         return
     }
     Line {
-        Field(raw, { raw = it }, "份量", Modifier.weight(1f), numeric = true)
+        Field(raw, ::input, "份量", Modifier.weight(1f), numeric = true)
         if (serving > 0) {
             Chip(name, byPortion) { changeMode(true) }
             Chip(unit ?: "原份量", !byPortion) { changeMode(false) }

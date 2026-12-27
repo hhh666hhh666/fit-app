@@ -447,6 +447,36 @@ private fun MealPhotos(app: FitApp,date: String,meal: String) {
     }
 }
 
+internal fun mealEditSnapshot(item: Obj, source: Obj): Obj {
+    val actual = item.nutritionCopy()
+    val initial = item.getDouble("grams")
+    nutrientLabels.keys.forEach { field ->
+        if (!actual.isNull(field) && initial > 0) actual.put(field, actual.getDouble(field) * 100 / initial)
+    }
+    item.knownFoodUnit(if (item.optLong("foodId") > 0) source.catalogUnit() else null)
+        ?.let { actual.put("unit", it) }
+    val hasPortion = item.optDouble("portionGrams") > 0
+    val serving = if (hasPortion) item else source
+    if (serving.optDouble("portionGrams") > 0) {
+        actual.put("portionUnit", serving.portionName()).put("portionGrams", serving.getDouble("portionGrams"))
+    }
+    return actual.put("byPortion", hasPortion)
+}
+
+internal fun mealEditPayload(item: Obj, snapshot: Obj, grams: Double, portion: Boolean, name: String, time: String): Obj {
+    val payload = Obj()
+    // PUT 中只要包含 grams 就会重写或移除份量快照。仅改时间或名称时省略它。
+    if (grams != item.getDouble("grams") || portion != (item.optDouble("portionGrams") > 0)) {
+        payload.put("grams", grams)
+        if (portion) payload.put("portionGrams", snapshot.getDouble("portionGrams")).put("portionUnit", snapshot.portionName())
+    }
+    if (item.optBoolean("temporary") && name.trim() != item.str("foodName")) payload.put("name", name.trim())
+    if (item.str("meal") == "snack" && time != item.str("time")) {
+        if (time.isEmpty()) payload.put("clearTime", true) else payload.put("time", time)
+    }
+    return payload
+}
+
 @Composable
 private fun MealEditor(app: FitApp, writer: MealWriter, item: Obj, onChanged: () -> Unit, close: () -> Unit) {
     val id=item.getLong("id")
@@ -467,28 +497,14 @@ private fun MealEditor(app: FitApp, writer: MealWriter, item: Obj, onChanged: ()
         if (snack) TimeChoice(time) { time=it }
         val initial=item.getDouble("grams")
         NutritionLoad(app,id,request={
-            val actual=item.nutritionCopy()
-            nutrientLabels.keys.forEach { field ->
-                if (!actual.isNull(field) && initial>0) actual.put(field,actual.getDouble(field)*100/initial)
-            }
             val foodId=item.optLong("foodId")
             val source = if (foodId > 0) app.get("/foods/$foodId") as Obj else item
-            val unit = item.knownFoodUnit(if (foodId > 0) source.catalogUnit() else null)
-            if (unit != null) actual.put("unit", unit)
-            val serving=if(item.optDouble("portionGrams")>0) item else source
-            if (serving.optDouble("portionGrams")>0) {
-                actual.put("portionUnit",serving.portionName()).put("portionGrams",serving.getDouble("portionGrams"))
-            }
-            actual
+            mealEditSnapshot(item, source)
         }) { snapshot ->
             FoodAmount(initial,snapshot,"保存修改",!saving && name.isNotBlank()) { grams,portion ->
                 if (saving) return@FoodAmount
-                val payload=json("grams" to grams)
-                if (portion) payload.put("portionGrams",snapshot.getDouble("portionGrams")).put("portionUnit",snapshot.portionName())
-                if (temporary) payload.put("name",name.trim())
-                if (snack && time!=item.str("time")) {
-                    if (time.isEmpty()) payload.put("clearTime",true) else payload.put("time",time)
-                }
+                val payload = mealEditPayload(item, snapshot, grams, portion, name, time)
+                if (payload.length() == 0) return@FoodAmount close()
                 writer.submit { onChanged(); app.put(path, payload); close() }
             }
         }
