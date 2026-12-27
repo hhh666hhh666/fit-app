@@ -541,9 +541,20 @@ class LocalRoundTripTest : LocalAccountFixture() {
             go("plan-edit")
         }
         waitForLabel("计划名称")
-        ui.onNode(hasSetTextAction() and hasText("计划名称")).performTextReplacement("顺序测试")
-        ui.onNodeWithText("从动作库添加第一个动作").performScrollTo().performClick()
-        waitForLabel("搜索动作（中英文都行）")
+        // 先用真实点击展开输入法，避免在键盘挤压视口的过程中按旧坐标点添加。
+        val decor = ui.activity.window.decorView
+        fun imeVisible() = ViewCompat.getRootWindowInsets(decor)?.isVisible(WindowInsetsCompat.Type.ime())
+        val title = ui.onNode(hasSetTextAction() and hasText("计划名称"))
+        title.assertIsDisplayed().performTouchInput { click() }
+        ui.waitUntil(5_000) { ui.activity.hasWindowFocus() && imeVisible() == true }
+        title.assertIsFocused().performTextReplacement("顺序测试")
+        ui.onNodeWithText("从动作库添加第一个动作").performScrollTo().assertIsDisplayed().performClick()
+        try {
+            waitForLabel("搜索动作（中英文都行）")
+        } catch (failure: ComposeTimeoutException) {
+            val picker = ui.onAllNodesWithText("选择动作").fetchSemanticsNodes().isNotEmpty()
+            throw AssertionError("picker=$picker ime=${imeVisible()} focus=${ui.activity.hasWindowFocus()}", failure)
+        }
         ui.onNode(hasSetTextAction() and hasText("搜索动作（中英文都行）")).performTextReplacement("有序")
         waitForLabel("有序丙")
         ui.onNodeWithText("多选").performClick()
@@ -565,10 +576,7 @@ class LocalRoundTripTest : LocalAccountFixture() {
         waitForEditor()
         waitForLabel("替换")
         ui.onNode(hasSetTextAction() and hasText("顺序测试")).assertIsNotFocused()
-        ui.waitUntil(5000) {
-            val insets = ViewCompat.getRootWindowInsets(ui.activity.window.decorView)
-            insets?.isVisible(WindowInsetsCompat.Type.ime()) == false
-        }
+        ui.waitUntil(5_000) { imeVisible() == false }
         ui.onNodeWithText("替换").assertIsDisplayed().performClick()
         waitForLabel("选择动作")
         ui.onNodeWithText("多选").assertDoesNotExist()
