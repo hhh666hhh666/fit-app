@@ -13,6 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
@@ -96,6 +99,17 @@ internal fun PlanForm(
         focus.clearFocus()
         picker = slot
     }
+    var grouping by rememberSaveable { mutableStateOf(false) }
+    var replacement by remember { mutableStateOf<Pair<Int, Move>?>(null) }
+    fun applyPick(slot: Int, selected: Move) {
+        val old = rows.getOrNull(slot)
+        val move = if (old != null) old.replacedWith(selected, live)
+            else selected.copy(sets = if (live) listOf(Lift()) else emptyList())
+        rows = if (slot < 0) rows + move else rows.changing(slot, move)
+        expanded = true
+        edit = if (slot < 0) rows.lastIndex else slot
+        locate = edit
+    }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var cancel by remember { mutableStateOf(false) }
@@ -135,13 +149,21 @@ internal fun PlanForm(
                 Label("动作编排", bold = true)
                 Label("按顺序执行 · 点一行调整", size = 13, color = Muted)
             }
-            val linked = rows.count { it.circuit != null }
-            if (linked > 0) Label("循环组  $linked", Modifier.clip(CircleShape).background(Tint)
-                .padding(horizontal = 12.dp, vertical = 8.dp), size = 13)
+            val linked = rows.mapNotNull { it.circuit }.distinct().size
+            if (rows.any { !it.cardio }) Chip(if (linked == 0) "循环组" else "循环组  $linked") {
+                focus.clearFocus()
+                grouping = true
+            }
         }
-        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).border(1.dp, LineColor, FormRound)
+        if (rows.isEmpty()) {
+            Label(if (live) "请至少保留一个动作才能应用。" else "填写计划名称并添加至少一个动作后即可保存。",
+                size = 13, color = Muted)
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .border(1.dp, if (rows.isEmpty()) Accent else LineColor, FormRound)
             .clip(FormRound).clickable { openPicker(-1) }, contentAlignment = Alignment.Center) {
-            Label(if (rows.isEmpty()) "从动作库添加第一个动作" else "＋ 添加动作", color = Muted, size = 14)
+            Label(if (rows.isEmpty()) "从动作库添加第一个动作" else "＋ 添加动作",
+                color = if (rows.isEmpty()) Deep else Muted, size = 14, bold = rows.isEmpty())
         }
         if (rows != rows.renumber()) Line {
             Label("循环组编号有间隔或未按顺序排列", Modifier.weight(1f), size = 13, color = Muted)
@@ -194,11 +216,8 @@ internal fun PlanForm(
                         }
                         if (!move.cardio) {
                             Label("循环组 · 同号动作依次轮换", color = Muted, size = 13)
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Chip("不参与", move.circuit == null) { change(move.copy(circuit = null)) }
-                                (1..9).forEach { n ->
-                                    Chip(cycleLabel(n), move.circuit == n) { change(move.copy(circuit = n)) }
-                                }
+                            CircuitChips(move.circuit ?: 0) { n ->
+                                change(move.copy(circuit = n.takeIf { it > 0 }))
                             }
                         }
                         TargetSets(move, live, ::change)
@@ -240,28 +259,128 @@ internal fun PlanForm(
         if (rows.any { it.id == selected.id }) app.toast("该动作已在计划中")
         else {
             val slot = picker
-            val move = selected.copy(
-                sets = if (live) listOf(Lift()) else emptyList(),
-                circuit = if (selected.cardio) null else rows.getOrNull(slot)?.circuit
-            )
-            rows = if (slot < 0) rows + move else rows.changing(slot, move)
-            expanded = true
-            edit = if (slot < 0) rows.lastIndex else slot
-            locate = edit
             picker = -2
+            val old = rows.getOrNull(slot)
+            if (old != null && !old.compatibleWith(selected)) replacement = slot to selected
+            else applyPick(slot, selected)
         }
     }
+    replacement?.let { (slot, choice) ->
+        Confirm("需要重新设置目标", "「${choice.name}」的计量方式不同。替换后会清空原目标和循环组。",
+            { replacement = null }, "替换") {
+            replacement = null
+            applyPick(slot, choice)
+        }
+    }
+    if (grouping) CircuitEditor(rows, { grouping = false }) {
+        rows = it
+        grouping = false
+    }
+}
+
+internal fun Move.compatibleWith(other: Move): Boolean = stairs == other.stairs && cardio == other.cardio
+
+internal fun Move.replacedWith(selected: Move, live: Boolean): Move {
+    require(completed == 0)
+    val compatible = compatibleWith(selected)
+    return selected.copy(
+        sets = when {
+            live -> listOf(Lift())
+            compatible -> sets
+            else -> emptyList()
+        },
+        circuit = if (compatible && !selected.cardio) circuit else null
+    )
+}
+
+@Composable
+private fun CircuitChips(code: Int, change: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        (0..9).forEach { n ->
+            Chip(if (n == 0) "不参与" else cycleLabel(n), code == n) { change(n) }
+        }
+    }
+}
+
+@Composable
+private fun CircuitEditor(rows: List<Move>, dismiss: () -> Unit, apply: (List<Move>) -> Unit) {
+    var codes by rememberSaveable { mutableStateOf(rows.map { it.circuit ?: 0 }) }
+    Sheet("循环组", dismiss, footer = {
+        Line(Modifier.fillMaxWidth()) {
+            Chip("取消", onClick = dismiss)
+            Action("应用分组", Modifier.weight(1f)) {
+                apply(rows.mapIndexed { index, move ->
+                    move.copy(circuit = codes[index].takeIf { !move.cardio && it > 0 })
+                })
+            }
+        }
+    }) {
+        Label("同字母的动作按列表顺序轮换。选择「不参与」即可移出，有氧动作不参与循环。", size = 13, color = Muted)
+        Glass {
+            rows.forEachIndexed { i, move ->
+                if (i > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
+                Line(Modifier.fillMaxWidth()) {
+                    Num("${i + 1}", size = 13, color = Muted)
+                    Label(move.name, Modifier.weight(1f), bold = true)
+                    Label(when {
+                        move.cardio -> "有氧"
+                        codes[i] == 0 -> "不参与"
+                        else -> "循环${cycleLabel(codes[i])}"
+                    }, size = 13, color = Muted)
+                }
+                if (!move.cardio) CircuitChips(codes[i]) { codes = codes.changing(i, it) }
+            }
+        }
+    }
+}
+
+internal fun Move.resizedTo(count: Int): Move {
+    require(count in completed..maxOf(20, sets.size))
+    if (count >= sets.size) return copy(sets = sets + List(count - sets.size) { sets.lastOrNull()?.reset() ?: Lift() })
+    // Completed sets need not form a prefix. Trim pending sets from the end only.
+    var retain = count - completed
+    return copy(sets = sets.filter { it.done || retain-- > 0 })
 }
 
 @Composable
 private fun TargetSets(move: Move, live: Boolean, apply: (Move) -> Unit) {
     val sets = move.sets
     val min = if (live) maxOf(move.completed, 1) else 0
+    // Live workouts can already have more than the plan editor's 20-set limit.
+    val max = if (live) maxOf(20, sets.size) else 20
+    var setting by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     Line {
         Label("目标组数", Modifier.weight(1f), bold = true)
-        if (sets.size > min) Chip("−") { apply(move.copy(sets = sets.dropLast(1))) }
-        Num(sets.size.toString(), size = 18)
-        if (sets.size < 20) Chip("＋") { apply(move.copy(sets = sets + (sets.lastOrNull()?.reset() ?: Lift()))) }
+        if (sets.size > min) Chip("−") { apply(move.resizedTo(sets.size - 1)) }
+        Num(sets.size.toString(), Modifier.clip(CircleShape).background(Tint)
+            .clickable(role = Role.Button) { focus.clearFocus(); setting = true }
+            .semantics { contentDescription = "输入目标组数" }
+            .padding(horizontal = 14.dp, vertical = 8.dp), size = 18)
+        if (sets.size < 20) Chip("＋") { apply(move.resizedTo(sets.size + 1)) }
+    }
+    if (setting) {
+        var count by rememberSaveable { mutableStateOf(sets.size.toString()) }
+        val value = count.toIntOrNull()
+        val valid = value != null && value in min..max
+        Sheet("目标组数", { setting = false }, footer = {
+            Line(Modifier.fillMaxWidth()) {
+                Chip("取消") { setting = false }
+                Action("应用组数", Modifier.weight(1f), valid) {
+                    if (value != null && value in min..max) {
+                        apply(move.resizedTo(value))
+                        setting = false
+                    }
+                }
+            }
+        }) {
+            Label("${move.name} · $min 至 $max 组", bold = true)
+            Field(count, { count = it }, "输入组数", Modifier.fillMaxWidth(), numeric = true)
+            if (!valid) Label("请输入 $min 至 $max 的整数", size = 13, color = Danger)
+            else if (value != null && value < sets.size) {
+                Label("将从末尾移除 ${sets.size - value} 组未完成目标，已完成组保留。", size = 13, color = Danger)
+            }
+        }
     }
     if (sets.isEmpty()) Label("留空时开练后自行填写。", color = Muted, size = 13)
     sets.forEachIndexed { index, s ->
