@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -187,20 +188,9 @@ internal fun PlanForm(
                     locate = to
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Line(Modifier.fillMaxWidth().clickable {
+                    PlanMoveSummary(i, move, live) {
                         edit = if (edit == i) -1 else i
                         locate = edit
-                    }) {
-                        Num("${i + 1}", color = Muted, size = 13)
-                        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                            Label(move.name, bold = true, size = 14)
-                            Label(move.muscleLabel, size = 12, color = Muted)
-                            if (compactForm()) Label(move.targets(), size = 12, color = Muted)
-                        }
-                        move.circuit?.let { Label("循环${cycleLabel(it)}", Modifier.clip(CircleShape).background(Tint)
-                            .padding(horizontal = 6.dp, vertical = 3.dp), size = 11) }
-                        if (!compactForm()) Label(move.targets().removePrefix("目标 "),
-                            Modifier.widthIn(max = 135.dp), size = 12)
                     }
                     if (edit == i) {
                         Row(Modifier.bringIntoViewRequester(requester).horizontalScroll(rememberScrollState()),
@@ -275,6 +265,55 @@ internal fun PlanForm(
     if (grouping) CircuitEditor(rows, { grouping = false }) {
         rows = it
         grouping = false
+    }
+}
+
+private val targetUnitSpace = Regex(" (?=组|次|层|kg)")
+
+@Composable
+internal fun PlanMoveSummary(index: Int, move: Move, live: Boolean, onClick: () -> Unit) {
+    val compact = compactForm()
+    val row = Modifier.fillMaxWidth().clickable(onClick = onClick)
+    val targets = move.targets()
+    @Composable fun RowScope.heading() {
+        Num((index + 1).toString(), color = Muted, size = 13)
+        Column(Modifier.weight(1f).padding(vertical = if (live) 12.dp else 0.dp)) {
+            Label(move.name, bold = true, size = 14)
+            Label(move.muscleLabel, size = 12, color = Muted)
+            if (live && compact) Label(targets, size = 12, color = Muted)
+        }
+        move.circuit?.let {
+            Label("循环" + cycleLabel(it), Modifier.clip(CircleShape).background(Tint)
+                .padding(horizontal = 6.dp, vertical = 3.dp), size = 11)
+        }
+    }
+    if (live) {
+        Line(row) {
+            heading()
+            if (!compact) Label(targets.removePrefix("目标 "), Modifier.widthIn(max = 135.dp), size = 12)
+        }
+        return
+    }
+    // Keep each unit with its value and allow long per-set sequences to wrap after a slash.
+    val summary = (if (compact) targets else targets.removePrefix("目标 "))
+        .replace(targetUnitSpace, "\u00a0").replace("/", "/\u200b")
+    Layout(modifier = row.padding(vertical = 12.dp), content = {
+        Line { heading() }
+        Label(summary, size = 12, color = if (compact) Muted else Ink)
+    }) { (leading, target), constraints ->
+        val available = constraints.copy(minWidth = 0)
+        val detail = target.measure(available)
+        val width = constraints.maxWidth
+        val gap = 8.dp.roundToPx()
+        val remaining = width - detail.width - gap
+        val inline = !compact && remaining >= leading.maxIntrinsicWidth(constraints.maxHeight)
+        val title = leading.measure(available.copy(maxWidth = if (inline) remaining else width))
+        val height = if (inline) maxOf(title.height, detail.height) else title.height + detail.height
+        layout(width, height) {
+            title.placeRelative(0, if (inline) (height - title.height) / 2 else 0)
+            if (inline) detail.placeRelative(width - detail.width, (height - detail.height) / 2)
+            else detail.placeRelative(0, title.height)
+        }
     }
 }
 
