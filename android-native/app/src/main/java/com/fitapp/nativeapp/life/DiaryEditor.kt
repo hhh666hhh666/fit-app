@@ -1,6 +1,9 @@
 package com.fitapp.nativeapp
 
-import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -15,6 +18,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 
 private val formats=listOf("标题","粗体","斜体","列表","编号","引用块","分割线","代码","链接")
@@ -95,7 +99,10 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
                 }
                 if (!issue && d.dirty) Chip("保存", true) { d.save() }
             }
-            if (edit) EditorTools(app,d)
+            if (edit) {
+                EditorTools(app,d)
+                DiaryLength(d.value.text.length)
+            }
         } else if (!edit || busy) {
             Label(timestamp, Modifier.padding(horizontal = PageGutter + 8.dp).padding(bottom = 8.dp),
                 color = Muted, size = 14)
@@ -134,8 +141,6 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
                         input()
                     }
                 })
-            if (d.value.text.isNotEmpty()) Label("${d.value.text.length} / 20000", size = 12,
-                color = if (d.value.text.length > 20000) Danger else Muted)
         }
         else DiaryPreview(app, d.title, d.value.text)
         if(!busy && (d.dirty || waiting)) Line {
@@ -151,6 +156,14 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             if(discard) d.discard() else { d.uncertain=false; d.changed(); edit=true }
         }
     }
+}
+
+@Composable
+internal fun DiaryLength(length: Int) {
+    if (length < 19000) return
+    val excess = length - 20000
+    Label("$length / 20000", size = 12, color = if (excess > 0) Danger else Muted)
+    if (excess > 0) Label("超出 $excess 字，删减后才能保存。", color = Danger, size = 13)
 }
 
 @Composable
@@ -218,7 +231,7 @@ private fun EditorTools(app:FitApp,d:Draft) {
         "相册" -> AlbumSheet(app,::dismiss,::insert)
         "引用记录" -> Sheet("引用记录",::dismiss) {
             var day by remember { mutableStateOf(d.at.toLocalDate()) }
-            DayChip(day) { day=it }
+            DiaryReferenceDay(day, app.day) { day = it }
             LoadLife(app,day,{(app.get("/diary/refs/candidates?date=$day") as Arr).objects()}) { rows ->
                 if(rows.isEmpty()) Label("当天没有可引用的训练或饮食",color=Muted)
                 rows.forEach { row ->
@@ -233,30 +246,16 @@ private fun EditorTools(app:FitApp,d:Draft) {
 }
 
 @Composable
-private fun AlbumSheet(app:FitApp,dismiss:()->Unit,insert:(String)->Unit) {
-    var kind by rememberSaveable { mutableStateOf("diary") }
-    var page by rememberSaveable { mutableIntStateOf(0) }
-    Sheet("从相册选",dismiss) {
-        Line {
-            Chip("日记",kind=="diary") { kind="diary"; page=0 }
-            Chip("餐照",kind=="diet") { kind="diet"; page=0 }
+internal fun DiaryReferenceDay(day: LocalDate, today: LocalDate, choose: (LocalDate) -> Unit) {
+    Line(Modifier.fillMaxWidth()) {
+        IconButton(onClick = { choose(day.minusDays(1)) }) {
+            Icon(Icons.Rounded.ChevronLeft, "前一天", tint = Ink)
         }
-        LoadLife(app,kind to page,{
-            (app.get("/$kind/photos?limit=25&offset=${page*24}") as Arr).objects()
-        }) { rows ->
-            if(rows.isEmpty()) Label("还没有图片",color=Muted)
-            rows.take(24).chunked(3).forEach { group ->
-                Line(Modifier.fillMaxWidth()) {
-                    group.forEach { row ->
-                        val id=row.getLong("id")
-                        Photo(app,"/$kind/photos/$id/thumb",Modifier.weight(1f).aspectRatio(1f).clickable {
-                            insert(photoMarkdown(if(kind=="diet") "meal" else "diary",id))
-                        })
-                    }
-                    repeat(3-group.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-            Pages(page,rows.size>24) { page=it }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            DayChip(day) { choose(it) }
+        }
+        IconButton(onClick = { choose(day.plusDays(1)) }, enabled = day < today) {
+            Icon(Icons.Rounded.ChevronRight, "后一天", tint = if (day < today) Ink else Muted.copy(alpha = .4f))
         }
     }
 }

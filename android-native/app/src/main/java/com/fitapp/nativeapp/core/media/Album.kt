@@ -56,6 +56,19 @@ internal fun albumPage(kind: String, entries: Arr): List<AlbumRow> = entries.obj
         it.str("meal"), it.optBoolean("motion"))
 }
 
+internal fun albumGroupLabel(date: String, year: Int): String {
+    val day = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
+        ?: return date.ifBlank { "日期未知" }
+    val prefix = if (day.year == year) "" else "${day.year}年"
+    return "$prefix${day.monthValue}月${day.dayOfMonth}日 周${WEEKDAYS[day.dayOfWeek.value - 1]}"
+}
+
+internal fun motionDurationLabel(durationUs: Long): String {
+    val seconds = java.math.BigDecimal.valueOf(durationUs, 6)
+        .setScale(2, java.math.RoundingMode.HALF_UP).toPlainString()
+    return "$seconds 秒（${durationUs / 1000} 毫秒）"
+}
+
 private const val PAGE = 60
 
 @Composable
@@ -117,10 +130,7 @@ fun Album(app: FitApp, d: Destination) {
                     contentPadding = PaddingValues(start = PageGutter, end = PageGutter, bottom = 30.dp)) {
                     rows.groupBy { it.date }.forEach { (date, entries) ->
                         item(key = "date-$date") {
-                            val caption = runCatching {
-                                val day = java.time.LocalDate.parse(date)
-                                "${day.monthValue}月${day.dayOfMonth}日 周${WEEKDAYS[day.dayOfWeek.value-1]}"
-                            }.getOrDefault(date.ifBlank { "日期未知" })
+                            val caption = albumGroupLabel(date, app.day.year)
                             Label(caption, Modifier.fillMaxWidth().padding(top = if (date == rows.first().date) 0.dp else 14.dp)
                                 .background(Frost, FitRound.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp)))
                                 .padding(start = 18.dp, top = 13.dp, bottom = 11.dp), bold = true)
@@ -139,8 +149,8 @@ fun Album(app: FitApp, d: Destination) {
                                         Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(12.dp))
                                             .background(Surface).clickable { selected = item }) {
                                             Photo(app, item.path + "/thumb", Modifier.fillMaxSize())
-                                            if (item.motion) Badge("◎ 实况", Modifier.align(Alignment.TopStart))
-                                            mealNames[item.meal]?.let { Badge(it, Modifier.align(Alignment.BottomStart)) }
+                                            if (item.motion) PhotoBadge("◎ 实况", Modifier.align(Alignment.TopStart))
+                                            mealNames[item.meal]?.let { PhotoBadge(it, Modifier.align(Alignment.BottomStart)) }
                                         }
                                     }
                                 }
@@ -159,8 +169,11 @@ fun Album(app: FitApp, d: Destination) {
                                     EmptyCard("还没有日记图片", "写日记时插一张图，就会出现在这里。")
                                 }
                                 !finished -> LaunchedEffect(rows.size) { more() }
-                                else -> Chip("共 ${rows.size} 张 · 刷新") {
-                                    pageScope.launch { grid.scrollToItem(0); offset = 0; reload++ }
+                                else -> Line {
+                                    Label("共 ${rows.size} 张", size = 13, color = Muted)
+                                    Label("刷新", Modifier.clickable(role = Role.Button) {
+                                        pageScope.launch { grid.scrollToItem(0); offset = 0; reload++ }
+                                    }.padding(horizontal = 12.dp, vertical = 14.dp), size = 13, color = Deep)
                                 }
                             }
                         }
@@ -184,7 +197,7 @@ fun Album(app: FitApp, d: Destination) {
 }
 
 @Composable
-private fun Badge(text: String, modifier: Modifier) {
+internal fun PhotoBadge(text: String, modifier: Modifier) {
     Label(text, modifier.padding(6.dp).clip(RoundedCornerShape(7.dp))
         .background(Ink.copy(alpha = 0.72f)).padding(horizontal = 6.dp, vertical = 3.dp), size = 11, color = Surface)
 }
@@ -344,7 +357,7 @@ internal fun AlbumFooter(
 }
 
 @Composable
-private fun AlbumViewer(
+internal fun AlbumViewer(
     app: FitApp, row: AlbumRow, index: Int, size: Int, move: (Int) -> Unit,
     close: () -> Unit, deleted: () -> Unit
 ) {
@@ -563,7 +576,7 @@ private fun AlbumDetails(app: FitApp, row: AlbumRow, local: AlbumLocal?, close: 
                         PhotoProperty("视频大小", "${tracks.clip.length} 字节")
                         PhotoProperty("视频编码", tracks.codec)
                         PhotoProperty("视频分辨率", "${tracks.width} × ${tracks.height}")
-                        if (tracks.durationUs > 0) PhotoProperty("视频时长", "${tracks.durationUs / 1000} 毫秒")
+                        if (tracks.durationUs > 0) PhotoProperty("视频时长", motionDurationLabel(tracks.durationUs))
                         PhotoProperty("音轨", if (tracks.audio) "有" else "无")
                     }
             }

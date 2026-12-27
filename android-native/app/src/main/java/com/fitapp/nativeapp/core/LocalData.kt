@@ -13,6 +13,8 @@ data class LocalRecord(val owner:String, val name:String, val value:String)
 interface Records {
     @Query("SELECT value FROM records WHERE owner=:owner AND name=:name")
     suspend fun load(owner:String,name:String):String?
+    @Query("SELECT value FROM records WHERE owner=:owner AND name LIKE 'diary.draft.%'")
+    suspend fun diaryDrafts(owner:String):List<String>
     @Insert(onConflict=OnConflictStrategy.REPLACE)
     suspend fun put(record:LocalRecord)
     @Query("DELETE FROM records WHERE owner=:owner AND name=:name")

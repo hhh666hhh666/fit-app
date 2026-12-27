@@ -93,6 +93,17 @@ internal fun refMarkdown(row:Obj)="["+refTitle(row).replace("[","").replace("]",
 
 private val drafts=mutableStateMapOf<Pair<Long,Long>,Draft>()
 
+// Scan persisted drafts across all months, including the new-entry draft (id 0).
+internal fun draftPhotoIds(snapshots: List<String>): Set<Long> = snapshots.flatMapTo(mutableSetOf()) {
+    val source = Obj(it)
+    check(source.opt("content") is String) { "无法核对本机草稿，请保留图片" }
+    diaryPhotoIds(source.getString("content"))
+}
+
+internal fun FitApp.pendingDiaryPhotoIds(): Set<Long> = drafts.values
+    .filter { it.app === this && it.current && (it.dirty || it.saving || it.uncertain) }
+    .flatMapTo(mutableSetOf()) { diaryPhotoIds(it.value.text) }
+
 fun clearDiaryMemory() {
     clearRestoreMemory()
     drafts.values.forEach { it.closed=true }

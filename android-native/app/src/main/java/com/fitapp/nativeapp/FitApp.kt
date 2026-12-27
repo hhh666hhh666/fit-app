@@ -193,6 +193,14 @@ class FitApp(val context:Context) {
         currentCoroutineContext().ensureActive()
         return records.load(owner,key)
     }
+    internal suspend fun storedDiaryPhotoIds():Set<Long> {
+        val account=owner
+        val issued=epoch
+        val snapshots=writes.withLock { records.diaryDrafts(account) }
+        val ids=withContext(Dispatchers.Default) { draftPhotoIds(snapshots) }
+        if(issued!=epoch || account!=owner) throw CancellationException()
+        return ids
+    }
     fun toast(message:String) {
         if(message.isNotBlank()) Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
     }
@@ -288,13 +296,17 @@ class FitApp(val context:Context) {
 
     internal val mediaDir get()=File(context.cacheDir,"media/$origin/$userId")
     private val imageLocks=Array(16){Mutex()}
-    internal suspend fun picture(path:String):File {
+    internal suspend fun picture(path:String,validateCached:(suspend ()->Unit)?=null):File {
         val name=fingerprint(path)
         val target=File(mediaDir,name)
         val issued=epoch
         return imageLocks[name.first().code%imageLocks.size].withLock {
             if(issued!=epoch) throw CancellationException()
-            if(target.isFile && target.length()>0) return@withLock target
+            if(target.isFile && target.length()>0) {
+                validateCached?.invoke()
+                if(issued!=epoch) throw CancellationException()
+                return@withLock target
+            }
             target.parentFile!!.mkdirs()
             val temp=File.createTempFile("load",".part",target.parentFile)
             try {

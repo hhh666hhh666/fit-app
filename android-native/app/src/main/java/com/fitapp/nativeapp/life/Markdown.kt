@@ -12,6 +12,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import java.time.*
 
 import android.net.Uri
@@ -34,6 +36,12 @@ internal val diaryLineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Ce
 
 private val imageLine=Regex("""!\[[^]]*]\((diary|meal)-photo:(\d+)\)\s*""")
 private val refLine=Regex("""\[([^]]*)]\(fit-ref:([^\s)]+)\)\s*""")
+
+// Match inline references too, just like DiaryPhotoService. Meal photos have separate IDs.
+internal fun diaryPhotoIds(content: String): Set<Long> = imageLine.findAll(content)
+    .filter { it.groupValues[1] == "diary" }
+    .mapNotNull { it.groupValues[2].toLongOrNull() }
+    .toSet()
 
 /** An asynchronous insertion must never turn a complete local attachment into plain text. */
 internal fun attachmentBoundary(text:String, at:Int):Int {
@@ -136,20 +144,26 @@ internal fun refDescription(row:Obj):String {
 }
 
 @Composable
-internal fun DiaryPhoto(app: FitApp, load: suspend () -> File, open: () -> Unit) {
+internal fun DiaryPhoto(
+    app: FitApp, load: suspend () -> File, ready: () -> Unit = {}, open: () -> Unit
+) {
     var retry by remember { mutableIntStateOf(0) }
     key(retry) {
         var file by remember { mutableStateOf<File?>(null) }
         var failed by remember { mutableStateOf(false) }
+        var gone by remember { mutableStateOf(false) }
         var ratio by remember { mutableFloatStateOf(0f) }
         LaunchedEffect(Unit) {
             try { file = load() }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { failed = true }
+            catch (e: Exception) {
+                if (e is ApiError && e.code == 404) gone = true else failed = true
+            }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Tint),
             contentAlignment = Alignment.Center) {
             when {
+                gone -> DeletedDiaryPhoto()
                 failed -> Chip("重试", modifier = Modifier.padding(12.dp)) { retry++ }
                 file == null -> CircularProgressIndicator(Modifier.padding(18.dp).size(18.dp), strokeWidth = 2.dp)
                 else -> AsyncImage(model = file, imageLoader = app.images, contentDescription = "照片",
@@ -160,6 +174,7 @@ internal fun DiaryPhoto(app: FitApp, load: suspend () -> File, open: () -> Unit)
                             else Modifier.heightIn(min = 64.dp, max = 1200.dp))
                         .clickable(role = Role.Button, onClick = open),
                     onSuccess = { state ->
+                        ready()
                         val image = state.result.drawable
                         if (image.intrinsicWidth > 0 && image.intrinsicHeight > 0) {
                             ratio = image.intrinsicWidth.toFloat() / image.intrinsicHeight
@@ -172,9 +187,42 @@ internal fun DiaryPhoto(app: FitApp, load: suspend () -> File, open: () -> Unit)
 }
 
 @Composable
+private fun DeletedDiaryPhoto() {
+    Label("图片已删除", Modifier.fillMaxWidth().padding(16.dp), color = Muted, size = 14)
+}
+
+internal data class DiaryViewer(val positions: List<Int>, val index: Int) {
+    fun move(delta: Int) = positions.getOrNull(index + delta) ?: positions[index]
+}
+
+// A repeated image is still a separate reading position. Load completion order is arbitrary.
+internal fun diaryViewer(ready: Map<Int, AlbumRow>, clicked: Int): DiaryViewer? {
+    val positions = ready.keys.sorted()
+    val index = positions.indexOf(clicked)
+    return if (index < 0) null else DiaryViewer(positions, index)
+}
+
+@Composable
 internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentGuide:Boolean=false) {
     val doc=remember(source,diary) { parseDiary(source,diary) }
     val clipboard=LocalClipboardManager.current
+    val session = remember(doc, app.epoch, app.revision) { Any() }
+    val ready = remember(session) { mutableStateMapOf<Int, AlbumRow>() }
+    val removed = remember(session) { mutableStateMapOf<String, Boolean>() }
+    var viewer by remember(session) { mutableStateOf<Int?>(null) }
+    viewer?.let { position ->
+        val deck = diaryViewer(ready, position) ?: return@let
+        val photo = ready[position] ?: return@let
+        Dialog(onDismissRequest = { viewer = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            key(position) {
+                AlbumViewer(app, photo, deck.index, deck.positions.size, { viewer = deck.move(it) }, { viewer = null }) {
+                    removed[photo.path] = true
+                    ready.filterValues { it.path == photo.path }.keys.forEach { ready.remove(it) }
+                    viewer = null
+                }
+            }
+        }
+    }
     var refs by remember(doc) { mutableStateOf(emptyMap<String,Obj>()) }
     var error by remember(doc) { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -196,9 +244,18 @@ internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentG
                 Text(block.body,Modifier.fillMaxWidth().background(if (agentGuide) Tint else Wash).padding(10.dp),color=Ink,
                     fontFamily=FontFamily.Monospace,fontSize=if (agentGuide) 12.sp else 13.sp)
             }
-            "photo" -> key(index, block.body, block.key, app.epoch) {
-                DiaryPhoto(app, load = { app.picture("/${block.body}/photos/${block.key}") }) {
-                    app.go("photo", block.key.toLong(), block.body)
+            "photo" -> key(index, session) {
+                val id = block.key.toLong()
+                if (id <= 0) DeletedDiaryPhoto()
+                else {
+                    val row = remember { AlbumRow(block.body, id) }
+                    if (removed[row.path] == true) DeletedDiaryPhoto()
+                    else DiaryPhoto(app, load = {
+                        // A cached original may outlive its server record. Only a confirmed 404 means deleted.
+                        app.picture(row.path) { app.get("${row.path}/details") }
+                    }, ready = { ready[index] = row }) {
+                        viewer = index
+                    }
                 }
             }
             "ref" -> {
