@@ -20,7 +20,8 @@ class CounterMidnightTest {
 
     @Test fun unfinishedPortionsFromBeforeMidnightKeepOriginalTimestampThroughTwoRestores() {
         val started = start(midnight.minusMinutes(1))
-        val partial = started.replace(0, started.foods[0].copy(piece = 25.0)).reopen()
+        assertFalse(started.foods[0].savePortion)
+        val partial = started.replace(0, started.foods[0].copy(piece = 25.0, savePortion = true)).reopen()
         assertTrue(partial.foods[0].savePortion)
         assertNull(partial.foods[1].piece)
         assertThrows(IllegalArgumentException::class.java) { partial.request() }
