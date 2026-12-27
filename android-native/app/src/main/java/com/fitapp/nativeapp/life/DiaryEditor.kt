@@ -56,13 +56,13 @@ internal fun formatSelection(input:TextFieldValue,operation:String):TextFieldVal
 
 @Composable
 internal fun DiaryEntry(app:FitApp,id:Long) {
-    var draft by remember(app.userId,id) { mutableStateOf<Draft?>(null) }
+    var draft by remember(app.userId,app.epoch,id) { mutableStateOf<Draft?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(app.userId,id,retry) {
+    LaunchedEffect(app.userId,app.epoch,id,retry) {
         error=null
         try {
-            draft=draftFor(app,id)
+            draftFor(app,id).bindEditor { draft = it }
         } catch(e:CancellationException) { throw e }
         catch(e:Exception) { error=(e as? ApiError)?.message ?: "暂时无法读取日记" }
     }
@@ -76,7 +76,6 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
         }
         return
     }
-    DisposableEffect(d) { onDispose { d.releaseIfClean() } }
     var edit by rememberSaveable(id) { mutableStateOf(id==0L || d.dirty) }
     var decision by remember { mutableStateOf("") }
     val waiting=app.queued(d.group)

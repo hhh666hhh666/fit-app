@@ -5,6 +5,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -122,12 +123,22 @@ internal suspend fun draftFor(app:FitApp,id:Long):Draft {
 }
 internal fun memoryDraft(app:FitApp,id:Long)=drafts[app.userId to id]
 
+internal fun savedDiaryId(id: Long, result: Obj): Long {
+    // JSONObject.getLong may silently truncate a fractional ID.
+    val saved = result.opt("id")?.toString()?.toLongOrNull()
+    if (saved == null || saved <= 0 || (id > 0 && saved != id)) {
+        throw ApiError(-1, "日记编号未确认，请核对保存结果")
+    }
+    return saved
+}
+
 /** Spans screen changes so unfinished photo callbacks can update the correct draft. */
 internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
     private val owner=app.userId
     private val session=app.epoch
     private val serial=Mutex()
     private var rev=source.optLong("revision")
+    private var editors = 0
     var dirty by mutableStateOf(restored)
     var failed by mutableStateOf(false)
     var closed=false
@@ -206,8 +217,19 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
             } finally { saving=false }
         }
     }
+    // Outgoing and incoming screens can share the same draft during a transition.
+    suspend fun bindEditor(show: (Draft) -> Unit): Nothing {
+        editors++
+        try {
+            show(this)
+            awaitCancellation()
+        } finally {
+            editors--
+            releaseIfClean()
+        }
+    }
     fun releaseIfClean() {
-        if(!dirty && !saving && !app.queued(group) && current && picker==null) {
+        if(editors == 0 && !dirty && !saving && !app.queued(group) && current && picker==null) {
             closed=true
             drafts.remove(owner to id)
         }
@@ -232,7 +254,7 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
                     dirty=true
                     uncertain=true
                     try {
-                        val newId = write(body).getLong("id")
+                        val newId = savedDiaryId(id, write(body))
                         finish(newId)
                         app.toast("日记已保存")
                     } catch(e:ApiError) {
