@@ -4,6 +4,7 @@ package com.fitapp.nativeapp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.*
@@ -16,6 +17,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.material.icons.Icons
@@ -163,6 +165,20 @@ private val tabs=listOf("home","log","stats","profile")
 @Composable private fun Root(app:FitApp) {
     val holder=rememberSaveableStateHolder()
     val current=app.stack.last()
+    // 底栏中钮只叠加一个选择面板，整页过渡仍指向来源页，避免移除并重建其数据和滚动状态。
+    val source = if (current.route == "start")
+        app.stack.getOrNull(app.stack.lastIndex - 1)?.takeIf { it.route in tabs }
+    else null
+    val page = source ?: current
+    // 在弹层挂载和关闭的过渡帧也不向后面的页面或底栏派发操作。
+    val behind = if (source == null) Modifier else Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
+        awaitEachGesture {
+            do {
+                val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                changes.forEach { it.consume() }
+            } while (changes.any { it.pressed })
+        }
+    }
     BackHandler(app.stack.size>1 || current.route!="home") { app.back() }
     val activeIds=app.stack.map { it.instance }
     val retained=remember { mutableSetOf<Long>() }
@@ -172,7 +188,7 @@ private val tabs=listOf("home","log","stats","profile")
         retained.filter { it !in activeIds && it>0 }.forEach { holder.removeState(it.toString()); retained.remove(it) }
     }
     Box(Modifier.fillMaxSize()) {
-        AnimatedContent(current,transitionSpec={
+        AnimatedContent(page, modifier = behind, transitionSpec={
             val from=tabs.indexOf(initialState.route)
             val to=tabs.indexOf(targetState.route)
             val sign=if((from>=0 && to>=0 && to<from) || (from<0 && targetState.instance<initialState.instance)) -1 else 1
@@ -200,9 +216,14 @@ private val tabs=listOf("home","log","stats","profile")
                 }
             }
         }
-        if(current.route in tabs) {
+        if (page.route in tabs) {
             Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(120.dp).background(BarScrim))
-            BottomBar(app,current.route,Modifier.align(Alignment.BottomCenter))
+            BottomBar(app, page.route, Modifier.align(Alignment.BottomCenter).then(behind))
+        }
+        if (source != null) {
+            holder.SaveableStateProvider(current.instance.toString()) {
+                TrainingEntry(app, current.id)
+            }
         }
         if(current.route=="home") AutoChanges(app)
         if(app.sheetHosts.isEmpty()) UploadPanel(app)
@@ -267,7 +288,16 @@ private val tabs=listOf("home","log","stats","profile")
             }
         }.padding(4.dp).actionShadow()
             .clip(CircleShape).background(Ember).semantics { contentDescription=if(active)"继续训练" else "开始训练" }
-            .combinedClickable(onLongClick={ if (active) ask = true else app.go("start") },onClick={app.go(if(active)"session" else "start")}),
+            .combinedClickable(
+                onLongClick = {
+                    if (app.stack.lastOrNull()?.route == current) {
+                        if (active) ask = true else app.go("start")
+                    }
+                },
+                onClick = {
+                    if (app.stack.lastOrNull()?.route == current) app.go(if (active) "session" else "start")
+                }
+            ),
             contentAlignment=Alignment.Center) {
             FitIcon(if(active) Glyph.Play else Glyph.Barbell,Surface,Modifier.size(28.dp))
         }
