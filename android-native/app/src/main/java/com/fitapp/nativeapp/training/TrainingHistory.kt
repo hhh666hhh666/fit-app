@@ -20,7 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
@@ -37,6 +38,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.ui.semantics.selected
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.unit.dp
@@ -60,7 +63,7 @@ internal fun parseSetDuration(value: String): Int? {
     if (value.isBlank()) return null
     val parts = value.trim().replace('：', ':').split(':')
     require(parts.size in 2..3 && parts.all { it.isNotEmpty() && it.all(Char::isDigit) } &&
-        parts.drop(1).all { it.length == 2 && it.toInt() in 0..59 }) { "组用时请按 01:42 填写" }
+        parts.drop(1).all { it.length in 1..2 && it.toInt() in 0..59 }) { "组用时请按 01:42 填写" }
     return parts.fold(0L) { acc, s ->
         val n = s.toIntOrNull()
         require(n != null && acc * 60 + n <= Int.MAX_VALUE) { "组用时过长" }
@@ -72,6 +75,29 @@ private fun historyMetric(entry: Obj) = when {
     entry.optBoolean("hasStrength") -> "总容量 ${volumeText(entry.optDouble("totalVolume", 0.0))} kg"
     entry.optInt("totalFloors") > 0 -> "总层数 ${volumeText(entry.optDouble("totalFloors"))} 层"
     else -> "—"
+}
+
+private const val LogPageSize = 50
+
+// 一次只追加当前 offset。并发插入会把前页最后一条推到下一页，去重不能改变服务端偏移。
+internal class WorkoutLogRows(
+    val rows: List<Obj> = emptyList(), val offset: Int = 0, val ended: Boolean = false
+) {
+    val ids = rows.mapTo(linkedSetOf()) { it.getLong("id") }
+
+    fun append(page: List<Obj>): WorkoutLogRows {
+        val added = page.filter { item ->
+            val id = item.getLong("id")
+            require(id > 0) { "记录编号无效" }
+            localTimestamp(item.getString("createdAt"))
+            id !in ids
+        }.distinctBy { it.getLong("id") }
+        require(page.size < LogPageSize || added.isNotEmpty()) { "记录列表已变化，请下拉刷新" }
+        return WorkoutLogRows(rows + added, offset + page.size, page.size < LogPageSize)
+    }
+
+    fun canDelete(confirmed: Set<Long>, selection: Set<Long>) =
+        confirmed.isNotEmpty() && confirmed == selection && ids.containsAll(confirmed)
 }
 
 @Composable
@@ -90,17 +116,20 @@ internal fun LogSelectionHeader(
     BoxWithConstraints(Modifier.fillMaxWidth()
         .padding(start = PageGutter, end = PageGutter, top = 20.dp, bottom = 10.dp)) {
         // 根据可用宽度和字号换行，选择数量和全选文案变化时保持每个操作的位置。
-        val stack = maxWidth < 320.dp || LocalDensity.current.fontScale > 1.15f
+        val scale = LocalDensity.current.fontScale
+        val stack = maxWidth < 320.dp || scale > 1.15f
         val label = "已选 $count 项"
         Column(Modifier.fillMaxWidth().glassFrame(if (stack) FitRound else CircleShape, FloatFrost)
             .padding(4.dp)) {
             if (stack) Label(label, Modifier.padding(start = 12.dp, top = 6.dp, bottom = 4.dp), size = 14, bold = true)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+            val controls = if (stack) Modifier.align(Alignment.End).width(194.dp * scale.coerceAtLeast(1f))
+                else Modifier.fillMaxWidth()
+            Row(controls, horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (!stack) Label(label, Modifier.weight(1.8f).padding(start = 12.dp), size = 14, bold = true)
-                button(if (all) "取消全选" else "全选", Modifier.weight(1.6f), Muted, !busy, onToggleAll)
-                button("删除", Modifier.weight(1f), Danger, count > 0 && !busy, onDelete)
-                button("取消", Modifier.weight(1f).background(Tint, CircleShape), Ink, !busy, onCancel)
+                if (!stack) Label(label, Modifier.weight(1f).padding(start = 12.dp), size = 14, bold = true)
+                button(if (all) "取消全选" else "全选", if (stack) Modifier.weight(1.6f) else Modifier.width(78.dp), Muted, !busy, onToggleAll)
+                button("删除", if (stack) Modifier.weight(1f) else Modifier.width(52.dp), Danger, count > 0 && !busy, onDelete)
+                button("取消", (if (stack) Modifier.weight(1f) else Modifier.width(52.dp)).background(Tint, CircleShape), Ink, !busy, onCancel)
             }
         }
     }
@@ -111,37 +140,41 @@ internal fun TrainingLog(app: FitApp) {
     val now = YearMonth.from(app.day)
     var savedMonth by rememberSaveable { mutableStateOf("") }
     val month = if (savedMonth.isBlank()) now else YearMonth.parse(savedMonth)
-    var ids by remember(app.userId, month) { mutableStateOf(emptySet<Long>()) }
-    var selecting by remember(app.userId, month) { mutableStateOf(false) }
-    val pages = remember(app.userId, month) { mutableStateMapOf<Int, Set<Long>>() }
-    val loaded = pages.values.flatten().toSet()
-    var amount by rememberSaveable(month) { mutableIntStateOf(50) }
-    var confirm by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
+    val owner = app.userId
+    val revision = app.revision
+    var ids by remember(owner, month) { mutableStateOf(emptySet<Long>()) }
+    var selecting by remember(owner, month) { mutableStateOf(false) }
+    var amount by rememberSaveable(owner, month) { mutableIntStateOf(LogPageSize) }
+    var records by remember(owner, month, revision) { mutableStateOf(WorkoutLogRows()) }
+    var error by remember(owner, month, revision) { mutableStateOf<String?>(null) }
+    var confirm by remember(owner, month, revision) { mutableStateOf<Set<Long>?>(null) }
+    var busy by remember(owner, month) { mutableStateOf(false) }
+    val loading = !records.ended && records.offset < amount && error == null
+    val loaded = records.ids
+    val visibleIds = ids.intersect(loaded)
     fun change(next: YearMonth) {
-        if (busy || next > now) return
+        if (busy || next > now || next == month) return
         ids = emptySet()
         savedMonth = if (next == now) "" else next.toString()
-        amount = 50
+        amount = LogPageSize
     }
     fun cancelSelection() {
         if (busy) return
         selecting = false
         ids = emptySet()
-        confirm = false
+        confirm = null
     }
-    LaunchedEffect(loaded) {
-        if (!loaded.containsAll(ids)) {
-            ids = ids.intersect(loaded)
-            confirm = false
-        }
+    // 刷新时等所有曾看过的页重读完，再剔除已不存在或未能核实的选择。
+    LaunchedEffect(records, loading) {
+        if (!loading && !loaded.containsAll(ids)) ids = ids.intersect(loaded)
     }
     BackHandler(selecting) { cancelSelection() }
-    Page(app, "训练日志", restoreList = true, back = false, tabPage = true, showHeader = !selecting, dock = {
+    Page(app, "训练日志", restoreList = true, back = false, tabPage = true, headerGap = 4.dp,
+        contentBottom = 20.dp, showHeader = !selecting, dock = {
         if (selecting) LogSelectionHeader(
-            ids.size, loaded.isNotEmpty() && ids.containsAll(loaded), busy,
-            onToggleAll = { if (!busy) ids = ids.toggleScope(loaded) },
-            onDelete = { if (!busy && ids.isNotEmpty()) confirm = true },
+            visibleIds.size, loaded.isNotEmpty() && visibleIds.containsAll(loaded), busy || loading,
+            onToggleAll = { if (!busy && !loading) ids = visibleIds.toggleScope(loaded) },
+            onDelete = { if (!busy && !loading && visibleIds.isNotEmpty()) confirm = visibleIds },
             onCancel = ::cancelSelection
         )
     }, actions = {
@@ -162,79 +195,107 @@ internal fun TrainingLog(app: FitApp) {
                 }
                 if (stats.optInt("prevCount") > 0) {
                     val delta = stats.getInt("count") - stats.getInt("prevCount")
-                    Label("比上月 ${if (delta >= 0) "+" else ""}$delta 次", color = Muted, size = 13)
-                }
-                monthComparison(stats).takeIf { it.isNotEmpty() }?.let { Label(it, size = 13, color = Muted) }
+                    Label("训练次数比上月 ${if (delta >= 0) "+" else ""}$delta 次", color = Muted, size = 13)
+                    val comparison = monthComparison(stats)
+                    Label(if (comparison.isEmpty()) "上月没有可比较的容量" else "容量$comparison", size = 13, color = Muted)
+                } else Label("上月无训练记录，暂无对比", color = Muted, size = 13)
             }
         }
-        repeat(amount / 50) { page ->
-            val offset = page * 50
-            TrainingLoad(app, "$month-$page", {
-                (app.get("/workouts?limit=50&offset=$offset&month=$month") as Arr).objects()
-            }, "训练记录", clearOnError = true) { rows ->
-                DisposableEffect(pages, page, rows) {
-                    pages[page] = rows.mapTo(mutableSetOf()) { it.getLong("id") }
-                    onDispose { pages.remove(page) }
+        Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal = 14.dp, vertical = 2.dp)) {
+            records.rows.forEachIndexed { index, item ->
+                if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
+                val id = item.getLong("id")
+                val toggle = {
+                    if (!busy && (!loading || !selecting)) {
+                        selecting = true
+                        ids = ids.toggleScope(setOf(id))
+                    }
                 }
-                if (page == 0 && rows.isEmpty()) Glass { Label("这个月还没有训练记录", color = Muted) }
-                if (rows.isNotEmpty()) Column(Modifier.fillMaxWidth().glassFrame()
-                    .padding(horizontal = 16.dp, vertical = 2.dp)) {
-                    rows.forEachIndexed { index, item ->
-                        if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
-                        val id = item.getLong("id")
-                        val toggle = {
-                            if (!busy) {
-                                selecting = true
-                                ids = ids.toggleScope(setOf(id))
+                val selectedRow = id in visibleIds
+                Column(Modifier.fillMaxWidth()
+                    .then(if (selecting) Modifier.semantics { selected = selectedRow }
+                        .background(if (selectedRow) Wash else Color.Transparent, FormRound) else Modifier)
+                    .combinedClickable(
+                        enabled = !busy && !(loading && selecting),
+                        onClick = { if (!selecting) app.go("detail", id) else toggle() },
+                        onLongClick = toggle, onLongClickLabel = "多选训练记录"
+                    ).padding(horizontal = if (selecting) 4.dp else 0.dp, vertical = 14.dp)) {
+                    val compact = compactForm()
+                    val at = localTimestamp(item.getString("createdAt"))
+                    val date = "${at.monthValue}月${at.dayOfMonth}日"
+                    val time = "${at.toLocalTime().toString().take(5)} · 周${"一二三四五六日"[at.dayOfWeek.value-1]}"
+                    val detail = listOf(item.str("firstExercise"), historyMetric(item))
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    val duration = "${workoutMinutes(item.optInt("durationSec"))} 分钟"
+                    val calories = if (item.isNull("calories")) null else "${item.str("calories")} 大卡"
+                    Line {
+                        if (selecting) {
+                            Box(Modifier.size(21.dp).then(
+                                if (selectedRow) Modifier.background(Accent, CircleShape)
+                                else Modifier.border(1.dp, Muted, CircleShape)
+                            ), contentAlignment = Alignment.Center) {
+                                if (selectedRow) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = Surface)
                             }
                         }
-                        Column(Modifier.fillMaxWidth().combinedClickable(
-                            onClick = { if (!selecting) app.go("detail", id) else toggle() },
-                            onLongClick = toggle, onLongClickLabel = "多选训练记录"
-                        ).padding(vertical = 16.dp)) {
-                            val compact = compactForm()
-                            val at = localTimestamp(item.getString("createdAt"))
-                            val date = "${at.monthValue}月${at.dayOfMonth}日"
-                            val time = "${at.toLocalTime().toString().take(5)} · 周${"一二三四五六日"[at.dayOfWeek.value-1]}"
-                            val detail = listOf(item.str("firstExercise"), historyMetric(item))
-                                .filter { it.isNotBlank() }.joinToString(" · ")
-                            val duration = "${workoutMinutes(item.optInt("durationSec"))} 分钟"
-                            val calories = if (item.isNull("calories")) null else "${item.str("calories")} 大卡"
-                            Line {
-                                if (selecting) Label(if (id in ids) "●" else "○", color = Accent)
-                                if (!compact) Column(Modifier.width(82.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Num(date, size = 14)
-                                    Label(time, size = 12, color = Muted)
-                                }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    if (compact) Label("$date  $time", size = 12, color = Muted)
-                                    Label(item.str("title"), bold = true, size = 16)
-                                    Label(detail, size = 12, color = Muted)
-                                }
-                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Label(duration, size = 12, color = Muted)
-                                    if (calories != null) Label(calories, size = 12, color = Muted)
-                                }
-                            }
+                        if (!compact) Column(Modifier.width(if (selecting) 74.dp else 82.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Num(date, size = 14)
+                            Label(time, size = 12, color = Muted)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            if (compact) Label("$date  $time", size = 12, color = Muted)
+                            Label(item.str("title"), bold = true, size = 16)
+                            Label(detail, size = 12, color = Muted)
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Label(duration, size = 12, color = Muted)
+                            if (calories != null) Label(calories, size = 12, color = Muted)
                         }
                     }
                 }
-                if (rows.size == 50 && offset+50 == amount) Chip("加载更多") { amount += 50 }
+            }
+            when {
+                loading -> {
+                    LoadingListSection()
+                    Label("加载中…", Modifier.padding(vertical = 12.dp), color = Muted)
+                    LaunchedEffect(owner, month, revision, records.offset) {
+                        try {
+                            val path = "/workouts?limit=$LogPageSize&offset=${records.offset}&month=$month"
+                            val page = (app.get(path) as Arr).objects()
+                            if (owner == app.userId && revision == app.revision) records = records.append(page)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = e.message ?: "加载失败"
+                        }
+                    }
+                }
+                error != null -> Line(Modifier.padding(vertical = 10.dp)) {
+                    Label("训练记录 · $error", Modifier.weight(1f), color = Muted)
+                    Chip("重试") { if (!busy) error = null }
+                }
+                records.rows.isEmpty() -> Line(Modifier.padding(vertical = 16.dp)) {
+                    Label("${month.year}年${month.monthValue}月还没有训练记录", Modifier.weight(1f), color = Muted)
+                    if (month != now) Chip("回本月") { change(now) }
+                }
+                !records.ended -> LoadMoreAtBottom {
+                    if (records.offset == amount && !busy) amount += LogPageSize
+                }
             }
         }
     }
-    if (confirm) Confirm("删除训练记录", "删除选中的 ${ids.size} 条记录？会移到回收站，30 天内可恢复。",
-        { confirm = false }, confirmText = "删除", destructive = true) {
-        confirm = false
-        if (!busy && ids.isNotEmpty()) {
+    val pending = confirm
+    if (pending != null) Confirm("删除训练记录", "删除选中的 ${pending.size} 条记录？会移到回收站，30 天内可恢复。",
+        { confirm = null }, confirmText = "删除", destructive = true) {
+        confirm = null
+        if (!busy && records.canDelete(pending, ids)) {
             busy = true
-            val selected = ids.toList()
             app.run {
                 try {
-                    app.post("/workouts/batch-delete", json("ids" to selected))
+                    if (owner != app.userId || revision != app.revision) return@run
+                    app.post("/workouts/batch-delete", json("ids" to pending.toList()))
                     ids = emptySet()
                     selecting = false
-                    amount = 50
+                    amount = LogPageSize
                 } finally { busy = false }
             }
         }
@@ -261,11 +322,17 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
     var retry by remember { mutableIntStateOf(0) }
     var heading by remember(id, retry) { mutableStateOf<Pair<String, String>?>(null) }
     var note by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var focusNote by remember { mutableStateOf(false) }
+    var discardOversize by remember { mutableStateOf(false) }
     var savedNote by remember(id) { mutableStateOf("") }
     fun finish() {
         if (busy) return
         val value = note
         if (value == null || value == savedNote) { app.home(); return }
+        if (value.length > WorkoutNoteLimit) {
+            discardOversize = true
+            return
+        }
         busy = true
         app.run {
             try {
@@ -285,6 +352,7 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
     fun toggleEdit() {
         if (busy) return
         leaving = false
+        focusNote = false
         if (edit) cancel = true else edit = true
     }
     BackHandler(edit) { back() }
@@ -312,7 +380,7 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                 savedNote = data.str("note")
             }
             if (edit) {
-                DetailForm(app, data, moves) { body ->
+                DetailForm(app, data, moves, focusNote = focusNote, saving = busy) { body ->
                     if (!busy) {
                         busy = true
                         app.run {
@@ -335,25 +403,39 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                     }
                 }
                 if (summary) {
+                    val value = note ?: data.str("note")
                     SummaryNoteField(
-                        value = note ?: data.str("note"),
-                        onChange = { note = it },
-                        hint = "添加备注…",
+                        value = value, onChange = { note = it }, enabled = !busy,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
                     )
-                    PageAction("完成", !busy) { finish() }
+                    PageBottom {
+                        Column {
+                            NoteLimitWarning(value)
+                            Action("完成", Modifier.fillMaxWidth(), !busy && value.length <= WorkoutNoteLimit, ::finish)
+                        }
+                    }
                 } else {
-                    Chip("删除记录") { remove = true }
+                    if (data.str("note").isBlank()) Glass(onClick = {
+                        if (!busy) {
+                            focusNote = true
+                            edit = true
+                        }
+                    }) { Label("＋ 添加备注", color = Muted) }
+                    Chip("删除记录") { if (!busy) remove = true }
                 }
             }
         }
     }
-    if (cancel) Confirm("放弃修改？", "未保存的修改将丢失。", { cancel = false }, "放弃", true) {
+    if (discardOversize) Confirm("备注超过上限", "离开后，本次备注修改将丢失。训练记录已保存。",
+        { discardOversize = false }, "放弃备注", true, "继续编辑") { app.home() }
+    if (cancel) Confirm("放弃修改？", "未保存的修改将丢失。", { cancel = false }, "放弃修改", true, "继续编辑") {
         cancel = false
         edit = false
         if (leaving) app.back()
     }
-    if (remove) Confirm("删除这次训练？", "移入回收站，30 天内可恢复。", { remove = false }, "删除", true) {
+    if (remove && heading != null) Confirm("删除这次训练？",
+        "${heading?.first} 的「${heading?.second}」将移入回收站，30 天内可在回收站恢复。",
+        { remove = false }, "删除", true) {
         remove = false
         if (!busy) {
             busy = true
@@ -412,41 +494,56 @@ internal fun WorkoutDetailCards(
         if (!summary) HistoryCalories(data.str("calories"))
         else if (!data.isNull("calories")) Label("本次消耗  ${data.str("calories")} 大卡", bold = true)
     }
-    Glass(verticalInset = if (summary) 16.dp else CardInset) {
-        if (summary) Line {
-            Label("本次动作", Modifier.weight(1f), bold = true)
-            Label("${moves.size} 项", size = 13, color = Muted)
-        }
+    if (summary) SummaryMoves(moves)
+    else Glass(verticalInset = CardInset) {
         moves.forEachIndexed { index, m ->
-            if (index > 0) {
-                if (summary) Spacer(Modifier.height(12.dp))
-                else androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 7.5.dp), color = LineColor)
-            }
+            if (index > 0) androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 7.5.dp), color = LineColor)
             Line {
                 Label(m.name, Modifier.weight(1f), bold = true)
                 Label("${m.sets.size} 组 · ${score(listOf(m))}", size = 13, color = Muted)
             }
-            if (summary) {
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    m.sets.forEach { set ->
-                        val value = set.display(m.stairs).replace(" kg ×", " ×")
-                        Num(if (set.pr) "$value PR" else value,
-                            Modifier.background(if (set.pr) Wash else Tint, CircleShape)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            size = 14, color = if (set.pr) Deep else Ink)
-                    }
-                }
-            } else HistoryReadSets(m)
+            HistoryReadSets(m)
         }
     }
-    if (!summary && data.str("note").isNotEmpty()) Glass(verticalInset = CardInset) {
+    if (!summary && data.str("note").isNotBlank()) Glass(verticalInset = CardInset) {
         Label("备注", bold = true)
         androidx.compose.material3.Text(data.str("note"), color = Ink, fontSize = 15.sp,
             lineHeight = 25.sp, style = androidx.compose.material3.LocalTextStyle.current.copy(
                 lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
             ))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SummaryMoves(moves: List<Move>) {
+    Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal = 18.dp).padding(top = 14.dp, bottom = 6.dp)) {
+        Line(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            Label("本次动作", Modifier.weight(1f), size = 16, bold = true)
+            Num("${moves.size} 项", size = 13, color = Muted)
+        }
+        moves.forEachIndexed { index, move ->
+            if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor, thickness = .5.dp)
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Line {
+                    Label(move.name, Modifier.weight(1f), size = 15, bold = true)
+                    Num("${move.sets.size} 组 · ${score(listOf(move))}", size = 13, color = Muted)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    move.sets.forEach { set ->
+                        Row(Modifier.background(if (set.pr) Wash else Tint, CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Num(set.display(move.stairs).replace(" kg ×", " ×"), size = 13,
+                                color = if (set.pr) Deep else Ink)
+                            if (set.pr) Label("PR", size = 11, color = Deep, bold = true)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -490,24 +587,15 @@ internal fun HistoryReadSets(move: Move) {
     }
 }
 
-internal fun limitNoteValue(incoming: TextFieldValue, maxLength: Int = 500): TextFieldValue {
-    if (incoming.text.length <= maxLength) return incoming
-    val end = if (maxLength > 0 && incoming.text[maxLength - 1].isHighSurrogate() &&
-        incoming.text[maxLength].isLowSurrogate()) maxLength - 1 else maxLength
-    val text = incoming.text.take(end)
-    return TextFieldValue(
-        text = text,
-        selection = TextRange(
-            incoming.selection.start.coerceIn(0, text.length),
-            incoming.selection.end.coerceIn(0, text.length)
-        ),
-        composition = incoming.composition?.let {
-            TextRange(
-                it.start.coerceIn(0, text.length),
-                it.end.coerceIn(0, text.length)
-            )
-        }
-    )
+// The API validates a Java String length. Use the same UTF-16 count without cutting an entered emoji.
+internal const val WorkoutNoteLimit = 500
+
+@Composable
+internal fun NoteLimitWarning(value: String) {
+    if (value.length > WorkoutNoteLimit) {
+        Label("备注超过 $WorkoutNoteLimit 字，请减少 ${value.length - WorkoutNoteLimit} 字",
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(bottom = 6.dp), size = 13, color = Danger)
+    }
 }
 
 @Composable
@@ -516,7 +604,7 @@ internal fun SummaryNoteField(
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     hint: String = "添加备注…",
-    maxLength: Int = 500
+    enabled: Boolean = true
 ) {
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val pad = with(LocalDensity.current) { 12.dp.toPx() }
@@ -552,36 +640,36 @@ internal fun SummaryNoteField(
     BasicTextField(
         value = textFieldValue,
         onValueChange = { incoming ->
-            val accepted = limitNoteValue(incoming, maxLength)
-            val textChanged = accepted.text != value
-            state = accepted
+            val textChanged = incoming.text != value
+            state = incoming
             if (textChanged) {
                 pendingEdit = true
-                onChange(accepted.text)
+                onChange(incoming.text)
             }
         },
         modifier = modifier
             .defaultMinSize(minHeight = 46.dp)
             .onFocusChanged { if (!it.isFocused) pendingEdit = false }
-            .background(Surface, FormRound)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        enabled = true,
+            .glassFrame()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        enabled = enabled,
         singleLine = false,
         cursorBrush = SolidColor(Accent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
         onTextLayout = { layout = it },
         textStyle = androidx.compose.material3.LocalTextStyle.current.copy(
             color = Ink,
-            fontSize = 16.sp,
+            fontSize = 15.sp,
+            lineHeight = 25.sp,
             fontFamily = FontFamily.Default,
             fontWeight = FontWeight.Normal
         ),
         decorationBox = { inner ->
-            Box(contentAlignment = Alignment.CenterStart) {
+            Box(contentAlignment = Alignment.TopStart) {
                 if (textFieldValue.text.isEmpty()) {
                     androidx.compose.material3.Text(
                         hint,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp, lineHeight = 25.sp,
                         color = Muted,
                         maxLines = Int.MAX_VALUE,
                         overflow = TextOverflow.Ellipsis
@@ -593,6 +681,8 @@ internal fun SummaryNoteField(
             }
         }
     )
+    if (value.isNotEmpty()) Label("${value.length} / $WorkoutNoteLimit", Modifier.padding(horizontal = 4.dp),
+        size = 12, color = if (value.length > WorkoutNoteLimit) Danger else Muted)
 }
 
 @Composable
@@ -616,7 +706,10 @@ private fun HistoryInput(
 }
 
 @Composable
-internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj) -> Unit) {
+internal fun DetailForm(
+    app: FitApp, data: Obj, original: List<Move>, focusNote: Boolean = false,
+    saving: Boolean = false, save: (Obj) -> Unit
+) {
     var title by rememberSaveable { mutableStateOf(data.str("title")) }
     var note by rememberSaveable { mutableStateOf(data.str("note")) }
     var calories by rememberSaveable { mutableStateOf(data.str("calories")) }
@@ -641,7 +734,7 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
         if (error.isNotEmpty()) validatedBlocks()
     }
     Glass(verticalInset = 14.dp) {
-        Label("标题", size = 12, color = Muted)
+        Label("标题 · 仅修改本次训练，不改变计划", size = 12, color = Muted)
         Field(title, { title = it.take(64) }, "训练标题", Modifier.fillMaxWidth())
     }
     val compact = compactForm()
@@ -732,12 +825,19 @@ internal fun DetailForm(app: FitApp, data: Obj, original: List<Move>, save: (Obj
         pending = false
         if (moves.any { it.id == m.id }) app.toast("动作已存在") else updateMoves(moves + m)
     }
-    Field(note, { note = it.take(500) }, "添加备注…", singleLine = false)
+    val noteFocus = remember { FocusRequester() }
+    SummaryNoteField(note, { note = it }, Modifier.fillMaxWidth().heightIn(min = 68.dp).focusRequester(noteFocus),
+        enabled = !saving)
+    LaunchedEffect(focusNote) {
+        if (focusNote) noteFocus.requestFocus()
+    }
     PageBottom {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (error.isNotBlank()) Label(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 size = 13, color = Danger)
-            Action("保存修改", Modifier.fillMaxWidth(), title.isNotBlank() && moves.isNotEmpty()) {
+            NoteLimitWarning(note)
+            Action("保存修改", Modifier.fillMaxWidth(),
+                !saving && title.isNotBlank() && moves.isNotEmpty() && note.length <= WorkoutNoteLimit) {
                 val blocks = validatedBlocks() ?: return@Action
                 save(json("title" to title.trim(), "note" to note, "calories" to calories.toIntOrNull(), "blocks" to blocks))
             }

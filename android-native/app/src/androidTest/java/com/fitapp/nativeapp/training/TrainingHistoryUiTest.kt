@@ -24,6 +24,26 @@ import org.junit.Test
 class TrainingHistoryUiTest {
     @get:Rule val ui = createComposeRule()
 
+    @Test fun emptyHistoryNoteCanReceiveFocusAndSaveAlongWithOtherChanges() {
+        val data = json("title" to "原训练")
+        val move = Move(7L, "卧推", "chest", sets = listOf(Lift("60", "8")))
+        var saved: Obj? = null
+        ui.setContent {
+            val app = (LocalContext.current.applicationContext as FitApplication).app
+            FitTheme {
+                Page(app, "训练详情") {
+                    DetailForm(app, data, listOf(move), focusNote = true) { saved = it }
+                }
+            }
+        }
+        ui.onNode(hasSetTextAction() and isFocused()).performTextInput("最后一组留力")
+        ui.onNodeWithText("保存修改").assertIsEnabled().performClick()
+        ui.runOnIdle {
+            assertEquals("最后一组留力", saved?.getString("note"))
+            assertEquals("原训练", saved?.getString("title"))
+        }
+    }
+
     @Test fun longNoteDoesNotHideErrorsAndOnlyCorrectedDataIsSaved() {
         val note = "备注".repeat(250)
         val data = json("title" to "力量训练", "note" to note, "calories" to 320)
@@ -63,6 +83,11 @@ class TrainingHistoryUiTest {
         reps.performScrollTo().performTextReplacement("9")
         ui.onNodeWithText("请填写有效次数").assertDoesNotExist()
 
+        ui.onNodeWithText(note).performScrollTo().performTextReplacement(note + "Z")
+        ui.onNodeWithText("备注超过 500 字，请减少 1 字").assertIsDisplayed()
+        save.assertIsNotEnabled()
+        ui.onNodeWithText(note + "Z").performTextReplacement(note)
+        save.assertIsEnabled()
         val duration = ui.onNodeWithContentDescription("01:42")
         duration.performScrollTo().performTextReplacement("1:99")
         reject("组用时请按 01:42 填写")

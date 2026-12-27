@@ -22,6 +22,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -119,12 +122,13 @@ class TrainingNoteVisibilityTest {
                         Spacer(Modifier.height(48.dp))
                         SummaryNoteField(
                             value = host.note,
-                            onChange = { host.note = it.take(500) },
+                            onChange = { host.note = it },
                             hint = "添加备注…",
                             modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)
                         )
                     }
                 }
+                NoteLimitWarning(host.note)
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -133,7 +137,7 @@ class TrainingNoteVisibilityTest {
                         .testTag("noteDone"),
                     propagateMinConstraints = true
                 ) {
-                    Action("完成", Modifier.fillMaxWidth(), enabled = true) {
+                    Action("完成", Modifier.fillMaxWidth(), enabled = host.note.length <= WorkoutNoteLimit) {
                         host.doneClicks++
                     }
                 }
@@ -245,10 +249,15 @@ class TrainingNoteVisibilityTest {
 
     @Test fun noteLimitDoesNotSplitAnEmoji() {
         val body = "字".repeat(499)
-        val input = androidx.compose.ui.text.input.TextFieldValue(body + "🏃", androidx.compose.ui.text.TextRange(501))
-        val clipped = limitNoteValue(input)
-        assertEquals(body, clipped.text)
-        assertEquals(499, clipped.selection.end)
+        val host = renderSyntheticPage(initialNote = body)
+        focusNote()
+        setCursor(body.length)
+        noteField().performTextInput("🏃")
+        compose.waitForIdle()
+        assertEquals(body + "🏃", host.note)
+        assertCursorLineVisibleAndFooterFixed(501)
+        compose.onNodeWithText("备注超过 500 字，请减少 1 字").assertIsDisplayed()
+        compose.onNodeWithText("完成").assertIsNotEnabled()
     }
 
     @Test fun noteInputEnforces500CharLimitAndKeepsDoneAction() {
@@ -261,12 +270,18 @@ class TrainingNoteVisibilityTest {
         noteField().performTextInput("12345")
         compose.waitForIdle()
 
-        assertEquals("备注应保留500字上限", 500, host.note.length)
-        assertTrue("超出上限部分应被截断", host.note.endsWith("12"))
+        assertEquals("超出上限时保留用户原文", base + "12345", host.note)
+        compose.onNodeWithText("备注超过 500 字，请减少 3 字").assertIsDisplayed()
+        compose.onNodeWithText("完成").assertIsNotEnabled()
         noteField().assertIsFocused()
         assertCursorLineVisibleAndFooterFixed(host.note.length)
 
-        compose.onNodeWithTag("noteDone").performClick()
-        compose.runOnIdle { assertEquals("截断后完成操作应可点击", 1, host.doneClicks) }
+        setCursor(500, host.note.length)
+        noteField().performTextInput("")
+        compose.waitForIdle()
+        assertEquals(base + "12", host.note)
+        compose.onNodeWithText("备注超过 500 字，请减少 3 字").assertDoesNotExist()
+        compose.onNodeWithText("完成").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("修正后完成操作应可点击", 1, host.doneClicks) }
     }
 }

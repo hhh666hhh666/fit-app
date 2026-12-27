@@ -30,7 +30,11 @@ class TrainingHistoryTest {
         assertEquals(0, parseSetDuration("00:00"))
         assertEquals(102, parseSetDuration("01：42"))
         assertEquals(3723, parseSetDuration("1:02:03"))
-        for (v in listOf("1:", "00:60", "-1:00", "999999999:00")) {
+        assertEquals(65, parseSetDuration("1:5"))
+        assertEquals(65, parseSetDuration("1:05"))
+        assertEquals(3600, parseSetDuration("60:00"))
+        assertEquals(3600, parseSetDuration("1：00：00"))
+        for (v in listOf("1:", "00:60", "-1:00", "999999999:00", "1:60:00", "1:005")) {
             assertTrue(runCatching { parseSetDuration(v) }.isFailure)
         }
     }
