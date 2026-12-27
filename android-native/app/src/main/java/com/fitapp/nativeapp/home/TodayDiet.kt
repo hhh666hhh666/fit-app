@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -24,7 +25,10 @@ import kotlin.math.roundToLong
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boolean,classic:Boolean=false) {
+internal fun TodayDiet(
+    app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boolean,
+    classic:Boolean=false, roomyOverview:Boolean=false
+) {
     var meal by rememberSaveable { mutableStateOf("") }
     var choosing by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -33,7 +37,7 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
         .padding(top = if (classic) padding + 5.dp else padding,
             bottom = if (classic) padding + 3.dp else padding)) {
         Column(Modifier.fillMaxWidth().clickable { app.go("diet") },
-            Arrangement.spacedBy(when { tight -> 3.dp; classic -> 1.dp; else -> 5.dp })) {
+            Arrangement.spacedBy(when { tight -> 3.dp; classic -> 1.dp; roomyOverview -> 6.dp; else -> 5.dp })) {
             val kcal=data?.obj("totals")?.optDouble("kcal",0.0)?.roundToLong()
             val target=data?.obj("targets")?.optDouble("kcal")?.takeIf { it.isFinite() }?.roundToLong()?.takeIf { it>0 }
             Line {
@@ -47,19 +51,21 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
                 DisplayNum(kcal?.countLabel() ?: "—",Modifier.alignByBaseline(),when { tight -> 36; classic -> 42; else -> 41 })
                 Num("/ ${target?.countLabel() ?: "--"} 大卡",Modifier.alignByBaseline(),15,Muted)
             }
-            Box(Modifier.fillMaxWidth().padding(top = if (classic) 5.dp else 0.dp).height(10.dp).clip(CircleShape).background(Tint)) {
+            val barSpacing = when { classic -> 5.dp; roomyOverview -> 4.dp; else -> 0.dp }
+            Box(Modifier.fillMaxWidth().padding(top = barSpacing).height(10.dp).clip(CircleShape).background(Tint)) {
                 if(target!=null && kcal!=null) Box(Modifier.fillMaxHeight()
                     .fillMaxWidth((kcal.toFloat()/target).coerceIn(0f,1f))
                     .background(Brush.horizontalGradient(listOf(Protein,Accent)),CircleShape))
             }
             if (data != null) {
                 if (classic) Spacer(Modifier.height(8.dp))
-                NutrientRows(data)
+                Box(Modifier.padding(top = if (roomyOverview) 6.dp else 0.dp)) { NutrientRows(data) }
             }
         }
         val margin=when { tight -> 3.dp; classic -> 16.5.dp; else -> 6.dp }
-        HorizontalDivider(Modifier.padding(vertical=margin),color=LineColor.copy(alpha=.04f))
-        Shortcuts(app) { key ->
+        HorizontalDivider(Modifier.padding(top = if (roomyOverview) 10.dp else margin, bottom = margin),
+            color = LineColor.copy(alpha = .04f))
+        Shortcuts(app, roomyOverview) { key ->
             when(key) {
                 "water" -> if(!adding) {
                     adding=true
@@ -98,13 +104,13 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Shortcuts(app:FitApp,onClick:(String)->Unit) {
+private fun Shortcuts(app: FitApp, roomyOverview: Boolean, onClick: (String) -> Unit) {
     val icons=listOf(Glyph.Breakfast,Glyph.Lunch,Glyph.Dinner,Glyph.Snack,
         Glyph.Water,Glyph.Weight,Glyph.Tally,Glyph.Paper)
     val choices=mealNames.toList()+listOf("water" to "饮水","weight" to "记体重","count" to "边吃边数","bowel" to "排便")
     val state=rememberPagerState(pageCount={2})
     val scope=rememberCoroutineScope()
-    HorizontalPager(state,Modifier.fillMaxWidth()) { page ->
+    HorizontalPager(state, Modifier.fillMaxWidth().heightIn(min = if (roomyOverview) 72.dp else 0.dp)) { page ->
         Row(Modifier.fillMaxWidth()) {
             repeat(6) { i ->
                 val index=page*6+i
@@ -112,14 +118,16 @@ private fun Shortcuts(app:FitApp,onClick:(String)->Unit) {
                     Spacer(Modifier.weight(1f))
                 } else {
                     val (key,label)=choices[index]
-                    val tint=if(index==6) 7 else if(index==7) 6 else index
+                    val tint = if (key == "bowel") 6 else index
+                    val background = if (key == "count") Carb.copy(alpha = .21f).compositeOver(Surface) else MealTints[tint]
+                    val ink = if (key == "count") Carb.copy(alpha = .45f).compositeOver(FrostShadow) else MealInks[tint]
                     val press=if(key in mealNames) Modifier.combinedClickable(
                         onLongClickLabel="边吃边数",onLongClick={ app.go("eat-count",arg=key) },onClick={ onClick(key) }
                     ) else Modifier.clickable { onClick(key) }
                     Column(Modifier.weight(1f).then(press),Arrangement.spacedBy(5.dp),Alignment.CenterHorizontally) {
-                        Box(Modifier.size(46.dp).background(MealTints[tint],RoundedCornerShape(14.dp)),
+                        Box(Modifier.size(46.dp).background(background,RoundedCornerShape(14.dp)),
                             contentAlignment=Alignment.Center) {
-                            FitIcon(icons[index],MealInks[tint],Modifier.size(22.dp))
+                            FitIcon(icons[index],ink,Modifier.size(22.dp))
                         }
                         Label(label,size=if(index==6) 11 else 12)
                     }

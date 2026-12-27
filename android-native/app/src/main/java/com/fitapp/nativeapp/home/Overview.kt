@@ -23,7 +23,8 @@ internal fun Overview(
     day:LocalDate,
     stats:Obj?,
     weeks:Map<String,List<Obj>>?,
-    body:Obj?
+    body:Obj?,
+    roomyOverview: Boolean = false
 ) {
     var open by remember { mutableStateOf(false) }
     val days=remember(day) { weekDates(day) }
@@ -32,11 +33,12 @@ internal fun Overview(
     val trend=remember(body,day) { overviewMass(day,body?.arr("weightSeries")?.objects().orEmpty()) }
     val weekCount=stats.countLabel("weekCount")
     val monthCount=stats.countLabel("count")
+    val metricPadding = if (roomyOverview) 4.dp else 0.dp
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight().glassFrame().clickable { open=true }
             .padding(horizontal=12.dp,vertical=10.dp),Arrangement.SpaceBetween) {
             TileTitle("本周训练","本月 $monthCount 次")
-            Metric(weekCount,"次")
+            Metric(weekCount,"次",metricPadding)
             Row(Modifier.fillMaxWidth().padding(top=6.dp),Arrangement.SpaceBetween) {
                 days.forEachIndexed { i,date ->
                     val active=!weeks?.get(date.toString()).isNullOrEmpty()
@@ -63,7 +65,7 @@ internal fun Overview(
                 body==null -> Label("查看身体档案",size=12,color=Muted)
                 latest==null -> Label("＋ 记录体重",Modifier.padding(vertical=14.dp),15,Deep,true)
                 else -> {
-                    Metric(displayMass(latest.str("weight"),jin),if(jin)"斤" else "kg")
+                    Metric(displayMass(latest.str("weight"),jin),if(jin)"斤" else "kg",metricPadding)
                     if(trend.points.size>1) Sparkline(trend.points)
                     Label(trend.caption(jin,latest.str("date")),size=11,color=Muted)
                 }
@@ -110,8 +112,8 @@ internal fun Overview(
 }
 
 @Composable
-private fun Metric(value:String,unit:String) {
-    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+private fun Metric(value:String,unit:String,verticalPadding:androidx.compose.ui.unit.Dp) {
+    Row(Modifier.padding(vertical = verticalPadding),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
         DisplayNum(value,Modifier.alignByBaseline(),24)
         Label(unit,Modifier.alignByBaseline(),13,Muted)
     }

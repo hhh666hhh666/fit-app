@@ -49,8 +49,14 @@ fun Home(app:FitApp) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val tight=overview && (maxHeight<675.dp || maxWidth<360.dp)
             val roomyClassic = !overview && maxHeight >= 675.dp && maxWidth >= 360.dp
-            val gap=if (overview) 6.dp else 14.dp
-            val top=if (overview) 1.dp else 20.dp
+            // 约束已扣除系统栏和底栏。宽裕的概览先按常规留白排版；长标题、进行中的计数等
+            // 若挤到训练摘要的前两行，只在本次布局收紧一次，避免反复改变卡片高度。
+            var crowded by remember(constraints, LocalDensity.current.fontScale, overview, app.revision, detail) {
+                mutableStateOf(false)
+            }
+            val roomyOverview = overview && !tight && !compactForm() && !crowded
+            val gap = when { !overview -> 14.dp; roomyOverview -> 10.dp; else -> 6.dp }
+            val top = when { !overview -> 20.dp; roomyOverview -> 12.dp; else -> 1.dp }
             val padding=when { tight -> 8.dp; overview -> 12.dp; else -> 16.dp }
             val height=constraints.maxHeight
             var before by remember { mutableIntStateOf(0) }
@@ -61,8 +67,8 @@ fun Home(app:FitApp) {
                     Arrangement.spacedBy(gap)) {
                     Header(app,day,todayPlan(day,days,plans))
                     CountBar(app)
-                    TodayDiet(app,day,diet,padding,tight,classic = roomyClassic)
-                    if(overview) Overview(app,day,stats,week,body)
+                    TodayDiet(app,day,diet,padding,tight,classic = roomyClassic, roomyOverview = roomyOverview)
+                    if(overview) Overview(app,day,stats,week,body, roomyOverview = roomyOverview)
                     state.Feedback()
                 }
                 when {
@@ -71,10 +77,15 @@ fun Home(app:FitApp) {
                         Label("还没有训练记录。点底栏中间的按钮，从今天开始。",color=Muted)
                     }
                     latest!=null && detail!=null -> {
+                        val measuredTop = before
                         val room=with(LocalDensity.current) {
-                            height-before-after-(if(overview)2 else 3)*gap.roundToPx()-2*padding.roundToPx()
+                            height-measuredTop-after-(if(overview)2 else 3)*gap.roundToPx()-2*padding.roundToPx()
                         }
-                        LastSession(latest,detail,room,overview,tight,padding)
+                        LastSession(latest,detail,room,overview,tight,padding,
+                            onCrowded = if (roomyOverview && measuredTop > 0 && state.loading.isEmpty()) {
+                                // 加载条刚撤下时，先等上方卡片的高度同步再决定是否收紧。
+                                { if (before == measuredTop) crowded = true }
+                            } else null)
                     }
                 }
                 if(!overview) ClassicCounts(stats,Modifier.onSizeChanged { after=it.height })
@@ -115,7 +126,8 @@ private fun ClassicCounts(stats:Obj?,modifier:Modifier) {
 
 @Composable
 internal fun LastSession(
-    last:Obj,detail:Obj,available:Int,overview:Boolean,tight:Boolean,padding:androidx.compose.ui.unit.Dp
+    last:Obj,detail:Obj,available:Int,overview:Boolean,tight:Boolean,padding:androidx.compose.ui.unit.Dp,
+    onCrowded: (() -> Unit)? = null
 ) {
     val rows=remember(detail) { detail.arr("blocks").objects().map(::lastMovement) }
     var expanded by remember(last.optLong("id")) { mutableStateOf(false) }
@@ -159,7 +171,11 @@ internal fun LastSession(
         val foot=parts[1]
         val arrow=parts.last()
         val moves=parts.subList(2,parts.lastIndex)
-        val cut=rowsThatFit(available-title.height-foot.height,moves.map { it.height })
+        val movementRoom = available - title.height - foot.height
+        if (!expanded && onCrowded != null && moves.take(2).sumOf { it.height } > movementRoom) {
+            onCrowded()
+        }
+        val cut=rowsThatFit(movementRoom,moves.map { it.height })
         val more=cut<moves.size
         if(collapsible!=more) collapsible=more
         val shown=if(expanded) moves else moves.take(cut)
