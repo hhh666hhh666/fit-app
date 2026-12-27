@@ -6,7 +6,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import android.net.Uri
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
 import org.junit.*
@@ -14,9 +13,7 @@ import java.io.File
 import java.time.LocalDateTime
 import java.util.UUID
 
-class LocalRoundTripTest {
-    @get:Rule val ui=createAndroidComposeRule<MainActivity>()
-    private val app get()=(ui.activity.application as FitApplication).app
+class LocalRoundTripTest : LocalAccountFixture() {
     private val screenshots get()=InstrumentationRegistry.getArguments().getString("snapshots")=="true"
 
     private fun capture(route:String) {
@@ -28,25 +25,6 @@ class LocalRoundTripTest {
             val file=File(app.context.cacheDir,"sample-"+route.replace('/','-')+".png")
             file.outputStream().use { screen.compress(Bitmap.CompressFormat.PNG,100,it) }
         } finally { screen.recycle() }
-    }
-
-    private fun <T> main(work:suspend FitApp.()->T):T =
-        runBlocking { withContext(Dispatchers.Main) { app.work() } }
-
-    private fun fixture(block:()->Unit) {
-        Assume.assumeTrue(BuildConfig.API=="http://10.0.2.2:8083/api")
-        ui.waitUntil(15000) { app.ready }
-        Assume.assumeTrue(app.userId==0L)
-        main {
-            login(post("/auth/register",json("username" to "native_"+UUID.randomUUID().toString().take(8),
-                "password" to UUID.randomUUID().toString().take(16))) as Obj)
-            setPref("native.notes.seen",BuildConfig.VERSION_NAME)
-        }
-        try { block() } finally { ui.runOnUiThread { app.logout() } }
-    }
-
-    private fun waitForLabel(text: String) {
-        ui.waitUntil(15000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private enum class ListVisit { READ, QUICK, DIRECT }
@@ -1912,70 +1890,6 @@ class LocalRoundTripTest {
                 check(row.str("time") == if (old.getLong("foodId") == milk) "15:15" else "14:00")
                 check(row.getLong("foodId") == old.getLong("foodId") && row.str("foodName") == old.str("foodName"))
                 (nutrientLabels.keys + "grams").forEach { check(row.getDouble(it) == old.getDouble(it)) }
-            }
-        }
-    }
-
-    @Test fun bowelEditorRoundTripsAllSevenLevelsAndRefreshesPeriods() = fixture {
-        val stool = listOf("一颗颗的硬球", "结块的香肠状", "有裂纹的香肠状", "光滑的香肠状", "边缘清楚的软团", "糊状", "水样")
-        val urine = listOf("无色透明", "浅黄", "黄", "深黄", "琥珀", "茶褐", "红／粉")
-        val now = LocalDateTime.now()
-        val rows = main {
-            // 两条历史记录分别在 30 天、90 天窗口进入第 1 档，和编辑后的第 7 档区分。
-            post("/bowel", json("kind" to "stool", "occurredAt" to now.minusDays(14).format(minuteFormat), "bristol" to 1))
-            post("/bowel", json("kind" to "urine", "occurredAt" to now.minusDays(45).format(minuteFormat), "color" to 1))
-            listOf("stool", "urine").map { kind ->
-                post("/bowel", json("kind" to kind, "occurredAt" to now.minusDays(2).format(minuteFormat),
-                    "note" to "七档-$kind")) as Obj
-            }.also { go("bowel") }
-        }
-        waitForLabel("一天里的钟点")
-        for (row in rows) {
-            val kind = row.getString("kind")
-            val note = row.getString("note")
-            val isStool = kind == "stool"
-            val labels = if (isStool) stool else urine
-            val field = if (isStool) "bristol" else "color"
-            fun option(n: Int) = ui.onNode(hasClickAction() and hasText(
-                if (isStool) "$n  ${labels[n - 1]}" else labels[n - 1]
-            ) and (isSelected() or isNotSelected())).performScrollTo().assertIsDisplayed()
-            var detail = note
-            waitForLabel(detail)
-            for (n in 1..7) {
-                waitForLabel("共 4 条")
-                ui.onNode(hasClickAction() and hasText(detail)).performScrollTo().assertIsDisplayed().performClick()
-                waitForLabel("编辑记录")
-                ui.onNode(hasSetTextAction() and hasText(note)).assertExists()
-                if (n > 1) option(n - 1).assertIsSelected()
-                option(n).assertIsNotSelected().performClick().assertIsSelected()
-                ui.onNode(hasText("保存") and hasClickAction()).assertIsDisplayed().performClick()
-                ui.waitUntil(15000) {
-                    ui.onAllNodesWithText("编辑记录").fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus()
-                }
-                detail = (if (isStool) "$n 型 · " else "") + labels[n - 1] + " · $note"
-                main {
-                    val all = (get("/bowel?limit=31&offset=0") as Arr).objects()
-                    check(all.size == 4)
-                    val saved = all.single { it.getLong("id") == row.getLong("id") }
-                    check(saved.getString("kind") == kind && saved.getString("note") == note)
-                    check(saved.getString("occurredAt") == row.getString("occurredAt"))
-                    check(saved.optInt(field) == n && saved.isNull(if (isStool) "color" else "bristol")) {
-                        "保存后 $field 预期 $n，读回 ${saved.optInt(field)}"
-                    }
-                }
-                waitForLabel(detail)
-            }
-        }
-        // 大字号时周期选择器外有横向滚动层。先把所属统计区纵向滚入视口。
-        ui.onNodeWithText("统计").performScrollTo().assertIsDisplayed()
-        for (days in listOf(7, 30, 90)) {
-            ui.onNodeWithText("$days 天").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
-            waitForLabel("一天里的钟点")
-            for ((key, threshold) in listOf("bristol" to 30, "color" to 90)) {
-                for (i in 0..6) {
-                    val bar = ui.onNodeWithTag("$key-fill-$i")
-                    if (i == 6 || (i == 0 && days >= threshold)) bar.assertExists() else bar.assertDoesNotExist()
-                }
             }
         }
     }
