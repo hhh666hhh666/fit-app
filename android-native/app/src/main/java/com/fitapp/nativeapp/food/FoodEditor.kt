@@ -86,27 +86,26 @@ private fun OptionPill(
 }
 
 @Composable
-private fun ServingChoices(value: String, change: (String) -> Unit) {
+internal fun ServingChoices(value: String, change: (String) -> Unit) {
     var custom by rememberSaveable { mutableStateOf(false) }
     val editing = custom || (value.isNotBlank() && value !in foodUnits)
     val columns = if (compactForm()) 4 else 5
-    (foodUnits + "自定义").chunked(columns).forEach { choices ->
+    foodUnits.chunked(columns).forEach { choices ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             choices.forEach { item ->
-                val input = item == "自定义"
-                val selected = if (input) editing else !editing && value == item
+                val selected = !editing && value == item
                 OptionPill(item, selected, Modifier.weight(1f)) {
-                    if (input) {
-                        if (!editing) change("")
-                        custom = true
-                    } else {
-                        custom = false
-                        change(if (selected) "" else item)
-                    }
+                    custom = false
+                    change(if (selected) "" else item)
                 }
             }
             repeat(columns - choices.size) { Spacer(Modifier.weight(1f)) }
         }
+    }
+    // 单字单位保持等宽，较长的标签按实际字宽排版，不占用单字网格。
+    OptionPill("自定义", editing) {
+        if (!editing) change("")
+        custom = true
     }
     if (editing) FoodEditorField(value, { change(it.take(4)) }, "自己填单位，如：只", Modifier.fillMaxWidth())
 }

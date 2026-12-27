@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
@@ -23,6 +24,52 @@ class FoodEditorVisibilityTest {
 
     @Test fun energyFieldStaysAboveSaveBar() = checkEnergyField(390, 1f)
     @Test fun narrowLargeFontKeepsEnergyFieldVisible() = checkEnergyField(320, 1.5f)
+
+    @Test fun customUnitFitsBelowFiveColumnGrid() = checkServingChoices(393, 1f, 5)
+    @Test fun customUnitFitsWithNarrowLargeType() = checkServingChoices(320, 1.5f, 4)
+
+    private fun checkServingChoices(width: Int, fontScale: Float, columns: Int) {
+        var value by mutableStateOf("瓶")
+        compose.setContent {
+            val config = Configuration(LocalConfiguration.current).apply { screenWidthDp = width }
+            CompositionLocalProvider(
+                LocalConfiguration provides config,
+                LocalDensity provides Density(LocalDensity.current.density, fontScale)
+            ) {
+                FitTheme {
+                    Column(Modifier.width(width.dp).verticalScroll(rememberScrollState()).padding(horizontal = PageGutter)) {
+                        Glass { ServingChoices(value) { value = it } }
+                    }
+                }
+            }
+        }
+        fun unit(label: String) = compose.onNodeWithText(label)
+        val first = unit(foodUnits.first()).getUnclippedBoundsInRoot()
+        val last = unit(foodUnits[columns - 1]).getUnclippedBoundsInRoot()
+        assertEquals(first.top, last.top)
+        assertTrue(last.bottom < unit(foodUnits[columns]).getUnclippedBoundsInRoot().top)
+        val custom = unit("自定义")
+        fun checkLabel() {
+            custom.performScrollTo().assertIsDisplayed()
+            val pill = custom.getUnclippedBoundsInRoot()
+            assertTrue(pill.left == first.left && pill.right <= last.right)
+            val text = compose.onNodeWithText("自定义", useUnmergedTree = true)
+            val lines = mutableListOf<TextLayoutResult>()
+            text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(lines) }
+            val layout = lines.single()
+            assertEquals(1, layout.lineCount)
+            assertEquals("自定义".length, layout.getLineEnd(0, visibleEnd = true))
+            assertFalse(layout.isLineEllipsized(0))
+            assertTrue(layout.getLineRight(0) <= text.fetchSemanticsNode().boundsInRoot.width + 1f)
+        }
+        checkLabel()
+        custom.performClick().assertIsSelected()
+        checkLabel()
+        compose.onNode(hasSetTextAction()).assertExists()
+        unit("瓶").performScrollTo().performClick().assertIsSelected()
+        custom.assertIsNotSelected()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
 
     private fun checkEnergyField(width: Int, fontScale: Float) {
         var viewportHeight by mutableStateOf(250.dp)
