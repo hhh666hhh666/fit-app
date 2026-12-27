@@ -89,10 +89,13 @@ internal fun Modifier.glassShadow(shape: Shape, floating: Boolean) = composed {
     then(remember(shape, floating) { Modifier.shadowMask(shape, floating) })
 }
 
-private fun Modifier.shadowMask(shape: Shape, floating: Boolean) = drawWithCache {
+internal fun Modifier.actionShadow() = shadowMask(androidx.compose.foundation.shape.CircleShape, true, warm = true)
+
+private fun Modifier.shadowMask(shape: Shape, floating: Boolean, warm: Boolean = false) = drawWithCache {
     val scale = density.coerceAtLeast(1f)
     val pad = 40
     val spread = when {
+        warm -> 4f
         shape === TabShape -> 0f
         floating -> 8f
         else -> 16f
@@ -107,10 +110,10 @@ private fun Modifier.shadowMask(shape: Shape, floating: Boolean) = drawWithCache
     canvas.translate(pad.toFloat(), pad.toFloat())
     canvas.scale(1 / scale, 1 / scale)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    val radius = if (floating) 12f else 16f
+    val radius = if (warm) 9f else if (floating) 12f else 16f
     paint.maskFilter = BlurMaskFilter(radius * scale / .57735f, BlurMaskFilter.Blur.NORMAL)
     canvas.save()
-    canvas.translate(0f, 12f * scale)
+    canvas.translate(0f, (if (warm) 8f else 12f) * scale)
     if (w > 0 && h > 0) canvas.scale(1 - 2 * spread / w, 1 - 2 * spread / h, maskSize.width / 2, maskSize.height / 2)
     canvas.drawPath(path.asAndroidPath(), paint)
     canvas.restore()
@@ -118,7 +121,7 @@ private fun Modifier.shadowMask(shape: Shape, floating: Boolean) = drawWithCache
     paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
     canvas.drawPath(path.asAndroidPath(), paint)
     val image = mask.asImageBitmap()
-    val tint = ColorFilter.tint(FrostShadow.copy(alpha = .22f))
+    val tint = ColorFilter.tint(if (warm) Deep.copy(alpha = .32f) else FrostShadow.copy(alpha = .22f))
     val edge = (pad * scale).roundToInt()
     val extent = IntSize((image.width * scale).roundToInt(), (image.height * scale).roundToInt())
     val extra = (size.height - maskSize.height).roundToInt()

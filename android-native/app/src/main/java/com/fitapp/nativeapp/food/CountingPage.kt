@@ -559,7 +559,7 @@ internal fun CountCard(
                                 (slideOutVertically(tween(180)) { -it * direction } + fadeOut())
                         }
                     ) { n ->
-                        Num("$n${item.unit}", size = 24, color = if (n == 0) Muted.copy(alpha = 0.7f) else Ink)
+                        DisplayNum("$n${item.unit}", size = 24, color = if (n == 0) Muted.copy(alpha = 0.7f) else Ink)
                     }
                     CountStep(item.name, true, true, hueFg) { onIncrement(1) }
                 }
@@ -646,7 +646,7 @@ private fun CounterSummary(counted: List<CountFood>) {
     if (counted.any { it.grams == null }) Label("仅合计已核对重量的食物", size = 12, color = Muted)
     val energy by animateFloatAsState(counted.sumOf { it.nutrient("kcal") }.toFloat(),
         animationSpec = tween(220), label = "总热量")
-    Num("${energy.toDouble().foodNumber(1)} 大卡", size = 22, color = Ink)
+    DisplayNum("${energy.toDouble().foodNumber(1)} 大卡", size = 22, color = Ink)
     Label(listOf("protein" to "蛋白", "carb" to "碳水", "fat" to "脂肪").joinToString(" · ") { (key, label) ->
         "$label ${counted.sumOf { it.nutrient(key) }.foodNumber(1)}g"
     }, size = 11, color = Muted)

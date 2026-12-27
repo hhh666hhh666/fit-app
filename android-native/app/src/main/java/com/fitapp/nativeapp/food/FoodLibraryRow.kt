@@ -2,6 +2,8 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,55 +32,77 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.runtime.remember
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun FoodLibraryRow(
     app: FitApp,
     food: Obj,
     query: String,
+    onAdd: (() -> Unit)? = null,
+    onHoldTemporary: (() -> Unit)? = null,
     onOpen: () -> Unit
 ) {
     val serving = food.optDouble("portionGrams").takeIf { it.isFinite() && it > 0 }
-    val scale = (serving ?: 100.0) / 100
+    val temporary = onHoldTemporary != null
+    val lastAmount = if (temporary) food.optDouble("grams").takeIf { it.isFinite() && it > 0 } else null
+    val scale = (lastAmount ?: serving ?: 100.0) / 100
     val unit = food.foodUnit()
-    val portion = if (serving == null) "每100$unit" else "1${food.portionName()}（${serving.foodNumber()}$unit）"
+    val portion = when {
+        lastAmount != null -> "上次 ${lastAmount.foodNumber()}$unit"
+        serving != null -> "1${food.portionName()}（${serving.foodNumber()}$unit）"
+        else -> "每100$unit"
+    }
     val name = food.str("name")
     val alias = remember(food, query) { food.matchingAlias(query) }
     val compact = compactForm()
     val calories = "${(food.optDouble("kcal") * scale).foodNumber(0)} 大卡"
+    val click = if (onHoldTemporary == null) Modifier.clickable(onClick = onOpen)
+        else Modifier.combinedClickable(onClick = onOpen, onLongClick = onHoldTemporary)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 11.4.dp),
+        Modifier.fillMaxWidth().then(click).padding(vertical = if (onAdd == null) 11.4.dp else 9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FoodThumb(app, food)
+        FoodThumb(app, food, temporary, onAdd != null)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.25.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(name, Modifier.weight(1f, fill = false), color = Ink, fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold, lineHeight = 20.4.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!compact) FoodTags(food)
+                Text(name, Modifier.weight(1f, fill = false), color = Ink,
+                    style = FitType.itemTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!compact) FoodTags(food, temporary)
             }
-            if (compact) FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) { FoodTags(food) }
+            if (compact) FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) { FoodTags(food, temporary) }
             if (alias != null) Label("别名：$alias", size = 12, color = Muted)
-            Label(portion, size = 12, color = Muted)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(portion, color = Muted, style = FitType.detailNumber)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.25.dp)) {
                 for ((key, title, color) in nutrients) {
                     val value = food.optDouble(key) * scale
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.size(3.dp).background(color, CircleShape))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.125.dp)) {
+                        Box(Modifier.offset(y = 1.5.dp).size(5.25.dp).background(color, CircleShape))
                         Text("$title ${value.foodNumber(if (value >= 10) 0 else 1)}g",
-                            color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+                            color = Muted, style = FitType.detailNumber)
                     }
                 }
             }
-            if (compact) Label(calories, size = 12, bold = true)
+            if (compact) Text(calories, color = Ink, style = FitType.smallNumber)
         }
-        if (!compact) Label(calories, size = 12, bold = true)
+        if (onAdd == null) {
+            if (!compact) Text(calories, color = Ink, style = FitType.smallNumber)
+        } else Column(horizontalAlignment = Alignment.End) {
+            if (!compact) Text(calories, color = Ink, style = FitType.smallNumber)
+            Box(Modifier.size(40.dp).clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onAdd)
+                .semantics { contentDescription = "记一份$name" },
+                contentAlignment = Alignment.CenterEnd) {
+                MealPlus(Modifier.padding(end = 7.dp).size(12.5.dp), Accent, 1.8.dp)
+            }
+        }
     }
 }
 
@@ -87,7 +111,8 @@ private val nutrients = listOf(
 )
 
 @Composable
-private fun FoodTags(food: Obj) {
+private fun FoodTags(food: Obj, temporary: Boolean) {
+    if (temporary) RowTag("临时")
     val cook = food.cookLabel()
     if (cook.isNotEmpty()) RowTag(cook)
     if (food.optBoolean("archived")) RowTag("已下架", warning = true)
@@ -112,7 +137,7 @@ private fun Obj.matchingAlias(query: String): String? {
 }
 
 @Composable
-private fun FoodThumb(app: FitApp, food: Obj) {
+private fun FoodThumb(app: FitApp, food: Obj, temporary: Boolean, meal: Boolean) {
     val id = food.optLong("id")
     val key = food.str("imageKey")
     val shape = RoundedCornerShape(12.dp)
@@ -131,10 +156,10 @@ private fun FoodThumb(app: FitApp, food: Obj) {
                     .background(Sun.copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center
             ) {
-                BowlIcon(Modifier.size(20.dp))
+                BowlIcon(Modifier.size(if (meal) 24.dp else 20.dp), meal)
             }
         }
-        if (!food.optBoolean("preset")) {
+        if (!temporary && !food.optBoolean("preset")) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -156,7 +181,7 @@ private fun FoodThumb(app: FitApp, food: Obj) {
 }
 
 @Composable
-private fun BowlIcon(modifier: Modifier = Modifier) {
+private fun BowlIcon(modifier: Modifier, meal: Boolean) {
     Canvas(modifier) {
         val sx = size.width / 24f
         val sy = size.height / 24f
@@ -174,7 +199,7 @@ private fun BowlIcon(modifier: Modifier = Modifier) {
             moveTo(14.6f * sx, 7.8f * sy)
             lineTo(14.6f * sx, 5.4f * sy)
         }
-        drawPath(path, color = Sun, style = stroke)
+        drawPath(path, color = if (meal) Muted.copy(alpha = .58f) else Sun, style = stroke)
     }
 }
 

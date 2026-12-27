@@ -45,6 +45,9 @@ val Tint=Color(0x1f788caa)
 val CanvasBottom=Color(0xfff6f9fc)
 val PageGutter=20.dp
 val CardInset=19.dp
+val LoginSurface=Color(0xd9ffffff)
+val LoginHint=Color(0xff87878c)
+val SelectedTab=Color(0x19788caa)
 val FormRound=RoundedCornerShape(16.dp)
 val ButtonHeight=54.dp
 val BarScrim=Brush.verticalGradient(
@@ -54,9 +57,9 @@ val Sky=Color(0xffeff4f9)
 val Viewer=Color(0xff0a0b0d)
 val ViewerControl=Color(0xff111214)
 val ViewerInk=Color.White
-val MealTints=listOf(0xfffdefe4,0xfffdf3dc,0xffeceaf6,0xfffbe7e7,0xffe2f2f0,0xffe6f4e1,0xfff6ecdf,0xfffdefe4).map(::Color)
+val MealTints=listOf(0xfffdefe4,0xfffdf3dc,0xffeceaf6,0xfffbe7e7,0xffe2f2f0,0xffe6f4e1,0xfff1ebe4,0xfffdefe4).map(::Color)
 val UrineSwatches=listOf(0xfff4f6f3,0xfff7efb4,0xfff2dc62,0xffe0b52c,0xffc98a1e,0xff8a5a2b,0xffd98a8f).map(::Color)
-val MealInks=listOf(0xffc2581f,0xffb07a12,0xff6257a8,0xffb24b4b,0xff2f8178,0xff3d7a33,0xff9a6233,0xffc2581f).map(::Color)
+val MealInks=listOf(0xffc2581f,0xffb07a12,0xff6257a8,0xffb24b4b,0xff2f8178,0xff3d7a33,0xff86664a,0xffc2581f).map(::Color)
 val Mist=Brush.verticalGradient(0f to Color(0xffe4ecf5), .42f to Sky, 1f to CanvasBottom)
 val Comet = Color(0xffff7a3a)
 val TabEase = CubicBezierEasing(.22f,.61f,.36f,1f)
@@ -68,7 +71,7 @@ val FitScheme=lightColorScheme(primary=Accent,onPrimary=Surface,surface=Surface,
     background=Sky, onBackground=Ink, secondary=Deep, error=Danger, primaryContainer=Wash,onPrimaryContainer=Deep)
 
 @Composable fun FitTheme(content:@Composable ()->Unit) {
-    MaterialTheme(colorScheme=FitScheme) {
+    MaterialTheme(colorScheme=FitScheme, typography=FitType.typography) {
         val backdrop = remember { GlassBackdrop() }
         CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
             Box(Modifier.fillMaxSize().onSizeChanged { backdrop.viewport = it }.drawWithCache {

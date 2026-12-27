@@ -89,7 +89,7 @@ private fun Header(app:FitApp,day:LocalDate,hint:String) {
         verticalAlignment=Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
             Label(hint,size=14,color=Muted)
-            Num(day.calendarLabel(),size=30)
+            DisplayNum(day.calendarLabel(),size=30)
         }
         Label("日记",Modifier.glassFrame(CircleShape).clickable { app.go("diary") }
             .padding(horizontal=15.dp,vertical=8.dp),14,Ink,true)
@@ -106,7 +106,7 @@ private fun ClassicCounts(stats:Obj?,modifier:Modifier) {
             Row(Modifier.weight(1f).glassFrame().padding(horizontal = if (small) 8.dp else 17.dp, vertical = 17.dp),
                 Arrangement.spacedBy(if (small) 4.dp else 6.dp)) {
                 Label(label, Modifier.alignByBaseline(), size = 13, color = Muted)
-                Num(count, Modifier.alignByBaseline(), size = if (small) 20 else 27)
+                DisplayNum(count, Modifier.alignByBaseline(), size = if (small) 20 else 27)
                 Label("次", Modifier.alignByBaseline(), size = 13, color = Muted)
             }
         }
@@ -129,9 +129,9 @@ internal fun LastSession(
         content={
             Line(Modifier.fillMaxWidth().padding(top = if (overview) 0.dp else 2.dp, bottom = if (overview) 5.dp else 6.dp)) {
                 Label("上次训练 · ${last.str("title")}",Modifier.weight(1f),16,bold=true)
-                Label(date.calendarLabel(),size=12,color=Muted)
+                Num(date.calendarLabel(),size=12,color=Muted)
             }
-            Label(sessionFooter(last),Modifier.padding(top=6.dp),13,Muted)
+            Num(sessionFooter(last),Modifier.padding(top=6.dp),13,Muted)
             for((index,row) in rows.withIndex()) {
                 Column(Modifier.fillMaxWidth()) {
                     if(index>0) HorizontalDivider(color=LineColor)

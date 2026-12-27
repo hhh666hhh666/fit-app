@@ -40,12 +40,12 @@ internal fun TodayDiet(app:FitApp,day:LocalDate,data:Obj?,padding:Dp,tight:Boole
                 Label("今天吃了",Modifier.weight(1f),16,bold=true)
                 if(target!=null && kcal!=null) {
                     val gap=if(kcal>target)"超出 ${(kcal-target).countLabel()}" else "还差 ${(target-kcal).countLabel()}"
-                    Label("$gap 大卡",size=13,color=Muted)
+                    Num("$gap 大卡",size=13,color=Muted)
                 }
             }
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                Num(kcal?.countLabel() ?: "—",Modifier.alignByBaseline(),when { tight -> 36; classic -> 42; else -> 41 })
-                Label("/ ${target?.countLabel() ?: "--"} 大卡",Modifier.alignByBaseline(),15,Muted)
+                DisplayNum(kcal?.countLabel() ?: "—",Modifier.alignByBaseline(),when { tight -> 36; classic -> 42; else -> 41 })
+                Num("/ ${target?.countLabel() ?: "--"} 大卡",Modifier.alignByBaseline(),15,Muted)
             }
             Box(Modifier.fillMaxWidth().padding(top = if (classic) 5.dp else 0.dp).height(10.dp).clip(CircleShape).background(Tint)) {
                 if(target!=null && kcal!=null) Box(Modifier.fillMaxHeight()

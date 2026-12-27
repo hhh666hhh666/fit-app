@@ -50,10 +50,14 @@ import androidx.compose.animation.core.*
 import kotlinx.coroutines.delay
 
 @Composable fun Label(text:String,modifier:Modifier=Modifier,size:Int=15,color:Color=Ink,bold:Boolean=false) =
-    Text(text,modifier,color,fontSize=size.sp,fontWeight=if(bold) FontWeight.Bold else FontWeight.Normal,lineHeight=(size*1.36f).sp)
+    Text(text, modifier, color, style = FitType.body, fontSize = size.sp,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, lineHeight = (size * 1.36f).sp)
 
-@Composable fun Num(text:String,modifier:Modifier=Modifier,size:Int=22,color:Color=Ink) =
-    Text(text,modifier,color,fontSize=size.sp,fontFamily=Digits,fontWeight=FontWeight.ExtraBold,lineHeight=(size*1.19f).sp)
+@Composable fun Num(text: String, modifier: Modifier = Modifier, size: Int = 15, color: Color = Ink) =
+    Text(text, modifier, color, style = FitType.number, fontSize = size.sp, lineHeight = (size * 1.36f).sp)
+
+@Composable internal fun DisplayNum(text: String, modifier: Modifier = Modifier, size: Int = 22, color: Color = Ink) =
+    Text(text, modifier, color, style = FitType.metric, fontSize = size.sp, lineHeight = (size * 1.19f).sp)
 
 @Composable fun Line(modifier:Modifier=Modifier,content:@Composable RowScope.()->Unit) =
     Row(modifier,Arrangement.spacedBy(8.dp),Alignment.CenterVertically,content)
@@ -112,7 +116,7 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
 @Composable fun Action(text:String,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit) {
     val source = remember { MutableInteractionSource() }
     Box(modifier.pressFeedback(source, shrink = true).defaultMinSize(minHeight=ButtonHeight).alpha(if(enabled)1f else .48f)
-        .shadow(6.dp,CircleShape,ambientColor=Accent,spotColor=Accent.copy(.4f))
+        .actionShadow()
         .background(Ember,CircleShape).clip(CircleShape)
         .clickable(source, indication=null, enabled=enabled, role=androidx.compose.ui.semantics.Role.Button, onClick=onClick)
         .padding(horizontal=18.dp,vertical=10.dp),contentAlignment=Alignment.Center) {
@@ -137,7 +141,7 @@ internal fun Set<Long>.toggleScope(scope: Set<Long>): Set<Long> =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit) {
+internal fun Modifier.librarySearchFocus(): Modifier {
     val focusManager = LocalFocusManager.current
     // 搜索框可能在窗口已获得焦点后才挂载，先读取实际值，再跟踪窗口切换。
     val view = LocalView.current
@@ -168,8 +172,13 @@ internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit
             focusManager.clearFocus()
         }
     }
+    return onFocusChanged { focused = it.isFocused }
+}
+
+@Composable
+internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit) {
     BasicTextField(query, change, Modifier.fillMaxWidth()
-        .onFocusChanged { focused = it.isFocused }
+        .librarySearchFocus()
         .glassFrame(CircleShape)
         .padding(horizontal = 16.dp).heightIn(min = 46.dp), singleLine = true,
         textStyle = TextStyle(color = Ink, fontSize = 14.sp), cursorBrush = SolidColor(Accent),
@@ -399,14 +408,17 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
     }
 }
 
-@Composable internal fun Segments(labels:List<String>,selected:Int,modifier:Modifier=Modifier,change:(Int)->Unit) {
+@Composable internal fun Segments(labels:List<String>,selected:Int,modifier:Modifier=Modifier,ripple:Boolean=true,change:(Int)->Unit) {
     Row(modifier.glassFrame(CircleShape).padding(4.dp)) {
         labels.forEachIndexed { index,label ->
             val active=selected==index
             val item=if(modifier==Modifier) Modifier else Modifier.weight(1f)
             Box(item.clip(CircleShape).background(if(active) Tint else Color.Transparent)
                 .semantics { this.selected = active }
-                .clickable { change(index) }.padding(vertical=8.dp,horizontal=12.dp),contentAlignment=Alignment.Center) {
+                .then(if (ripple) Modifier.clickable { change(index) }
+                    else Modifier.clickable(remember { MutableInteractionSource() }, indication = null,
+                        role = androidx.compose.ui.semantics.Role.Tab) { change(index) })
+                .padding(vertical=8.dp,horizontal=12.dp),contentAlignment=Alignment.Center) {
                 Label(label,size=13,bold=active)
             }
         }
@@ -418,7 +430,7 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
     header: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit
 ) {
     ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
-        shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=Sky,scrimColor=Ink.copy(alpha=.32f),
+        shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=CanvasBottom,scrimColor=Ink.copy(alpha=.32f),
         dragHandle = {
             Box(Modifier.padding(vertical = 9.dp).size(38.dp, 4.dp).background(Tint, CircleShape))
         }) {
@@ -432,7 +444,11 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
             .padding(horizontal=PageGutter)) {
             Line(Modifier.fillMaxWidth()) {
                 if (header == null) Label(title, Modifier.weight(1f), 20, bold = true) else header()
-                IconButton(onClick=onDismiss){Icon(Icons.Rounded.Close,"关闭",tint=Muted)}
+                IconButton(onClick = onDismiss) {
+                    Box(Modifier.size(34.dp).background(Tint, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Close, "关闭", Modifier.size(19.dp), tint = Ink)
+                    }
+                }
             }
             Column(Modifier.fillMaxWidth().weight(1f, fill=false).verticalScroll(rememberScrollState())
                 .padding(bottom=if(footer==null) 24.dp else 12.dp), Arrangement.spacedBy(12.dp)) {
@@ -446,6 +462,7 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
 @Composable fun Confirm(
     title: String, message: String, onDismiss: () -> Unit,
     confirmText: String = "确认", destructive: Boolean = false, dismissText: String = "取消",
+    onDismissAction: () -> Unit = onDismiss,
     onConfirm: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -466,7 +483,7 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
             Spacer(Modifier.height(10.dp))
             Line(Modifier.fillMaxWidth()) {
                 val button = Modifier.weight(1f).heightIn(min = 48.dp).border(1.dp, LineColor, CircleShape)
-                TextButton(onClick = onDismiss, modifier = button) { Label(dismissText) }
+                TextButton(onClick = onDismissAction, modifier = button) { Label(dismissText) }
                 TextButton(onClick = onConfirm, modifier = button) {
                     Label(confirmText, color = if (destructive) Danger else Deep, bold = true)
                 }

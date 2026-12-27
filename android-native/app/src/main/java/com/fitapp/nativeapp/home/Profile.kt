@@ -44,7 +44,7 @@ fun Profile(app:FitApp) {
                     Column(Modifier.weight(1f)) {
                         Label("累计训练",size=13,color=Muted)
                         Line {
-                            Num(totals.countLabel("count"),size=27)
+                            DisplayNum(totals.countLabel("count"),size=27)
                             Label("次",size=14,color=Muted)
                         }
                     }
@@ -53,7 +53,7 @@ fun Profile(app:FitApp) {
                         Label("总容量",size=13,color=Muted)
                         Line {
                             val volume=volumeLabel(totals?.optDouble("totalVolume"))
-                            Num(volume,size=if(volume.length>7) 21 else 27)
+                            DisplayNum(volume,size=if(volume.length>7) 21 else 27)
                             if(volume!="—") Label("kg",size=14,color=Muted)
                         }
                     }

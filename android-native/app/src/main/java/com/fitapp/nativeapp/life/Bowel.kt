@@ -178,7 +178,7 @@ internal fun BowelStats(s: Obj) {
                     Box(Modifier.size(8.dp).background(accent, CircleShape))
                     Label(name, color = Muted, size = 13)
                 }
-                Num("${info.optInt("count")} 次")
+                DisplayNum("${info.optInt("count")} 次")
                 val hours = info.optDouble("avgIntervalHours")
                 val interval = when {
                     !hours.isFinite() -> "—"

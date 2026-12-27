@@ -175,7 +175,7 @@ fun AutoChanges(app:FitApp) {
     }) {
         if(access==Access.FAILED) Chip("账号信息读取失败，重试") { attempt++ }
         unseen.forEach {
-            Num("v${it.number}",size=17)
+            DisplayNum("v${it.number}",size=17)
             LifeMarkdown(app,it.body(access==Access.ADMIN && app.pref(DEV)!="off"))
         }
     }
@@ -216,7 +216,7 @@ internal fun ChangesPage(app:FitApp) {
             var show by rememberSaveable(release.number) { mutableStateOf(i==0) }
             Glass(onClick={show=!show}) {
                 Line {
-                    Num("v${release.number}",Modifier.weight(1f),size=19)
+                    DisplayNum("v${release.number}",Modifier.weight(1f),size=19)
                     Label(if(show)"收起" else "展开",size=13,color=Muted)
                 }
                 if(show) LifeMarkdown(app,release.body(dev))

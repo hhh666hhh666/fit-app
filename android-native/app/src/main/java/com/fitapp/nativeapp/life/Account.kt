@@ -58,7 +58,7 @@ internal fun AccountPage(app: FitApp) {
             ) {
                 if (current > 0) Photo(app, "/account/avatars/$current/image?kind=crop",
                     Modifier.fillMaxSize().clip(CircleShape))
-                else Num(accountInitial(name), size = 34, color = Ink)
+                else DisplayNum(accountInitial(name), size = 34, color = Ink)
             }
             AccountProfileCard(nickname = nickname, username = username) { sheet = it }
             if (sheet=="历史头像") Sheet("历史头像",{sheet=""}) {

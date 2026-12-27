@@ -702,7 +702,7 @@ internal fun RecognitionDetailContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Num(price.costLabel("total"), size = 24)
+                DisplayNum(price.costLabel("total"), size = 24)
                 StatusBadge(if (peak) "高峰价" else "空闲价（半价）", fail = peak, neutral = !peak)
             }
             Column(Modifier.fillMaxWidth()) {
@@ -964,7 +964,7 @@ internal fun RecognitionStatsContent(
     // 首卡：合计与总量拆分
     Glass {
         Label(if (priced && unpricedRequests > 0L) "估算金额 · 仅含已计价请求" else "估算金额", size = 13, color = Muted)
-        Num(if (priced) stats.costLabel("cost") else "未计价", size = 32)
+        DisplayNum(if (priced) stats.costLabel("cost") else "未计价", size = 32)
         if (priced) {
             Label("高峰 ${stats.costLabel("peakCost")} · 空闲 ${stats.costLabel("offPeakCost")}", size = 13, color = Ink)
         }
@@ -972,11 +972,11 @@ internal fun RecognitionStatsContent(
         if (compact) {
             Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Num(stats.recognitionCount("totalTokens", "0"), size = 21)
+                    DisplayNum(stats.recognitionCount("totalTokens", "0"), size = 21)
                     Label("总 token", size = 12, color = Muted)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Num(stats.recognitionCount("requests", "0"), size = 21)
+                    DisplayNum(stats.recognitionCount("requests", "0"), size = 21)
                     Label(
                         "次 · 成功 ${stats.recognitionCount("successes", "0")} · 失败 ${stats.recognitionCount("failures", "0")}",
                         size = 12,
@@ -987,11 +987,11 @@ internal fun RecognitionStatsContent(
         } else {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Num(stats.recognitionCount("totalTokens", "0"), size = 21)
+                    DisplayNum(stats.recognitionCount("totalTokens", "0"), size = 21)
                     Label("总 token", size = 12, color = Muted)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Num(stats.recognitionCount("requests", "0"), size = 21)
+                    DisplayNum(stats.recognitionCount("requests", "0"), size = 21)
                     Label(
                         "次 · 成功 ${stats.recognitionCount("successes", "0")} · 失败 ${stats.recognitionCount("failures", "0")}",
                         size = 12,

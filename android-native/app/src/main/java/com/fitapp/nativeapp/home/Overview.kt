@@ -112,7 +112,7 @@ internal fun Overview(
 @Composable
 private fun Metric(value:String,unit:String) {
     Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-        Num(value,Modifier.alignByBaseline(),24)
+        DisplayNum(value,Modifier.alignByBaseline(),24)
         Label(unit,Modifier.alignByBaseline(),13,Muted)
     }
 }

@@ -113,7 +113,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
                     val info = person.obj("energy")
                     if (info.optBoolean("complete")) {
                         Line {
-                            Num("${info.str("totalKcal")} 大卡", Modifier.weight(1f))
+                            DisplayNum("${info.str("totalKcal")} 大卡", Modifier.weight(1f))
                             Chip("今日消耗怎么算") { energy = info }
                         }
                     } else Label("记录体重后可估算每日消耗", color = Muted)
@@ -188,7 +188,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
             Label("体重 ${e.str("weightKg")} kg · ${e.str("weightAt").replace("T", " ").take(16)}", color = Muted)
             Label("基础代谢 ${e.str("bmr")} × 活动系数 ${e.str("activityFactor")} = ${e.str("baseKcal")} 大卡")
             Label("日常活动不含专门训练。另加今天手填训练消耗 ${e.str("trainingKcal", "0")} 大卡。")
-            Num("合计 ${e.str("totalKcal")} 大卡")
+            DisplayNum("合计 ${e.str("totalKcal")} 大卡")
         }
     }
     editor?.let { row -> BodyForm(app, row, jin, { editor = null }) { page = 0 } }
@@ -244,7 +244,7 @@ internal fun BodyCards(overview: Obj, jin: Boolean, toggle: () -> Unit) {
         if (mass.isEmpty()) Label("还没有体重记录", color = Muted, size = 13)
         else {
             Line {
-                Num(mass, size = 36)
+                DisplayNum(mass, size = 36)
                 Label(unit, size = 14, color = Muted)
             }
             val date = latest.measurementDate()
