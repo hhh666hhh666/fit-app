@@ -1706,4 +1706,271 @@ class LocalRoundTripTest {
         saveAndVerify("stool", note, urine)
         waitForLabel("还没填过颜色")
     }
+
+    @Test fun deletingTheSourcePlanKeepsTheCompletedTitleInLogAndDetail() = fixture {
+        val title = "删计划留历史"
+        val planId = main {
+            val exercise = (get("/exercises") as Arr).objects().first { it.str("muscle") == "chest" }
+            val move = Move.exercise(exercise).copy(sets = listOf(Lift("20", "5")))
+            val plan = post("/plans", planRequest(title, listOf(move))) as Obj
+            go("plans")
+            plan.getLong("id")
+        }
+        waitForLabel(title)
+        ui.onNodeWithText(title).performScrollTo().performClick()
+        waitForLabel("开始训练")
+        ui.onNodeWithText("开始训练").assertIsDisplayed().performClick()
+        waitForLabel("要领")
+        val recordId = main {
+            val state = readWorkout()
+            val active = checkNotNull(state.active)
+            check(active.planId == planId && active.title == title)
+            val now = System.currentTimeMillis()
+            val done = changeTraining(state.version) { it.update(active.complete(0, now)) }
+            val id = checkNotNull(finishTraining(done.version, now))
+            tab("profile")
+            go("plan-edit", planId)
+            id
+        }
+        waitForLabel("编辑计划")
+        waitForLabel("删除")
+        ui.onNodeWithText("删除").assertIsDisplayed().performClick()
+        waitForLabel("删除计划「$title」？")
+        ui.onNode(hasText("删除") and hasAnyAncestor(isDialog())).performClick()
+        ui.waitUntil(15000) { app.stack.last().route == "profile" }
+        main {
+            check((get("/plans") as Arr).objects().none { it.getLong("id") == planId })
+            tab("log")
+        }
+        waitForLabel("本月训练")
+        waitForLabel(title)
+        ui.onNodeWithText(title).assertIsDisplayed().performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("训练日志").fetchSemanticsNodes().isEmpty() }
+        waitForLabel(title)
+        ui.onNodeWithText(title).assertIsDisplayed()
+        main {
+            check(stack.last().route == "detail" && stack.last().id == recordId)
+            check((get("/workouts/$recordId") as Obj).getString("title") == title)
+        }
+    }
+
+    @Test fun planEditorKeepsPairedCircuitsBThroughIAfterSavingAndReopening() = fixture {
+        val letters = ('B'..'I').flatMap { listOf(it, it) }
+        val (planId, exerciseIds) = main {
+            val moves = (get("/exercises") as Arr).objects().map(Move::exercise)
+                .filterNot { it.cardio }.take(letters.size)
+            check(moves.size == letters.size)
+            val plan = post("/plans", planRequest("八个循环组", moves)) as Obj
+            val id = plan.getLong("id")
+            go("plan-edit", id)
+            id to moves.map { checkNotNull(it.id) }
+        }
+        waitForLabel("循环组")
+        ui.onNodeWithText("循环组").performScrollTo().performClick()
+        waitForLabel("应用分组")
+        // 同时存在横向字母栏和纵向动作列表，按动作顺序触发各栏的真实选择回调。
+        letters.forEachIndexed { index, letter ->
+            val chip = ui.onAllNodesWithText(letter.toString())[index]
+            chip.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            chip.assertIsSelected()
+        }
+        ui.onNodeWithText("应用分组").assertIsDisplayed().performClick()
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("应用分组").fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus()
+        }
+        ui.onNodeWithText("保存修改").assertIsDisplayed().performClick()
+        ui.waitUntil(15000) {
+            app.stack.last().route != "plan-edit" && ui.onAllNodesWithText("编辑计划").fetchSemanticsNodes().isEmpty()
+        }
+        main {
+            val rows = (get("/plans/$planId") as Obj).arr("exercises").objects()
+            check(rows.map { it.getLong("exerciseId") } == exerciseIds)
+            // 未点「重新编号」，不能将 B～I 自动收紧成 A～H。
+            check(rows.map { it.getInt("circuitNo") } == (2..9).flatMap { listOf(it, it) })
+            go("plan-edit", planId)
+        }
+        val expand = "展开全部 ${letters.size} 个动作"
+        waitForLabel(expand)
+        ui.onNodeWithText(expand).performScrollTo().performClick()
+        ui.onNodeWithText("循环A").assertDoesNotExist()
+        for (letter in 'B'..'I') ui.onAllNodesWithText("循环$letter").assertCountEquals(2)
+    }
+
+    @Test fun deletingDiaryWithPhotosTrashesOnlyExclusiveImagesAndRestoresThem() = fixture {
+        val file = File.createTempFile("diary-delete", ".jpg", app.context.cacheDir)
+        try {
+            val bitmap = Bitmap.createBitmap(96, 72, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(android.graphics.Color.CYAN)
+                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it)) }
+            } finally { bitmap.recycle() }
+            val ids = LongArray(3)
+            main {
+                listOf("/diary/photos", "/diary/photos", "/diet/photos?date=$day&meal=breakfast")
+                    .forEachIndexed { index, path ->
+                        upload(path, Uri.fromFile(file), "合成图片") { ids[index] = (it as Number).toLong() }
+                    }
+            }
+            ui.waitUntil(30000) { app.uploads.isEmpty() || app.uploads.any { it.failure.isNotEmpty() } }
+            val (exclusive, shared, meal) = ids
+            check(ids.all { it > 0 } && exclusive != shared)
+            val title = "含独占图片的日记"
+            val kept = photoMarkdown("diary", shared)
+            val body = listOf(photoMarkdown("diary", exclusive), kept, photoMarkdown("meal", meal)).joinToString("\n")
+            val (retainedId, removedId) = main {
+                suspend fun create(name: String, text: String) = (post("/diary", json(
+                    "title" to name, "content" to text, "writtenAt" to day.atStartOfDay().format(minuteFormat)
+                )) as Obj).getLong("id")
+                val entries = create("保留共用图片", kept) to create(title, body)
+                go("diary")
+                entries
+            }
+            waitForLabel(title)
+            ui.onNodeWithText(title).performScrollTo().performTouchInput { longClick() }
+            ui.onNodeWithText("删除").performClick()
+            waitForLabel("删除 1 篇日记？")
+            ui.onNode(isToggleable() and hasText("同时删除仅由这些日记引用的日记图片"))
+                .assertIsOff().performClick().assertIsOn()
+            ui.onNodeWithText("确认删除").performScrollTo().performClick()
+            waitForLabel("写一篇")
+            main {
+                suspend fun album(kind: String) = (get("/$kind/photos?offset=0&limit=10") as Arr)
+                    .objects().map { it.getLong("id") }.toSet()
+                check(album("diary") == setOf(shared) && album("diet") == setOf(meal))
+                check((get("/diary/$retainedId") as Obj).str("content") == kept)
+                for (path in listOf("/diary/$removedId", "/diary/photos/$exclusive/details")) {
+                    val missing = runCatching { get(path) }.exceptionOrNull()
+                    check(missing is ApiError && missing.code == 404)
+                }
+                val original = file.readBytes()
+                check(picture("/diary/photos/$shared").readBytes().contentEquals(original))
+                check(picture("/diet/photos/$meal").readBytes().contentEquals(original))
+                val trash = (get("/trash?types=diary") as Arr).objects().single { it.str("title") == title }
+                val result = post("/trash/restore", json("ids" to listOf(trash.getLong("id")))) as Arr
+                check(result.objects().single().getLong("sourceId") == removedId)
+                check((get("/diary/$removedId") as Obj).str("content") == body)
+                check(album("diary") == setOf(exclusive, shared) && album("diet") == setOf(meal))
+                check(picture("/diary/photos/$exclusive").readBytes().contentEquals(original))
+            }
+        } finally { file.delete() }
+    }
+
+    @Test fun ownFoodFullJsonRoundTripSkipsDuplicateAndRestoresServing() = fixture {
+        main {
+            val name = "往返豆乳"
+            val fields = mapOf("name" to name, "unit" to "ml", "aliases" to "豆乳样本",
+                "portionLabel" to "杯", "portionGrams" to "225.5", "kcal" to "65",
+                "protein" to "4", "fat" to "3", "carb" to "5", "sodium" to "18")
+            val id = (post("/foods", foodWritePayload(fields)) as Obj).getLong("id")
+            val exported = get("/foods/export") as Arr
+            check(exported.objects().single().str("name") == name)
+            val fullText = exported.toString(2)
+            suspend fun importFull() = parseFoodImportResult(post("/foods/import", json("text" to fullText)) as Obj)
+            check(importFull() == ImportSummary(0, listOf(name), emptyList()))
+            put("/foods/$id", foodWritePayload(fields + ("name" to "改名豆乳")))
+            check(importFull() == ImportSummary(1, emptyList(), emptyList()))
+            val rows = (get("/foods/export") as Arr).objects()
+            check(rows.size == 2 && rows.any { it.str("name") == "改名豆乳" })
+            val row = rows.single { it.str("name") == name }
+            check(row.str("unit") == "ml" && row.arr("aliases").texts() == listOf("豆乳样本"))
+            check(row.obj("portion").str("label") == "杯" && row.obj("portion").getDouble("grams") == 225.5)
+            nutrientLabels.keys.forEach { check(row.getDouble(it) == fields.getValue(it).toDouble()) }
+        }
+    }
+
+    @Test fun mixedUnitComboSnackRetimesOnlySelectedItemAndKeepsSnapshots() = fixture {
+        main {
+            val liquid = mapOf("name" to "组合牛奶", "unit" to "ml", "kcal" to "60",
+                "protein" to "3", "fat" to "3", "carb" to "5", "sodium" to "40")
+            val solid = liquid + mapOf("name" to "组合麦片", "unit" to "g", "kcal" to "380")
+            val milk = (post("/foods", foodWritePayload(liquid)) as Obj).getLong("id")
+            val oats = (post("/foods", foodWritePayload(solid)) as Obj).getLong("id")
+            post("/combos", json("name" to "混合加餐", "items" to listOf(
+                json("foodId" to milk, "grams" to 200), json("foodId" to oats, "grams" to 50))))
+            val items = (get("/combos") as Arr).objects().single().arr("items").objects()
+            check(items.map { it.getLong("foodId") to it.str("unit") } == listOf(milk to "ml", oats to "g"))
+            val date = day.toString()
+            post("/diet/meals/batch", json("date" to date, "meal" to "snack", "time" to "14:00",
+                "items" to items.map { it.ingredient() }))
+            suspend fun snacks() = (get("/diet?date=$date") as Obj).dayMeal("snack").arr("items").objects()
+            val before = snacks()
+            check(before.size == 2 && before.all { it.str("time") == "14:00" })
+            val drink = before.single { it.getLong("foodId") == milk }
+            val food = before.single { it.getLong("foodId") == oats }
+            check(drink.getDouble("grams") == 200.0 && drink.getDouble("kcal") == 120.0)
+            check(food.getDouble("grams") == 50.0 && food.getDouble("kcal") == 190.0)
+            put("/foods/$milk", foodWritePayload(liquid + mapOf("name" to "改名牛奶", "kcal" to "90")))
+            val snapshot = mealEditSnapshot(drink, get("/foods/$milk") as Obj)
+            check(snapshot.str("unit") == "ml" && snapshot.getDouble("kcal") == 60.0)
+            val change = mealEditPayload(drink, snapshot, drink.getDouble("grams"), false, drink.str("foodName"), "15:15")
+            check(change.length() == 1 && change.str("time") == "15:15")
+            put("/diet/meals/${drink.getLong("id")}", change)
+            val after = snacks()
+            check(after.size == 2)
+            before.forEach { old ->
+                val row = after.single { it.getLong("id") == old.getLong("id") }
+                check(row.str("time") == if (old.getLong("foodId") == milk) "15:15" else "14:00")
+                check(row.getLong("foodId") == old.getLong("foodId") && row.str("foodName") == old.str("foodName"))
+                (nutrientLabels.keys + "grams").forEach { check(row.getDouble(it) == old.getDouble(it)) }
+            }
+        }
+    }
+
+    @Test fun bowelEditorRoundTripsAllSevenLevelsAndRefreshesPeriods() = fixture {
+        val stool = listOf("一颗颗的硬球", "结块的香肠状", "有裂纹的香肠状", "光滑的香肠状", "边缘清楚的软团", "糊状", "水样")
+        val urine = listOf("无色透明", "浅黄", "黄", "深黄", "琥珀", "茶褐", "红／粉")
+        val now = LocalDateTime.now()
+        val rows = main {
+            // 两条历史记录分别在 30 天、90 天窗口进入第 1 档，和编辑后的第 7 档区分。
+            post("/bowel", json("kind" to "stool", "occurredAt" to now.minusDays(14).format(minuteFormat), "bristol" to 1))
+            post("/bowel", json("kind" to "urine", "occurredAt" to now.minusDays(45).format(minuteFormat), "color" to 1))
+            listOf("stool", "urine").map { kind ->
+                post("/bowel", json("kind" to kind, "occurredAt" to now.minusDays(2).format(minuteFormat),
+                    "note" to "七档-$kind")) as Obj
+            }.also { go("bowel") }
+        }
+        waitForLabel("一天里的钟点")
+        for (row in rows) {
+            val kind = row.getString("kind")
+            val note = row.getString("note")
+            val isStool = kind == "stool"
+            val labels = if (isStool) stool else urine
+            val field = if (isStool) "bristol" else "color"
+            fun option(n: Int) = ui.onNode(hasClickAction() and hasText(
+                if (isStool) "$n  ${labels[n - 1]}" else labels[n - 1]
+            ) and (isSelected() or isNotSelected())).performScrollTo().assertIsDisplayed()
+            var detail = note
+            waitForLabel(detail)
+            for (n in 1..7) {
+                ui.onNode(hasClickAction() and hasText(detail)).performScrollTo().assertIsDisplayed().performClick()
+                waitForLabel("编辑记录")
+                if (n > 1) option(n - 1).assertIsSelected()
+                option(n).assertIsNotSelected().performClick().assertIsSelected()
+                ui.onNode(hasText("保存") and hasClickAction()).assertIsDisplayed().performClick()
+                ui.waitUntil(15000) {
+                    ui.onAllNodesWithText("编辑记录").fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus()
+                }
+                detail = (if (isStool) "$n 型 · " else "") + labels[n - 1] + " · $note"
+                waitForLabel(detail)
+                main {
+                    val all = (get("/bowel?limit=31&offset=0") as Arr).objects()
+                    check(all.size == 4)
+                    val saved = all.single { it.getLong("id") == row.getLong("id") }
+                    check(saved.getString("kind") == kind && saved.getString("note") == note)
+                    check(saved.getString("occurredAt") == row.getString("occurredAt"))
+                    check(saved.getInt(field) == n && saved.isNull(if (isStool) "color" else "bristol"))
+                }
+            }
+        }
+        for (days in listOf(7, 30, 90)) {
+            ui.onNodeWithText("$days 天").performScrollTo().performClick().assertIsSelected()
+            waitForLabel("一天里的钟点")
+            for ((key, threshold) in listOf("bristol" to 30, "color" to 90)) {
+                for (i in 0..6) {
+                    val bar = ui.onNodeWithTag("$key-fill-$i")
+                    if (i == 6 || (i == 0 && days >= threshold)) bar.assertExists() else bar.assertDoesNotExist()
+                }
+            }
+        }
+    }
 }
