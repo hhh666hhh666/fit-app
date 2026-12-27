@@ -455,7 +455,7 @@ class LocalRoundTripTest {
         ui.onNodeWithText("取消全选").performClick()
         waitForLabel("已选 0 项")
         ui.onNodeWithText("全选").performClick()
-        ui.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("分页日记20")
+        ui.onNode(hasSetTextAction()).assertIsDisplayed().performTextReplacement("分页日记20")
         waitForLabel("分页日记20")
         ui.onNodeWithText("已选 21 项").assertDoesNotExist()
         ui.onNodeWithText("写一篇").assertIsDisplayed()
@@ -483,7 +483,7 @@ class LocalRoundTripTest {
         ui.onNodeWithText("全选").performClick()
         ui.onNodeWithText("删除").performClick()
         waitForLabel("删除 2 篇日记？")
-        ui.onNode(isToggleable() and hasAnySibling(hasText("同时删除仅由这些日记引用的日记图片")))
+        ui.onNode(isToggleable() and hasText("同时删除仅由这些日记引用的日记图片"))
             .assertIsOff().performClick().assertIsOn()
         ui.onAllNodesWithContentDescription("关闭").onLast().performClick()
         ui.onNodeWithText("取消").performClick()
@@ -494,12 +494,10 @@ class LocalRoundTripTest {
         main { ids.forEach { check((get("/diary/$it") as Obj).str("content") == "合成样本") } }
     }
 
-    @Test fun recognitionMissingDetailCanRetryAndUsageRangesRemainEmpty() = fixture {
+    @Test fun recognitionMissingDetailIsTerminalAndUsageRangesRemainEmpty() = fixture {
         main { go("recognition-log/detail", 999999L) }
-        waitForLabel("重试")
-        ui.onNodeWithText("重试").performClick()
-        ui.waitForIdle()
-        waitForLabel("重试")
+        waitForLabel("找不到这条识别记录")
+        ui.onNodeWithText("重试").assertDoesNotExist()
         main { back(); go("recognition-log/stats") }
         for (range in listOf("本月", "近 7 天", "全部")) {
             waitForLabel(range)
@@ -1116,10 +1114,12 @@ class LocalRoundTripTest {
         ui.onNodeWithText(label).performScrollTo().performClick()
         waitForLabel("恢复")
         ui.onNodeWithText("恢复").performClick()
-        waitForLabel("确认")
-        ui.onNodeWithText("确认").performClick()
-        ui.waitUntil(15000) { ui.onAllNodesWithText("确认").fetchSemanticsNodes().isEmpty() &&
-            ui.onAllNodesWithText("已选 1").fetchSemanticsNodes().isEmpty() }
+        waitForLabel("存在冲突项")
+        ui.onNodeWithText("当前已有进行中的训练", substring = true).assertExists()
+        ui.onNodeWithText("确认恢复").assertDoesNotExist()
+        ui.onNodeWithText("知道了").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("存在冲突项").fetchSemanticsNodes().isEmpty() &&
+            ui.onAllNodesWithText("已选 1 项").fetchSemanticsNodes().isEmpty() }
         waitForLabel(label)
         main {
             check(readWorkout().active?.title == "不能覆盖")
@@ -1221,20 +1221,20 @@ class LocalRoundTripTest {
         ui.onNodeWithText("切换至斤").performScrollTo().performClick()
         waitForLabel("138.0 斤")
         ui.onNodeWithText("管理").performClick()
-        ui.onNodeWithText("全选本页").performScrollTo().performClick()
-        ui.onNodeWithText("删除 20 项").performScrollTo().performClick()
+        ui.onNodeWithText("全选本页").assertIsDisplayed().performClick()
+        ui.onNodeWithText("删除 20 项").assertIsDisplayed().performClick()
         waitForLabel("删除 20 条测量记录？")
         ui.onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
         ui.onNodeWithText("下一页").performScrollTo().performClick()
         waitForLabel("合成测量-20")
         ui.onNodeWithText("删除 20 项").assertExists()
-        ui.onNodeWithText("全选本页").performScrollTo().performClick()
-        ui.onNodeWithText("删除 21 项").performScrollTo().performClick()
+        ui.onNodeWithText("全选本页").assertIsDisplayed().performClick()
+        ui.onNodeWithText("删除 21 项").assertIsDisplayed().performClick()
         waitForLabel("删除 21 条测量记录？")
         ui.onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
         ui.onNodeWithText("上一页").performScrollTo().performClick()
         waitForLabel("合成测量-0")
-        ui.onNodeWithText("取消全选").performScrollTo().performClick()
+        ui.onNodeWithText("取消全选").assertIsDisplayed().performClick()
         ui.onNodeWithText("删除 1 项").assertExists()
         ui.onNodeWithText("取消").performClick()
         main {

@@ -34,6 +34,57 @@ private val receivedMemory=mutableStateMapOf<Pair<Long,Int>,String>()
 
 internal fun clearRestoreMemory() = receivedMemory.clear()
 
+internal fun shouldResetTrashCategory(current: String, target: String): Boolean = current != target
+
+internal fun trashItemLabel(id: Long, type: String, title: String): String {
+    val typeName = labels[type] ?: type
+    val cleanTitle = title.trim()
+    return if (cleanTitle.isNotEmpty()) "$typeName「$cleanTitle」" else "$typeName（#$id）"
+}
+
+internal fun trashSessionConflictIds(selection: Map<Long, String>): Set<Long> =
+    selection.filterValues { it == "session" }.keys
+
+internal fun trashConflictSummary(
+    selection: Map<Long, String>,
+    titles: Map<Long, String>,
+    activeWorkout: Boolean,
+    hasPendingSnapshot: Boolean
+): String? {
+    val sessionIds = trashSessionConflictIds(selection)
+    if (sessionIds.isEmpty()) return null
+    val names = sessionIds.joinToString("、", limit = 5, truncated = "…共 ${sessionIds.size} 场") { id ->
+        trashItemLabel(id, "session", titles[id].orEmpty())
+    }
+    return when {
+        selection.size > 1 ->
+            "存在冲突项：$names。没结束的训练需单独恢复，不能与其他记录一起恢复。"
+        activeWorkout ->
+            "当前已有进行中的训练，无法恢复 $names。请先结束当前训练，避免覆盖进度。"
+        hasPendingSnapshot ->
+            "本机仍有待确认的训练恢复快照，无法恢复 $names。请先处理顶部快照提示。"
+        else -> null
+    }
+}
+
+internal fun restorePrompt(
+    selection: Map<Long, String>,
+    titles: Map<Long, String>,
+    maxPreview: Int = 5
+): String {
+    val entries = selection.entries.toList()
+    val shown = entries.take(maxPreview).joinToString("\n") { (id, type) ->
+        "· ${trashItemLabel(id, type, titles[id].orEmpty())}"
+    }
+    val more = if (entries.size > maxPreview) "\n…等共 ${entries.size} 条" else ""
+    val singleSession = entries.size == 1 && entries.first().value == "session"
+    return if (singleSession) {
+        "将恢复 1 条记录：\n$shown\n恢复后继续训练。若领取中断且本机尚未收到快照，这场训练可能丢失。"
+    } else {
+        "将恢复以下 ${entries.size} 条记录：\n$shown$more"
+    }
+}
+
 internal fun restoreReason(selection: Map<Long,String>): String? =
     if (selection.size > 1 && "session" in selection.values)
         "没结束的训练需单独选择，一次只能恢复一场" else null
@@ -68,6 +119,8 @@ internal fun TrashPage(app:FitApp) {
     var category by rememberSaveable { mutableStateOf("全部") }
     var selecting by remember(app.userId) { mutableStateOf(false) }
     var selected by remember(app.userId) { mutableStateOf(mapOf<Long,String>()) }
+    var rowTitles by remember(app.userId, category) { mutableStateOf(mapOf<Long,String>()) }
+    var activeWorkout by remember(app.userId) { mutableStateOf(false) }
     var action by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var single by remember { mutableStateOf<Obj?>(null) }
@@ -90,12 +143,16 @@ internal fun TrashPage(app:FitApp) {
         try {
             snapshot=app.load(receivedKey)
             unknown=app.load(restoringKey)
-            pending=app.readWorkout().abandoned.size
+            val initial=app.readWorkout()
+            activeWorkout=initial.active != null
+            pending=initial.abandoned.size
             if(pending>0) {
                 checking=true
                 try {
                     flushWorkouts(app)
-                    pending=app.readWorkout().abandoned.size
+                    val after=app.readWorkout()
+                    pending=after.abandoned.size
+                    activeWorkout=after.active != null
                 } finally { checking=false }
             }
         } catch(e:CancellationException) {
@@ -179,7 +236,13 @@ internal fun TrashPage(app:FitApp) {
             filters.keys.forEach { name ->
                 val active = category == name
                 Label(name, Modifier.background(if (active) Ink else Frost, androidx.compose.foundation.shape.CircleShape)
-                    .clickable(enabled = !busy) { category=name; cancelSelection(); canClear=false }
+                    .clickable(enabled = !busy) {
+                        if (shouldResetTrashCategory(category, name)) {
+                            category = name
+                            cancelSelection()
+                            canClear = false
+                        }
+                    }
                     .padding(horizontal=14.dp,vertical=10.dp),size=14,color=if (active) Surface else Ink,bold=active)
             }
         }
@@ -194,6 +257,7 @@ internal fun TrashPage(app:FitApp) {
             val visible = rows.associate { it.getLong("id") to it.getString("type") }
             LaunchedEffect(rows) {
                 canClear = visible.isNotEmpty()
+                rowTitles = rows.associate { it.getLong("id") to it.str("title") }
                 if (selected.any { (id, type) -> visible[id] != type }) cancelSelection()
             }
             if (selecting) PageBottom {
@@ -233,71 +297,115 @@ internal fun TrashPage(app:FitApp) {
         Sheet(row.str("title"),{single=null}) {
             Label(row.str("summary"),color=Muted)
             for(name in listOf("恢复","永久删除")) Chip(name) {
+                val id = row.getLong("id")
                 single=null
-                selected=mapOf(row.getLong("id") to row.getString("type"))
+                rowTitles = rowTitles + (id to row.str("title"))
+                selected=mapOf(id to row.getString("type"))
                 action=name
             }
         }
     }
     if(action.isNotEmpty()) {
         val singleSession=selected.size==1 && "session" in selected.values
-        val reason=restoreReason(selected)
-        val prompt=when(action){
-            "放弃快照" -> "将删除本机收到的唯一快照，无法撤销。"
-            "清空" -> "永久删除所有分类中的记录和图片，无法撤销。"
-            "永久删除" -> "这 ${selected.size} 条记录和相关图片将无法恢复。"
-            else -> reason ?: if(singleSession) "恢复后继续训练。若领取中断且本机尚未收到快照，这场训练可能丢失。"
-                else "恢复 ${selected.size} 条记录？"
+        val hasPendingSnapshot=memory!=null || snapshot!=null || unknown!=null
+        val conflict = when {
+            action != "恢复" -> null
+            storageError && singleSession -> "无法读取本机训练状态。请先重新读取，再恢复训练。"
+            else -> trashConflictSummary(selected, rowTitles, activeWorkout, hasPendingSnapshot)
         }
-        val destructive = action in setOf("清空", "永久删除", "放弃快照")
-        Confirm(action, prompt, {
-            action = ""
-            if (!selecting) selected = emptyMap()
-        }, confirmText = if (destructive) action else "确认", destructive = destructive) {
-            val method=action
-            val ids=selected.keys.toList()
-            action=""
-            if(method=="恢复" && reason!=null) app.toast(reason)
-            else mutate {
-                val payload=json("ids" to ids)
-                when(method){
-                    "放弃快照" -> app.storeAll(mapOf(receivedKey to null,restoringKey to null))
-                    "清空" -> {
-                        app.post("/trash/clear")
-                        canClear=false
-                        app.toast("已清空回收站")
-                    }
-                    "永久删除" -> {
-                        app.post("/trash/purge",payload)
-                        app.toast("已永久删除 ${ids.size} 条")
-                    }
-                    "恢复" -> {
-                        if(singleSession) {
-                            if(receivedMemory[key]!=null || app.load(receivedKey)!=null || app.load(restoringKey)!=null ||
-                                hasWorkout(app)) {
-                                app.toast("请先处理已有训练或待确认的恢复结果")
-                                return@mutate
-                            }
-                            app.store(restoringKey,ids.single().toString())
-                            if (hasWorkout(app)) {
-                                app.store(restoringKey,null)
-                                app.toast("请先处理当前训练")
-                                return@mutate
-                            }
+        if(action=="恢复" && conflict!=null) {
+            val sessionIds=trashSessionConflictIds(selected)
+            val others=selected.filterKeys { it !in sessionIds }
+            val closeConflict={
+                action=""
+                if(!selecting) selected=emptyMap()
+            }
+            Sheet("存在冲突项", closeConflict, footer={
+                Line(Modifier.fillMaxWidth().padding(vertical=12.dp)) {
+                    if(others.isNotEmpty()) {
+                        Chip("取消", onClick=closeConflict)
+                        Action("排除冲突项并继续", Modifier.weight(1f)) {
+                            // Only update the selection here. The following dialog confirms the exact list.
+                            selected=others
                         }
-                        val result=app.post("/trash/restore",payload) as Arr
-                        if(singleSession) {
-                            val raw=result.toString()
-                            receivedMemory[key]=raw
-                            app.store(receivedKey,raw)
-                            receivedMemory.remove(key)
-                            resumeSnapshot(app,raw)
+                    } else {
+                        Action("知道了", Modifier.weight(1f)) { closeConflict() }
+                    }
+                }
+            }) {
+                Label(conflict, color=Danger)
+                if(others.isNotEmpty()) {
+                    val preview=others.entries.take(5).joinToString("\n") { (id, type) ->
+                        "· ${trashItemLabel(id, type, rowTitles[id].orEmpty())}"
+                    }
+                    val more=if(others.size>5) "\n…等共 ${others.size} 条" else ""
+                    Label("其余可单独恢复的条目：\n$preview$more", color=Muted, size=13)
+                }
+            }
+        } else {
+            val reason=restoreReason(selected)
+            val prompt=when(action){
+                "放弃快照" -> "将删除本机收到的唯一快照，无法撤销。"
+                "清空" -> "永久删除所有分类中的记录和图片，无法撤销。"
+                "永久删除" -> "这 ${selected.size} 条记录和相关图片将无法恢复。"
+                else -> reason ?: restorePrompt(selected, rowTitles)
+            }
+            val destructive = action in setOf("清空", "永久删除", "放弃快照")
+            val title = if (action == "恢复") "确认恢复？" else action
+            val confirmText = if (destructive) action else "确认恢复"
+            Confirm(title, prompt, {
+                action = ""
+                if (!selecting) selected = emptyMap()
+            }, confirmText = confirmText, destructive = destructive) {
+                if (busy || action.isEmpty()) return@Confirm
+                val method=action
+                val ids=selected.keys.toList()
+                action=""
+                if(method=="恢复" && reason!=null) app.toast(reason)
+                else mutate {
+                    val payload=json("ids" to ids)
+                    when(method){
+                        "放弃快照" -> app.storeAll(mapOf(receivedKey to null,restoringKey to null))
+                        "清空" -> {
+                            app.post("/trash/clear")
+                            canClear=false
+                            app.toast("已清空回收站")
                         }
-                        val notes=result.objects().map { it.str("note") }.filter { it.isNotBlank() }
-                        if(notes.isNotEmpty()) notice=notes.joinToString("\n")
-                        if(!singleSession) {
-                            if(result.length()==ids.size) app.toast("已恢复 ${ids.size} 条")
-                            else actionFailed=true
+                        "永久删除" -> {
+                            app.post("/trash/purge",payload)
+                            app.toast("已永久删除 ${ids.size} 条")
+                        }
+                        "恢复" -> {
+                            if(singleSession) {
+                                val workoutActive = hasWorkout(app)
+                                if(receivedMemory[key]!=null || app.load(receivedKey)!=null || app.load(restoringKey)!=null ||
+                                    workoutActive) {
+                                    activeWorkout=workoutActive
+                                    app.toast("请先处理已有训练或待确认的恢复结果")
+                                    return@mutate
+                                }
+                                app.store(restoringKey,ids.single().toString())
+                                if (hasWorkout(app)) {
+                                    activeWorkout=true
+                                    app.store(restoringKey,null)
+                                    app.toast("请先处理当前训练")
+                                    return@mutate
+                                }
+                            }
+                            val result=app.post("/trash/restore",payload) as Arr
+                            if(singleSession) {
+                                val raw=result.toString()
+                                receivedMemory[key]=raw
+                                app.store(receivedKey,raw)
+                                receivedMemory.remove(key)
+                                resumeSnapshot(app,raw)
+                            }
+                            val notes=result.objects().map { it.str("note") }.filter { it.isNotBlank() }
+                            if(notes.isNotEmpty()) notice=notes.joinToString("\n")
+                            if(!singleSession) {
+                                if(result.length()==ids.size) app.toast("已恢复 ${ids.size} 条")
+                                else actionFailed=true
+                            }
                         }
                     }
                 }

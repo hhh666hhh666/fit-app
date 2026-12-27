@@ -62,13 +62,16 @@ internal fun SettingsPage(app: FitApp) {
             val goals = remember { mutableStateMapOf<String,String>().apply {
                 for (k in targetNames.keys) put(k,base.str(k))
             } }
+            var saved by remember { mutableStateOf(false) }
             Page(app, "设置", contentBottom = 13.dp, footer={
-                SaveAction(app) {
+                SaveAction(app, title = if (saved) "已保存" else "保存", enabled = !saved) {
                     val payload = try { settingsPayload(base, quality, small, threshold, goals) }
                     catch (e: RuntimeException) { app.toast(e.message ?: "请检查目标数值"); return@SaveAction }
+                    val submitted = listOf(quality, small, threshold, goals.toMap())
                     app.put("/settings",payload)
-                    app.toast("已保存")
-                    app.back()
+                    // Do not label a newer edit as saved when a slow PUT finishes.
+                    saved = submitted == listOf(quality, small, threshold, goals.toMap())
+                    app.toast(if (saved) "已保存，可继续调整" else "上次修改已保存，最新调整仍需保存")
                 }
             }) {
                 Glass {
@@ -76,26 +79,47 @@ internal fun SettingsPage(app: FitApp) {
                     Label("仅影响之后上传的餐照和日记图片。实况照片只压缩封面，保留视频和现场声音。无法安全压缩时会上传原图，可能包含位置。", size = 13, color = Muted)
                     Column {
                         qualityOptions.forEach { (key, option) ->
-                            PreferenceOption(option.first, quality == key, option.second) { quality = key }
+                            PreferenceOption(option.first, quality == key, option.second) {
+                                quality = key
+                                saved = false
+                            }
                         }
                     }
                 }
                 if (quality != "lossless") Glass {
-                    Line(Modifier.fillMaxWidth().toggleable(small, role = Role.Switch) { small = it }) {
+                    Line(Modifier.fillMaxWidth().toggleable(small, role = Role.Switch) {
+                        small = it
+                        saved = false
+                    }) {
                         Label("小图片原图上传",Modifier.weight(1f),bold = true)
                         Switch(small, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = Ink))
                     }
                     Label("不超过设定大小的 JPEG、PNG、WebP 直接上传，低画质也不缩小。原图可能包含拍摄位置。",size=13,color=Muted)
                     if (small) {
                         val compact = compactForm()
-                        if (compact) Label("原图上限",size=14)
-                        Line {
-                            if (!compact) Label("原图上限",size=14)
-                            Field(threshold,{ threshold = it },"0.1～50",
-                                Modifier.weight(1f).semantics { contentDescription = "原图上限，单位 MB" },numeric = true)
-                            Label("MB",size=13,color=Muted)
-                            Label("恢复默认",Modifier.clickable { threshold = "2" }.padding(vertical=12.dp),
-                                size=13,color=Deep,bold=true)
+                        if (compact) Label("原图上限", size = 14)
+                        Line(Modifier.fillMaxWidth()) {
+                            if (!compact) Label("原图上限", Modifier.weight(1f), size = 14)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Field(
+                                    threshold,
+                                    { threshold = it; saved = false },
+                                    "0.1～50",
+                                    Modifier.width(108.dp).semantics { contentDescription = "原图上限，单位 MB" },
+                                    numeric = true
+                                )
+                                Label("MB", size = 14, color = Muted, bold = true)
+                            }
+                        }
+                        Line(Modifier.fillMaxWidth()) {
+                            Label("范围 0.1～50 MB，默认 2 MB", Modifier.weight(1f), size = 12, color = Muted)
+                            Chip("恢复默认") {
+                                threshold = "2"
+                                saved = false
+                            }
                         }
                     }
                 }
@@ -105,7 +129,7 @@ internal fun SettingsPage(app: FitApp) {
                     targetNames.forEach { (key, title) ->
                         Line {
                             Label(title,Modifier.weight(1f))
-                            Field(goals[key].orEmpty(),{ goals[key] = it },"不设",Modifier.weight(1f),numeric = true)
+                            Field(goals[key].orEmpty(),{ goals[key] = it; saved = false },"不设",Modifier.weight(1f),numeric = true)
                         }
                     }
                 }

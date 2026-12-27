@@ -23,16 +23,43 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 
 private const val deletionNotice =
     "注销后立即删除账号、在线业务记录、已关联的访问记录和全部图片，不进回收站，无法恢复。匿名访问和登录失败记录可能含完整 IP，未关联访问与技术日志默认永久保留，管理员可清理。黑名单保留至解封。已有备份按原期限轮换。"
+
+internal fun showAvatarHistory(rows: List<Obj>?, failed: Boolean): Boolean =
+    failed || !rows.isNullOrEmpty()
+
+internal fun avatarDeleteCaption(row: Obj): String = when {
+    row.optBoolean("current") -> "当前使用的头像"
+    row.str("usedAt").isNotBlank() -> "${row.str("usedAt").take(10)} 使用的头像"
+    else -> "历史头像"
+}
 
 @Composable
 internal fun AccountPage(app: FitApp) {
     var sheet by remember { mutableStateOf("") }
     var recrop by remember { mutableLongStateOf(0L) }
-    var remove by remember { mutableLongStateOf(0L) }
+    var remove by remember { mutableStateOf<Obj?>(null) }
+    var historyAvatars by remember(app.userId) { mutableStateOf<List<Obj>?>(null) }
+    var historyFailed by remember(app.userId) { mutableStateOf(false) }
+    var historyRetry by remember { mutableIntStateOf(0) }
+    var deleting by remember { mutableStateOf(false) }
     val pending = app.queued("avatar")
+    val owner = app.userId
+    val revision = app.revision
+    LaunchedEffect(owner, revision, historyRetry) {
+        historyFailed = false
+        try {
+            val rows = (app.get("/account/avatars") as Arr).objects()
+            if (app.userId == owner && revision == app.revision) historyAvatars = rows
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (app.userId == owner && revision == app.revision) historyFailed = true
+        }
+    }
     val pick = rememberPickImage(app, crop = true) { images ->
         images.firstOrNull()?.let { uri ->
             if (app.queued("avatar")) app.toast("请先完成或移除头像上传")
@@ -50,6 +77,7 @@ internal fun AccountPage(app: FitApp) {
             AccountHeaderCard(
                 displayName = name,
                 hasAvatar = current > 0,
+                hasHistory = showAvatarHistory(historyAvatars, historyFailed),
                 pendingUpload = pending,
                 onChangeAvatar = { if (pending) app.toast("请先完成或移除上传") else pick() },
                 onOpenHistory = { sheet = "历史头像" },
@@ -62,7 +90,13 @@ internal fun AccountPage(app: FitApp) {
             }
             AccountProfileCard(nickname = nickname, username = username) { sheet = it }
             if (sheet=="历史头像") Sheet("历史头像",{sheet=""}) {
-                LoadLife(app, "avatars",{(app.get("/account/avatars") as Arr).objects()}) { all ->
+                if (historyFailed) {
+                    Line {
+                        Label("历史头像暂时无法读取", Modifier.weight(1f), color = Danger)
+                        Chip("重试") { historyRetry++ }
+                    }
+                } else if (historyAvatars == null) LoadingListSection()
+                else historyAvatars?.let { all ->
                     if (all.isEmpty()) Label("暂无历史头像",color=Muted)
                     all.forEach { row ->
                         val id = row.getLong("id")
@@ -71,10 +105,14 @@ internal fun AccountPage(app: FitApp) {
                             Label(if (row.optBoolean("current")) "当前" else row.str("usedAt").take(10),
                                 Modifier.weight(1f),size=12)
                             Chip("使用") {
-                                if(pending) app.toast("头像正在上传")
+                                if (deleting) app.toast("请稍候")
+                                else if(pending) app.toast("头像正在上传")
                                 else { sheet=""; recrop=id }
                             }
-                            Chip("删除") { if (!pending) remove = id else app.toast("头像正在上传") }
+                            Chip("删除") {
+                                if (pending) app.toast("头像正在上传")
+                                else if (!deleting) remove = row
+                            }
                         }
                     }
                 }
@@ -87,15 +125,57 @@ internal fun AccountPage(app: FitApp) {
             Chip("退出登录") { sheet="退出登录" }
         }
         Glass {
-            Label("注销账号",color=Danger,bold=true)
+            Label("注销账号",color=Ink,bold=true)
             Label(deletionNotice,color=Muted,size=13)
-            Label("注销账号", Modifier.clickable { sheet="注销账号" }.padding(vertical=12.dp), color=Danger, bold=true)
+            HorizontalDivider(color = LineColor)
+            Box(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button) { sheet = "注销账号" }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Label("永久注销账号", color = Danger, bold = true)
+            }
         }
     }
-    if (remove > 0L) Confirm("删除头像？","可从回收站恢复。",{remove=0}, "删除", true) {
-        val id=remove
-        remove=0
-        app.run { app.delete("/account/avatars/$id") }
+    remove?.let { row ->
+        val id = row.getLong("id")
+        val caption = avatarDeleteCaption(row)
+        Sheet("删除头像？", { remove = null }, footer = {
+            Line(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                Chip("取消") { remove = null }
+                Button(
+                    enabled = !deleting && !pending,
+                    onClick = {
+                        if (!deleting && !app.queued("avatar") && remove === row) {
+                            remove = null
+                            deleting = true
+                            app.run {
+                                try {
+                                    app.delete("/account/avatars/$id")
+                                    historyAvatars = historyAvatars?.filterNot { it.optLong("id") == id }
+                                    if (historyAvatars.isNullOrEmpty()) sheet = ""
+                                } finally { deleting = false }
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = Danger, contentColor = Surface)
+                ) {
+                    Label("删除", color = Surface, bold = true)
+                }
+            }
+        }) {
+            Line(Modifier.fillMaxWidth()) {
+                Photo(app, "/account/avatars/$id/image?kind=thumb", Modifier.size(64.dp).clip(CircleShape))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Label(caption, bold = true)
+                    Label("确认删除这张头像吗？删除后可从回收站恢复。", color = Muted, size = 13)
+                }
+            }
+        }
     }
     if (recrop > 0L) {
         val id=recrop
@@ -130,6 +210,7 @@ internal fun AccountHeaderCard(
     onOpenHistory: () -> Unit,
     onRecrop: () -> Unit,
     onClearAvatar: () -> Unit,
+    hasHistory: Boolean = true,
     avatar: @Composable BoxScope.() -> Unit
 ) {
     Glass(verticalInset = 0.dp) {
@@ -163,7 +244,7 @@ internal fun AccountHeaderCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Chip("更换", onClick = onChangeAvatar)
-                Chip("历史头像", onClick = onOpenHistory)
+                if (hasHistory) Chip("历史头像", onClick = onOpenHistory)
                 if (hasAvatar && !pendingUpload) {
                     Chip("重新裁剪", onClick = onRecrop)
                     Chip("不用头像", onClick = onClearAvatar)
