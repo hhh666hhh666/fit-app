@@ -308,11 +308,10 @@ internal fun MealSheetContent(
                     }) { if (allowAdd) adding = it else app.toast("请先完成当前操作") }
                 }
             } else adding?.let { food ->
-                Line {
-                    Label(food.str("name"), Modifier.weight(1f), bold = true)
-                    if (!working) Chip("返回搜索") { adding = null }
-                }
-                FoodAmount(food.optDouble("grams", food.optDouble("portionGrams",100.0)),food,"加入这一餐",allowAdd) { grams,byPortion ->
+                FoodAmount(
+                    food.optDouble("grams", food.optDouble("portionGrams", 100.0)),
+                    food, "加入这一餐", allowAdd, returnToSearch = { adding = null }, saving = working
+                ) { grams, byPortion ->
                     val path=if(food.optLong("id")>0) "/diet/meals" else "/diet/meals/custom"
                     commit(path,mealPayload(food,grams,date,meal,time,byPortion),food.str("name"))
                 }

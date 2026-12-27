@@ -1,0 +1,81 @@
+package com.fitapp.nativeapp
+
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class MealPortionCardTest {
+    @get:Rule val ui = createComposeRule()
+
+    @Test fun regularKeepsAmountAndAddSideBySide() = checkCard(390, 1f, stacked = false)
+    @Test fun narrowLargeTextKeepsInputOnItsOwnLine() = checkCard(320, 1.5f, stacked = true)
+
+    private fun checkCard(width: Int, scale: Float, stacked: Boolean) {
+        val drink = json("id" to 6L, "name" to "豆乳", "unit" to "ml", "portionLabel" to "瓶",
+            "portionGrams" to 250, "kcal" to 42, "protein" to 3.5, "carb" to 4, "fat" to 1.3)
+        val saved = mutableListOf<Pair<Double, Boolean>>()
+        var working by mutableStateOf(false)
+        var cancelled = false
+        ui.setContent {
+            val config = Configuration(LocalConfiguration.current).apply { screenWidthDp = width }
+            CompositionLocalProvider(
+                LocalConfiguration provides config,
+                LocalDensity provides Density(LocalDensity.current.density, scale)
+            ) {
+                FitTheme {
+                    Column(Modifier.width((width - 40).dp).verticalScroll(rememberScrollState())) {
+                        FoodAmount(250.0, drink, "加入这一餐", returnToSearch = { cancelled = true },
+                            saving = working) { amount, portions ->
+                            saved.add(amount to portions)
+                            working = true
+                        }
+                    }
+                }
+            }
+        }
+        val field = ui.onNode(hasSetTextAction())
+        val back = ui.onNodeWithText("返回搜索")
+        val add = ui.onNodeWithText("加入这一餐")
+        val input = field.getUnclippedBoundsInRoot()
+        val button = add.getUnclippedBoundsInRoot()
+        assertTrue(ui.onNodeWithText("豆乳").getUnclippedBoundsInRoot().right <= back.getUnclippedBoundsInRoot().left)
+        if (stacked) assertTrue(input.bottom <= button.top)
+        else {
+            assertTrue(input.right <= button.left)
+            assertTrue(input.bottom > button.top && input.top < button.bottom)
+        }
+        ui.onNodeWithText("每100ml · 42 大卡 · 蛋白 3.5g").assertExists()
+        ui.onNodeWithText("1瓶 250ml", substring = true).assertExists()
+        ui.onNodeWithText("共 250ml  ·  105 大卡").assertExists()
+        ui.onNodeWithText("瓶").assertIsSelected()
+        field.performScrollTo().performClick().performTextReplacement("0.5")
+        ui.onNodeWithText("共 125ml  ·  52.5 大卡").assertExists()
+        ui.onNodeWithText("ml").performScrollTo().performClick().assertIsSelected()
+        field.assertTextContains("125")
+        ui.onNodeWithText("瓶").performScrollTo().performClick().assertIsSelected()
+        field.assertTextContains("0.5")
+        field.performTextReplacement("0")
+        add.assertIsNotEnabled()
+        field.performTextReplacement("0.5")
+        add.performScrollTo().performClick()
+        add.assertIsNotEnabled()
+        back.assertIsNotEnabled()
+        ui.runOnIdle {
+            assertEquals(listOf(125.0 to true), saved)
+            assertFalse(cancelled)
+        }
+    }
+}

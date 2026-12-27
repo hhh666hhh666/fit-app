@@ -111,6 +111,8 @@ internal fun FoodAmount(
     food: Obj,
     confirm: String,
     enabled: Boolean = true,
+    returnToSearch: (() -> Unit)? = null,
+    saving: Boolean = false,
     onConfirm: (Double, Boolean) -> Unit
 ) {
     val serving = food.optDouble("portionGrams", 0.0)
@@ -121,10 +123,17 @@ internal fun FoodAmount(
     var raw by rememberSaveable { mutableStateOf(if (byPortion) (initial / serving).foodNumber(4) else initial.foodNumber()) }
     val grams = portionWeight(raw, byPortion, serving)
     fun changeMode(portions: Boolean) {
-        if (byPortion == portions) return
+        if (byPortion == portions || saving) return
         raw = if (portions) raw.positiveFoodValue()?.let { (it / serving).foodNumber(4) }.orEmpty()
             else grams?.foodNumber().orEmpty()
         byPortion = portions
+    }
+    if (returnToSearch != null) {
+        MealPortionCard(food, raw, { raw = it }, byPortion, ::changeMode,
+            grams, confirm, enabled, saving, returnToSearch) {
+            if (grams != null && enabled && !saving) onConfirm(grams, byPortion)
+        }
+        return
     }
     Line {
         Field(raw, { raw = it }, "份量", Modifier.weight(1f), numeric = true)
