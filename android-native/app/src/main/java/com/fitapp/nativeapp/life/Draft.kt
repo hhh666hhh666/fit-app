@@ -180,20 +180,29 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
             }
         }
     }
-    private suspend fun finish() {
+    private suspend fun finish(savedId: Long? = null) {
+        if (!current) throw CancellationException()
         app.store(draftKey(id),null)
-        closed=true
+        if (!current) throw CancellationException()
+        closed = true
+        dirty = false
+        uncertain = false
         drafts.remove(owner to id)
+        // A return to the same draft during the write creates a new screen instance.
+        // Follow that draft only. Do not pull the user back from another entry or the list.
+        val screen = app.stack.lastOrNull()
+        if (screen?.route == "diary-entry" && screen.id == id) {
+            app.back()
+            if (savedId != null) app.go("diary-entry", savedId)
+        }
     }
     fun discard() {
         if(!current || saving) return
-        val destination=app.stack.lastOrNull()
         saving=true
         app.cancelUploads(group)
         app.run {
             try {
                 serial.withLock { finish() }
-                if(app.stack.lastOrNull()==destination) app.back()
             } finally { saving=false }
         }
     }
@@ -203,7 +212,9 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
             drafts.remove(owner to id)
         }
     }
-    fun save() {
+    fun save(write: suspend (Obj) -> Obj = { body ->
+        (if (id > 0) app.put("/diary/$id", body) else app.post("/diary", body)) as Obj
+    }) {
         if(!current || saving || uncertain) return
         when {
             app.queued(group) -> return app.toast("图片尚未插入，请先完成或移除上传")
@@ -211,7 +222,6 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
             title.isBlank() && value.text.isBlank() -> return app.toast("写点什么再保存")
             title.length>50 || value.text.length>20000 -> return app.toast("标题最多 50 字，正文最多 20000 字")
         }
-        val destination=app.stack.lastOrNull()
         saving=true
         app.run {
             try {
@@ -222,13 +232,8 @@ internal class Draft(val app:FitApp,val id:Long,source:Obj,restored:Boolean) {
                     dirty=true
                     uncertain=true
                     try {
-                        val saved=(if(id>0) app.put("/diary/$id",body) else app.post("/diary",body)) as Obj
-                        val newId=saved.getLong("id")
-                        finish()
-                        if(destination==app.stack.lastOrNull()) {
-                            app.back()
-                            app.go("diary-entry",newId)
-                        }
+                        val newId = write(body).getLong("id")
+                        finish(newId)
                         app.toast("日记已保存")
                     } catch(e:ApiError) {
                         if(e.code!=-1 && e.code in 400..499) {

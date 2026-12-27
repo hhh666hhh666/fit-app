@@ -80,7 +80,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
     var edit by rememberSaveable(id) { mutableStateOf(id==0L || d.dirty) }
     var decision by remember { mutableStateOf("") }
     val waiting=app.queued(d.group)
-    val busy=d.saving
+    val busy=d.saving || d.closed
     val issue=d.uncertain && !busy
     val typing = edit && !busy && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val date = d.at.toLocalDate()
