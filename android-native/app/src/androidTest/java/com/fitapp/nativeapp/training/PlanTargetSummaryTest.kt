@@ -41,10 +41,14 @@ class PlanTargetSummaryTest {
         }
     }
 
-    private fun layout(node: SemanticsNodeInteraction): TextLayoutResult {
+    private fun layout(node: SemanticsNodeInteraction, expected: String): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-        return results.single().also { assertFalse(it.hasVisualOverflow) }
+        return results.single().also {
+            // 语义段落可能比实际文字节点宽。逐行核实节点边界、可见末字符和内容。
+            node.assertTextFits(it.layoutInput.text.text, it)
+            assertEquals(expected, it.layoutInput.text.text.unformatted().removePrefix("目标 "))
+        }
     }
 
     @Test fun standardWidthKeepsSingleArmRowAndItsWeightInline() {
@@ -52,8 +56,8 @@ class PlanTargetSummaryTest {
         val name = ui.onNodeWithText(row.name, useUnmergedTree = true)
         val badge = ui.onNodeWithText("循环A", useUnmergedTree = true)
         val target = ui.onNodeWithText("kg", substring = true, useUnmergedTree = true)
-        assertEquals(1, layout(name).lineCount)
-        val text = layout(target)
+        assertEquals(1, layout(name, row.name).lineCount)
+        val text = layout(target, row.targets().removePrefix("目标 "))
         assertEquals(1, text.lineCount)
         assertEquals("3 组 · 12/10/8 次 · 20 kg", text.layoutInput.text.text.unformatted())
         assertTrue(name.getUnclippedBoundsInRoot().right <= badge.getUnclippedBoundsInRoot().left)
@@ -70,9 +74,9 @@ class PlanTargetSummaryTest {
         val name = ui.onNodeWithText(row.name, useUnmergedTree = true)
         val muscle = ui.onNodeWithText("背", useUnmergedTree = true)
         val target = ui.onNodeWithText("kg", substring = true, useUnmergedTree = true)
-        val text = layout(target)
+        val text = layout(target, move.targets().removePrefix("目标 "))
         val raw = text.layoutInput.text.text
-        assertEquals(1, layout(name).lineCount)
+        assertEquals(1, layout(name, row.name).lineCount)
         assertTrue(target.getUnclippedBoundsInRoot().top >= muscle.getUnclippedBoundsInRoot().bottom)
         assertTrue(text.lineCount > 1)
         assertEquals(move.targets().removePrefix("目标 "), raw.unformatted().removePrefix("目标 "))
