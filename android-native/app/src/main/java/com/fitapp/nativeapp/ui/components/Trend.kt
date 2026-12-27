@@ -106,12 +106,19 @@ internal fun trendSegments(indices: List<Int>): List<IntRange> {
     }
 }
 
+// Preserve small monetary values instead of rounding the plot ceiling up to a whole yuan.
+internal fun zeroBasedTrendCeiling(peak: Float, fractional: Boolean): Float {
+    if (!fractional) return kotlin.math.ceil(peak * 1.15f).coerceAtLeast(1f)
+    if (peak <= 0f) return .01f
+    return (kotlin.math.round(peak * 1.15f * 10_000f) / 10_000f).coerceAtLeast(maxOf(.0001f, peak))
+}
+
 @Composable
 fun Trend(
     values: List<Float>, modifier: Modifier = Modifier, color: Color = Accent,
     labels: List<String> = emptyList(), unit: String = "", target: Float? = null, zeroBased: Boolean = false,
     inlineHint: Boolean = true, lineOnly: Boolean = false, breakOnMissing: Boolean = false,
-    tooltip: ((Int) -> String)? = null
+    fractional: Boolean = false, tooltip: ((Int) -> String)? = null
 ) {
     if(values.none { it.isFinite() }){ Label("暂无记录",modifier,color=Muted); return }
     val readouts = remember(values, unit) { TrendReadouts(values, unit) }
@@ -137,7 +144,7 @@ fun Trend(
     val goal = target?.takeIf { it.isFinite() && it > 0 }
     val low = if (zeroBased) 0f else points.minOfOrNull { window[it] } ?: 0f
     val peak = points.maxOfOrNull { window[it] } ?: low
-    val high = if (zeroBased) kotlin.math.ceil(maxOf(peak, goal ?: 0f) * 1.15f).coerceAtLeast(1f) else peak
+    val high = if (zeroBased) zeroBasedTrendCeiling(maxOf(peak, goal ?: 0f), fractional) else peak
     val range=high-low
     fun selected() = cursor.coerceIn(left,right-1)
     fun point(i: Int, width: Float, height: Float) = Offset(

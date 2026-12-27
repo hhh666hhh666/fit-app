@@ -2,6 +2,7 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -15,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -24,10 +26,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.net.SocketTimeoutException
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -217,30 +222,118 @@ internal fun Obj.recognitionTokens(): List<Pair<String, String>> {
     )
 }
 
-// Daily totals include priced calls only. A mixed range has no per-day pricing counts.
+// Daily totals include priced calls only. A mixed range has no per-day pricing counts unless provided on the day.
 internal fun Obj.dailyRecognitionCost(day: Obj): Float {
-    val priced = optLong("pricedRequests")
-    val calls = day.optLong("requests", -1)
-    val cost = day.optDouble("cost", Double.NaN)
-    if (priced <= 0 || calls < 0 || !cost.isFinite() || cost < 0) return Float.NaN
-    if (cost == 0.0 && calls > 0 && priced != optLong("requests")) return Float.NaN
-    return cost.toFloat()
+    val totalPriced = optWholeLong("pricedRequests") ?: 0L
+    val totalRequests = optWholeLong("requests") ?: -1L
+    val calls = day.optWholeLong("requests") ?: -1L
+    if (calls < 0L || totalPriced <= 0L) return Float.NaN
+    val dayPriced = day.optWholeLong("pricedRequests")
+    val dayUnpriced = day.optWholeLong("unpricedRequests")
+    if (dayPriced != null && dayPriced !in 0..calls) return Float.NaN
+    if (dayUnpriced != null && dayUnpriced !in 0..calls) return Float.NaN
+    if (dayPriced != null && dayUnpriced != null && dayPriced != calls - dayUnpriced) return Float.NaN
+    val confirmed = dayPriced ?: dayUnpriced?.let { calls - it }
+    val cost = if (day.isNull("cost")) Double.NaN else day.optDouble("cost", Double.NaN)
+    if (!cost.isFinite() || cost < 0.0) return Float.NaN
+    if (calls > 0L && confirmed == 0L) return Float.NaN
+    if (cost == 0.0 && calls > 0L) {
+        if (confirmed != null && confirmed != calls) return Float.NaN
+        if (confirmed == null && totalPriced != totalRequests) return Float.NaN
+    }
+    return cost.toFloat().takeIf { it.isFinite() } ?: Float.NaN
+}
+
+internal data class RecognitionLoadError(
+    val title: String,
+    val message: String,
+    val retryable: Boolean
+)
+
+internal fun classifyRecognitionDetailError(error: Throwable): RecognitionLoadError = when {
+    error is ApiError && error.code == 404 -> RecognitionLoadError(
+        title = "找不到这条识别记录",
+        message = "记录可能已不存在，或不属于当前账号。",
+        retryable = false
+    )
+    error is ApiError && error.code == 403 -> RecognitionLoadError(
+        title = "无权查看这条记录",
+        message = "当前账号没有查看这条识别记录的权限。",
+        retryable = false
+    )
+    error is ApiError && error.code == 401 -> RecognitionLoadError(
+        title = "登录已失效",
+        message = "请重新登录后再查看识别记录。",
+        retryable = false
+    )
+    error is ApiError && error.code == 400 -> RecognitionLoadError(
+        title = "记录编号无效",
+        message = error.message.ifBlank { "无法读取这条识别记录，请返回识别明细重新打开。" },
+        retryable = false
+    )
+    error is ApiError && error.code == 429 -> RecognitionLoadError(
+        title = "请求过于频繁",
+        message = "请稍后再重试。",
+        retryable = true
+    )
+    error is ApiError && error.code == -2 -> RecognitionLoadError(
+        title = "加载失败",
+        message = error.message.ifBlank { "加载失败，请检查网络后重试" },
+        retryable = true
+    )
+    error is ApiError && (error.code == -1 || error.code in 500..599) -> RecognitionLoadError(
+        title = "服务暂时不可用",
+        message = error.message.ifBlank { "服务响应异常，请稍后重试。" },
+        retryable = true
+    )
+    error is ApiError -> RecognitionLoadError(
+        title = "无法查看这条记录",
+        message = error.message.ifBlank { "请求失败（${error.code}）" },
+        retryable = false
+    )
+    error is SocketTimeoutException -> RecognitionLoadError(
+        title = "加载超时",
+        message = "网络响应超时，请检查网络后重试。",
+        retryable = true
+    )
+    error is IOException -> RecognitionLoadError(
+        title = "数据暂时无法读取",
+        message = "无法连接服务器，请检查网络后重试。",
+        retryable = true
+    )
+    else -> RecognitionLoadError(
+        title = "加载失败",
+        message = "数据暂时无法读取，请稍后重试。",
+        retryable = true
+    )
 }
 
 @Composable
-private fun StatusBadge(text: String, fail: Boolean = false, neutral: Boolean = false) {
-    val bg = if (fail) Wash else Tint
+private fun StatusBadge(
+    text: String,
+    fail: Boolean = false,
+    neutral: Boolean = false,
+    warning: Boolean = false
+) {
+    val bg = when {
+        fail -> MealTints[3]
+        warning -> Wash
+        else -> Tint
+    }
     val fg = when {
-        fail -> Danger
+        fail -> lerp(Danger, Ink, 0.18f)
+        warning -> Deep
         neutral -> Ink
         else -> Teal
     }
+    val frame = if (fail) Modifier.border(0.8.dp, Danger.copy(alpha = 0.28f), CircleShape) else Modifier
     Text(
         text = text,
         modifier = Modifier
             .clip(CircleShape)
             .background(bg)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .then(frame)
+            .padding(horizontal = if (fail) 8.dp else 7.dp, vertical = 2.dp),
         color = fg,
         fontSize = 11.sp,
         lineHeight = 14.sp,
@@ -258,6 +351,7 @@ private fun UsageRow(
     numeric: Boolean = false,
     mono: Boolean = false,
     stacked: Boolean = false,
+    tight: Boolean = false,
     subtext: String = "",
     onClick: (() -> Unit)? = null
 ) {
@@ -265,8 +359,8 @@ private fun UsageRow(
     val clickMod = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
     if (stacked) {
         Column(
-            Modifier.fillMaxWidth().then(clickMod).padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            Modifier.fillMaxWidth().then(clickMod).padding(vertical = if (tight) 6.dp else 8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (tight) 3.dp else 4.dp)
         ) {
             Text(label, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
             Text(
@@ -293,12 +387,14 @@ private fun UsageRow(
         else -> FontFamily.Default
     }
     val valWeight = if (numeric && !indent) FontWeight.Bold else FontWeight.Normal
+    val vPad = if (tight) 6.dp else 9.dp
+    val minH = if (tight) 32.dp else 39.dp
     Layout(
         modifier = Modifier
             .fillMaxWidth()
             .then(clickMod)
-            .heightIn(min = 39.dp)
-            .padding(start = startPad, top = 9.dp, bottom = 9.dp),
+            .heightIn(min = minH)
+            .padding(start = startPad, top = vPad, bottom = vPad),
         content = {
             Text(label, color = Muted, fontSize = keySize, lineHeight = (keySize.value * 1.38f).sp)
             Text(
@@ -521,6 +617,16 @@ internal fun RecognitionLogList(rows: List<Obj>, finished: Boolean, onOpen: (Lon
                         }
                     }
                     if (compact) {
+                        val fullModel = row.str("model").trim()
+                        if (fullModel.isNotBlank()) {
+                            Text(
+                                if (fullModel.length > 24) fullModel else model,
+                                Modifier.fillMaxWidth(),
+                                color = Muted,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
                         Text(
                             tokens,
                             color = Muted,
@@ -528,17 +634,6 @@ internal fun RecognitionLogList(rows: List<Obj>, finished: Boolean, onOpen: (Lon
                             fontFamily = Digits,
                             lineHeight = 17.sp
                         )
-                        if (model.isNotBlank()) {
-                            Text(
-                                model,
-                                Modifier.fillMaxWidth(),
-                                color = Muted,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.End
-                            )
-                        }
                     } else {
                         NameValueLayout(
                             name = tokens,
@@ -595,21 +690,32 @@ internal fun RecognitionHistory(app: FitApp, get: suspend (String) -> Any? = app
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RecognitionDetailContent(
     log: Obj,
     id: Long = log.optLong("id"),
     onCopy: (String, String) -> Unit = { _, _ -> }
 ) {
+    val success = log.optBoolean("success")
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (success) 12.dp else 8.dp)) {
+        RecognitionDetailCards(log, id, success, onCopy)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy: (String, String) -> Unit) {
     val kind = log.str("kind")
     val legacy = kind.isBlank()
-    val success = log.optBoolean("success")
     val round = log.optWholeLong("round") ?: 1L
     val note = log.str("note")
+    val tight = !success
+    val cardInset = if (tight) 13.dp else CardInset
+    val modelText = log.str("model").trim().ifBlank { "未记录" }
+    val wrapModel = modelText.length > 24 || compactForm()
 
     // 结果
-    Glass {
+    Glass(verticalInset = cardInset) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -630,14 +736,14 @@ internal fun RecognitionDetailContent(
         Label(titleText, size = 18, color = if (success) Ink else Danger, bold = true)
         Column(Modifier.fillMaxWidth()) {
             FoodRule()
-            UsageRow("入口", detailKindLabel(kind))
+            UsageRow("入口", detailKindLabel(kind), tight = tight)
             if (round > 1L) {
                 FoodRule()
-                UsageRow("轮次", "第 $round 轮", numeric = true)
+                UsageRow("轮次", "第 $round 轮", numeric = true, tight = tight)
             }
             if (note.isNotBlank()) {
                 FoodRule()
-                UsageRow(if (round > 1L) "主人的回复" else "提示词", note)
+                UsageRow(if (round > 1L) "主人的回复" else "提示词", note, tight = tight)
             }
         }
         if (legacy) {
@@ -651,15 +757,15 @@ internal fun RecognitionDetailContent(
 
     // 模型与参数
     val endpoint = log.str("endpoint").substringBefore('?').substringBefore('#')
-    Glass {
+    Glass(verticalInset = cardInset) {
         Label("模型与参数", bold = true)
         Column(Modifier.fillMaxWidth()) {
-            UsageRow("模型", log.str("model").ifBlank { "未记录" })
+            UsageRow("模型", modelText, stacked = wrapModel, tight = tight)
             FoodRule()
-            UsageRow("服务商", endpointHost(endpoint))
+            UsageRow("服务商", endpointHost(endpoint), tight = tight)
             if (endpoint.isNotBlank()) {
                 FoodRule()
-                UsageRow("接口地址", endpoint, mono = true, stacked = true)
+                UsageRow("接口地址", endpoint, mono = true, stacked = true, tight = tight)
             }
             FoodRule()
             val thinkingText = when {
@@ -672,28 +778,28 @@ internal fun RecognitionDetailContent(
                     else -> mode
                 }
             }
-            UsageRow("思考开关", thinkingText)
+            UsageRow("思考开关", thinkingText, tight = tight)
             FoodRule()
             val effortText = if (legacy) "未记录" else log.str("reasoningEffort").ifBlank { "没传" }
-            UsageRow("思考等级", effortText)
+            UsageRow("思考等级", effortText, tight = tight)
         }
     }
 
     // Token
-    Glass {
+    Glass(verticalInset = cardInset) {
         Label("Token", bold = true)
         Column(Modifier.fillMaxWidth()) {
             val tokenRows = log.recognitionTokens()
             tokenRows.forEachIndexed { i, (label, raw) ->
                 if (i > 0) FoodRule()
                 val indented = label.startsWith("其中")
-                UsageRow(label, formatTokenText(raw), indent = indented, numeric = true)
+                UsageRow(label, formatTokenText(raw), indent = indented, numeric = true, tight = tight)
             }
         }
     }
 
     // 价格
-    Glass {
+    Glass(verticalInset = cardInset) {
         val price = log.obj("price")
         Label("价格", bold = true)
         if (price.optBoolean("supported")) {
@@ -703,7 +809,7 @@ internal fun RecognitionDetailContent(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 DisplayNum(price.costLabel("total"), size = 24)
-                StatusBadge(if (peak) "高峰价" else "空闲价（半价）", fail = peak, neutral = !peak)
+                StatusBadge(if (peak) "高峰价" else "空闲价（半价）", warning = peak, neutral = !peak)
             }
             Column(Modifier.fillMaxWidth()) {
                 price.arr("items").objects().forEach { item ->
@@ -731,10 +837,11 @@ internal fun RecognitionDetailContent(
                     "时段",
                     price.str("periodReason").ifBlank { "未记录" },
                     stacked = true,
+                    tight = tight,
                     subtext = if (callTime.isNotBlank()) "按请求发出的时刻判断（北京时间 $callTime）" else ""
                 )
                 FoodRule()
-                UsageRow("价目", price.str("modelLabel").ifBlank { "未记录" }, stacked = true)
+                UsageRow("价目", price.str("modelLabel").ifBlank { "未记录" }, stacked = true, tight = tight)
             }
             val source = price.str("source").ifBlank { "DeepSeek 官方价目" }
             val holidayExtra = if (!price.optBoolean("holidayCovered", true)) {
@@ -751,35 +858,37 @@ internal fun RecognitionDetailContent(
     }
 
     // 耗时与图片
-    Glass {
+    Glass(verticalInset = cardInset) {
         Label("耗时与图片", bold = true)
         Column(Modifier.fillMaxWidth()) {
-            UsageRow("耗时", detailDurationText(log), numeric = true)
+            UsageRow("耗时", detailDurationText(log), numeric = true, tight = tight)
             FoodRule()
             val bytes = log.optWholeLong("imageBytes")
             UsageRow(
                 "发给模型的图片",
                 if (bytes == null) "未记录" else "${formatBytes(bytes)}（${formatThousands(bytes)} 字节）",
-                numeric = true
+                numeric = true,
+                tight = tight
             )
             FoodRule()
-            UsageRow("图片格式", log.str("imageMime").ifBlank { "未记录" })
+            UsageRow("图片格式", log.str("imageMime").ifBlank { "未记录" }, tight = tight)
         }
         Label("照片本身不保存（只用来识别）。", size = 12, color = Muted)
     }
 
     // 服务商回执
     val upstreamId = log.str("upstreamId")
-    Glass {
+    Glass(verticalInset = cardInset) {
         Label("服务商回执", bold = true)
         Column(Modifier.fillMaxWidth()) {
-            UsageRow("结束原因", finishReasonLabel(log.str("finishReason")))
+            UsageRow("结束原因", finishReasonLabel(log.str("finishReason")), tight = tight)
             FoodRule()
             UsageRow(
                 if (upstreamId.isNotBlank()) "请求 ID（点一下复制）" else "请求 ID",
                 upstreamId.ifBlank { "未记录" },
                 mono = true,
                 stacked = true,
+                tight = tight,
                 onClick = if (upstreamId.isNotBlank()) { { onCopy(upstreamId, "请求 ID") } } else null
             )
         }
@@ -894,11 +1003,45 @@ internal fun RecognitionDetailContent(
 @Composable
 internal fun RecognitionDetail(app: FitApp, id: Long, get: suspend (String) -> Any? = app::get) {
     val clipboard = LocalClipboardManager.current
+    var log by remember(app, app.userId, app.revision, id) { mutableStateOf<Obj?>(null) }
+    var failure by remember(app, app.userId, app.revision, id) { mutableStateOf<RecognitionLoadError?>(null) }
+    var retry by remember(app, app.userId, id) { mutableIntStateOf(0) }
     Page(app, "识别详情") {
-        NutritionLoad(app, app.userId to id, request = { get("/food-recognition/logs/$id") as Obj }) { log ->
-            RecognitionDetailContent(log, id) { text, what ->
-                clipboard.setText(AnnotatedString(text))
-                app.toast("已复制$what")
+        if (id <= 0L) {
+            Glass {
+                Label("记录编号无效", size = 16, color = Danger, bold = true)
+                Label("无法读取这条识别记录，请返回识别明细重新打开。", size = 13, color = Muted)
+                Chip("返回识别明细") { app.back() }
+            }
+        } else {
+            if (log == null && failure == null) LoadingListSection()
+            LaunchedEffect(app, app.revision, app.userId, id, retry) {
+                failure = null
+                try {
+                    val result = get("/food-recognition/logs/$id")
+                    log = result as? Obj ?: throw ApiError(-2, "服务响应异常，请重新加载")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = classifyRecognitionDetailError(e)
+                }
+            }
+            val currentFailure = failure
+            val currentLog = log
+            when {
+                currentFailure != null -> Glass {
+                    Label(currentFailure.title, size = 16, color = Danger, bold = true)
+                    Label(currentFailure.message, size = 13, color = Muted)
+                    Line {
+                        if (currentFailure.retryable) Chip("重试", true) { retry++ }
+                        Chip(if (currentFailure.retryable) "返回" else "返回识别明细") { app.back() }
+                    }
+                }
+                currentLog == null -> Label("正在加载…", color = Muted)
+                else -> RecognitionDetailContent(currentLog, id) { text, what ->
+                    clipboard.setText(AnnotatedString(text))
+                    app.toast("已复制$what")
+                }
             }
         }
     }
@@ -1071,25 +1214,29 @@ internal fun RecognitionStatsContent(
             costs && !priced -> Label("这段时间的请求均未计价", size = 13, color = Muted)
             days.size < 2 -> Label("只有一天的数据，画不出趋势。", size = 13, color = Muted)
             else -> {
-                if (costs && unpricedRequests > 0L) {
-                    Label("仅统计已计价金额，无法确定的日期显示为 —", size = 12, color = Muted)
-                }
                 val values = days.map {
                     if (costs) stats.dailyRecognitionCost(it) else it.optDouble(metric, Double.NaN).toFloat()
                 }
-                key(range, metric) {
-                    Trend(
-                        values,
-                        Modifier.fillMaxWidth().height(180.dp),
-                        labels = days.map { it.str("date") },
-                        unit = when (metric) {
-                            "tokens" -> " token"
-                            "cost" -> " 元"
-                            else -> " 次"
-                        }
-                    )
+                if (costs && unpricedRequests > 0L) {
+                    Label("仅统计已计价金额，无法确定的日期显示为 —", size = 12, color = Muted)
                 }
-                Label("单指按住看数值 · 双指捏合缩放 · 双指拖动平移", size = 11, color = Muted)
+                key(range, metric) {
+                    if (costs && values.none { it.isFinite() }) {
+                        Label("逐日金额无法确认", size = 13, color = Muted)
+                    } else {
+                        Trend(
+                            values, Modifier.fillMaxWidth().height(180.dp),
+                            labels = days.map { it.str("date") },
+                            unit = when (metric) {
+                                "tokens" -> " token"
+                                "cost" -> " 元"
+                                else -> " 次"
+                            },
+                            zeroBased = true, breakOnMissing = true, fractional = costs
+                        )
+                        Label("单指按住看数值 · 双指捏合缩放 · 双指拖动平移", size = 11, color = Muted)
+                    }
+                }
             }
         }
     }
