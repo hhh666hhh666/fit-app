@@ -1,5 +1,6 @@
 package com.fitapp.nativeapp
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -17,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
 import java.time.*
 
 internal val targetNames = mapOf(
@@ -63,8 +66,8 @@ internal fun SettingsPage(app: FitApp) {
                 for (k in targetNames.keys) put(k,base.str(k))
             } }
             var saved by remember { mutableStateOf(false) }
-            Page(app, "设置", contentBottom = 13.dp, footer={
-                SaveAction(app, title = if (saved) "已保存" else "保存", enabled = !saved) {
+            Page(app, "设置", actions = {
+                SaveAction(app, title = if (saved) "已保存" else "保存", enabled = !saved, inHeader = true) {
                     val payload = try { settingsPayload(base, quality, small, threshold, goals) }
                     catch (e: RuntimeException) { app.toast(e.message ?: "请检查目标数值"); return@SaveAction }
                     val submitted = listOf(quality, small, threshold, goals.toMap())
@@ -79,7 +82,8 @@ internal fun SettingsPage(app: FitApp) {
                     Label("仅影响之后上传的餐照和日记图片。实况照片只压缩封面，保留视频和现场声音。无法安全压缩时会上传原图，可能包含位置。", size = 13, color = Muted)
                     Column {
                         qualityOptions.forEach { (key, option) ->
-                            PreferenceOption(option.first, quality == key, option.second) {
+                            HorizontalDivider(color = LineColor, thickness = .5.dp)
+                            PreferenceOption(option.first, quality == key, option.second, verticalInset = 13.dp) {
                                 quality = key
                                 saved = false
                             }
@@ -87,40 +91,14 @@ internal fun SettingsPage(app: FitApp) {
                     }
                 }
                 if (quality != "lossless") Glass {
-                    Line(Modifier.fillMaxWidth().toggleable(small, role = Role.Switch) {
+                    OriginalUploadSwitch(small) {
                         small = it
                         saved = false
-                    }) {
-                        Label("小图片原图上传",Modifier.weight(1f),bold = true)
-                        Switch(small, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = Ink))
                     }
                     Label("不超过设定大小的 JPEG、PNG、WebP 直接上传，低画质也不缩小。原图可能包含拍摄位置。",size=13,color=Muted)
-                    if (small) {
-                        val compact = compactForm()
-                        if (compact) Label("原图上限", size = 14)
-                        Line(Modifier.fillMaxWidth()) {
-                            if (!compact) Label("原图上限", Modifier.weight(1f), size = 14)
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Field(
-                                    threshold,
-                                    { threshold = it; saved = false },
-                                    "0.1～50",
-                                    Modifier.width(108.dp).semantics { contentDescription = "原图上限，单位 MB" },
-                                    numeric = true
-                                )
-                                Label("MB", size = 14, color = Muted, bold = true)
-                            }
-                        }
-                        Line(Modifier.fillMaxWidth()) {
-                            Label("范围 0.1～50 MB，默认 2 MB", Modifier.weight(1f), size = 12, color = Muted)
-                            Chip("恢复默认") {
-                                threshold = "2"
-                                saved = false
-                            }
-                        }
+                    if (small) OriginalThreshold(threshold) {
+                        threshold = it
+                        saved = false
                     }
                 }
                 Glass {
@@ -168,16 +146,59 @@ internal fun SettingsPage(app: FitApp) {
 }
 
 @Composable
-private fun PreferenceOption(name: String, selected: Boolean, description: String? = null, change: () -> Unit) {
+internal fun OriginalUploadSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val knobOffset by animateDpAsState(if (checked) 18.dp else 0.dp, label = "小图片原图上传")
+    Line(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(checked, role = Role.Switch, onValueChange = onChange)) {
+        Label("小图片原图上传", Modifier.weight(1f), bold = true)
+        Box(Modifier.size(44.dp, 26.dp)
+            .background(if (checked) Ink else Muted.copy(alpha = .36f), CircleShape).padding(3.dp)) {
+            Box(Modifier.offset(x = knobOffset).size(20.dp).background(Surface, CircleShape))
+        }
+    }
+}
+
+@Composable
+internal fun OriginalThreshold(value: String, onChange: (String) -> Unit) {
+    HorizontalDivider(color = LineColor, thickness = .5.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        val fieldWidth = with(density) { 16.sp.toDp() * 3.5f } + 32.dp
+        val inline = maxWidth >= fieldWidth + with(density) { 14.sp.toDp() * 10 } + 32.dp
+        Column {
+            if (!inline) Label("原图上限", size = 14, color = Muted)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (inline) Label("原图上限", Modifier.weight(1f), size = 14, color = Muted)
+                Field(value, onChange, "0.1～50",
+                    (if (inline) Modifier.width(fieldWidth) else Modifier.weight(1f))
+                        .semantics { contentDescription = "原图上限，单位 MB" },
+                    numeric = true)
+                Label("MB", size = 14, color = Muted, bold = true)
+                Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onChange("2") }
+                    .padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                    Label("恢复默认", size = 14, color = Deep)
+                }
+            }
+            Label("范围 0.1～50 MB，默认 2 MB", size = 12, color = Muted)
+        }
+    }
+}
+
+@Composable
+private fun PreferenceOption(
+    name: String, selected: Boolean, description: String? = null,
+    verticalInset: androidx.compose.ui.unit.Dp = 11.dp, change: () -> Unit
+) {
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
         .selectable(selected, role = Role.RadioButton, onClick = change),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f).padding(vertical=11.dp), Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f).padding(vertical = verticalInset), Arrangement.spacedBy(3.dp)) {
             Label(name, bold = true)
             if (description != null) Label(description,size=13,color=Muted)
         }
         Box(Modifier.size(21.dp).clip(CircleShape)
-            .then(if (selected) Modifier.background(Ink) else Modifier.border(1.dp,LineColor,CircleShape)),
+            .then(if (selected) Modifier.background(Ink) else Modifier.border(1.dp, Muted.copy(alpha = .4f), CircleShape)),
             contentAlignment = Alignment.Center) {
             if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(15.dp), tint = Surface)
         }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.*
@@ -166,16 +167,22 @@ internal fun Pages(index: Int, more: Boolean, jump: (Int) -> Unit) {
 }
 
 @Composable
-internal fun SaveAction(app: FitApp, title: String = "保存", enabled: Boolean = true, save: suspend () -> Unit) {
+internal fun SaveAction(
+    app: FitApp, title: String = "保存", enabled: Boolean = true,
+    inHeader: Boolean = false, save: suspend () -> Unit
+) {
     var busy by remember { mutableStateOf(false) }
-    Action(if (busy) "处理中…" else title, Modifier.fillMaxWidth(), enabled && !busy) {
-        if (!busy) {
+    val text = if (busy) "处理中…" else title
+    val submit: () -> Unit = {
+        if (enabled && !busy) {
             busy = true
             app.run {
                 try { save() } finally { busy = false }
             }
         }
     }
+    if (inHeader) CompactAction(text, icon = Icons.Rounded.Check, enabled = enabled && !busy, onClick = submit)
+    else Action(text, Modifier.fillMaxWidth(), enabled && !busy, onClick = submit)
 }
 
 @Composable
