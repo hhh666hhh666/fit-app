@@ -1,5 +1,9 @@
 package com.fitapp.nativeapp
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -14,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -89,7 +94,8 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
         if (!busy) HeaderSegments(listOf("编辑","预览"), if(edit) 0 else 1) { edit = it == 0 }
     }, dock = {
         if (!busy && (edit || d.dirty)) Column(Modifier.fillMaxWidth().padding(horizontal = PageGutter).padding(top = if (typing) 4.dp else 0.dp, bottom = if (typing) 0.dp else if (edit) 9.dp else 6.dp)
-            .glassFrame().padding(10.dp),
+            .glassShadow(FormRound, floating = false).clip(FormRound).background(Frost)
+            .border(.5.dp, FrostEdge.copy(alpha = .55f), FormRound).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Line {
                 Box(Modifier.weight(1f)) {
@@ -125,10 +131,11 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
         if(edit && !busy) Glass {
             BasicTextField(d.title, { if (it.length <= 50) { d.title = it; d.changed() } else app.toast("标题最多 50 字") },
                 Modifier.fillMaxWidth().padding(top = if (typing) 0.dp else 7.dp, bottom = if (typing) 10.dp else 11.dp), singleLine = true,
-                textStyle = TextStyle(color = Ink, fontSize = 20.sp), cursorBrush = SolidColor(Accent),
+                textStyle = TextStyle(color = Ink, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold),
+                cursorBrush = SolidColor(Accent),
                 decorationBox = { input ->
                     Box {
-                        if (d.title.isEmpty()) Label("标题（可不填）", size = 20, color = Muted)
+                        if (d.title.isEmpty()) Label("标题（可不填）", size = 21, color = Muted)
                         input()
                     }
                 })
@@ -167,11 +174,12 @@ internal fun DiaryLength(length: Int) {
 
 @Composable
 internal fun DiaryPreview(app: FitApp, title: String, content: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp).glassFrame().padding(CardInset),
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).glassFrame()
+        .padding(start = CardInset, end = CardInset, top = 15.dp, bottom = CardInset),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (title.isNotBlank()) Text(title, color = Ink, fontSize = 25.sp, lineHeight = 34.sp,
-            fontWeight = FontWeight.Bold, style = LocalTextStyle.current.copy(lineHeightStyle = diaryLineHeightStyle))
-        if (content.isNotBlank()) Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            fontWeight = FontWeight.Black, style = LocalTextStyle.current.copy(lineHeightStyle = diaryLineHeightStyle))
+        if (content.isNotBlank()) Column {
             LifeMarkdown(app, content, diary = true)
         } else if (title.isBlank()) Label("还没有内容", color = Muted)
     }
@@ -212,7 +220,7 @@ private fun EditorTools(app:FitApp,d:Draft) {
             }
         }
     }
-    LifeOptions {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         formats.forEach { op ->
             Chip(op) {
                 if(op=="分割线") d.insert(d.positions.track(d.value.selection.min),"---")

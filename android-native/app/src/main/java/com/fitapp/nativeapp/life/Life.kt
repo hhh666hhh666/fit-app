@@ -4,7 +4,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
@@ -33,8 +32,8 @@ private fun PickerChip(text: String, arrow: Boolean, open: () -> Unit) {
     }
     Row(Modifier.clip(CircleShape).background(Tint).clickable(onClick = open)
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label(text, size = 13)
-        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = Muted)
+        Num(text, size = 13)
+        FitIcon(Glyph.ChevronRight, Muted.copy(alpha = .78f), Modifier.padding(start = 3.dp).size(13.dp))
     }
 }
 

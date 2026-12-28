@@ -249,7 +249,7 @@ internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit
     LibrarySearch(query, hint, softHint = false, change = change)
 
 @Composable
-internal fun LibrarySearch(query: String, hint: String, softHint: Boolean, change: (String) -> Unit) {
+internal fun LibrarySearch(query: String, hint: String, softHint: Boolean, iconGap: Dp = 8.dp, change: (String) -> Unit) {
     val hintColor = if (softHint) LoginHint else Muted
     BasicTextField(query, change, Modifier.fillMaxWidth()
         .librarySearchFocus()
@@ -257,7 +257,7 @@ internal fun LibrarySearch(query: String, hint: String, softHint: Boolean, chang
         .padding(horizontal = 16.dp).heightIn(min = 46.dp), singleLine = true,
         textStyle = TextStyle(color = Ink, fontSize = 14.sp), cursorBrush = SolidColor(Accent),
         decorationBox = { input ->
-            Line {
+            Row(horizontalArrangement = Arrangement.spacedBy(iconGap), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = hintColor)
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) Label(hint, size = if (softHint) 15 else 14, color = hintColor)
@@ -396,6 +396,9 @@ private class ListPosition(val target: Int = 0) {
 }
 
 private val LocalListPosition = staticCompositionLocalOf<ListPosition?> { null }
+
+@Composable
+internal fun currentListScroll(): ScrollState? = LocalListPosition.current?.scroll
 
 @Composable internal fun LoadingListSection() {
     val position = LocalListPosition.current ?: return

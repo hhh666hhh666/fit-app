@@ -1,11 +1,15 @@
 package com.fitapp.nativeapp
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -14,12 +18,15 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.IOException
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -50,6 +57,74 @@ class DiaryPreviewTest {
         assertTrue(size("晨练") > size("热身"))
         assertEquals(size("沿河慢跑"), size("热身"), 0f)
         assertEquals(22f, size("更新说明"), 0f)
+        assertEquals(FontWeight.Black, layout("周末").layoutInput.style.fontWeight)
+        assertEquals(FontWeight.Black, layout("热身").layoutInput.style.fontWeight)
+        assertEquals(FontWeight.Bold, layout("更新说明").layoutInput.style.fontWeight)
+    }
+
+    @Test fun diaryBulletsAreSpacedApartFromTheirTextButGroupedTogether() {
+        val body = "## 下次安排\n- 热身 10 分钟\n* 记录组间时间"
+        assertEquals("下次安排 热身 10 分钟 记录组间时间", plainTitle(body))
+        assertEquals("• 原文", plainTitle("• 原文"))
+        assertEquals("• 热身 10 分钟", parseDiary(body, rich = false)[1].body)
+        ui.setContent {
+            FitTheme {
+                Column(Modifier.width(300.dp).verticalScroll(rememberScrollState())) {
+                    DiaryPreview(app, "", body)
+                }
+            }
+        }
+        val dots = ui.onAllNodesWithText("•", useUnmergedTree = true).assertCountEquals(2)
+        val first = ui.onNodeWithText("热身 10 分钟").getUnclippedBoundsInRoot()
+        val second = ui.onNodeWithText("记录组间时间").getUnclippedBoundsInRoot()
+        assertTrue(first.left - dots[0].getUnclippedBoundsInRoot().right >= 7.dp)
+        assertEquals(first.left, second.left)
+        assertTrue(second.top - first.bottom in 3.dp..5.dp)
+    }
+
+    @Test fun writeActionFollowsRealScrollAndLeavesSpaceForTheLastRecord() {
+        val selecting = mutableStateOf(false)
+        val draft = mutableStateOf(false)
+        var clicks = 0
+        lateinit var scroll: ScrollState
+        lateinit var scope: CoroutineScope
+        ui.setContent {
+            FitTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.35f)) {
+                    Box(Modifier.size(280.dp, 360.dp)) {
+                        DiaryListBody(app, selecting.value, draft.value, onWrite = { clicks++ }) {
+                            val position = requireNotNull(currentListScroll())
+                            val jobs = rememberCoroutineScope()
+                            SideEffect { scroll = position; scope = jobs }
+                            repeat(10) { Label("日记 $it", Modifier.fillMaxWidth().height(56.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+        fun moveTo(target: (ScrollState) -> Int) {
+            ui.runOnIdle { scope.launch { scroll.scrollTo(target(scroll)) } }
+            ui.waitForIdle()
+        }
+        fun compact() = ui.onNodeWithContentDescription("写一篇").assertIsDisplayed().assertHasClickAction()
+        ui.onNodeWithText("写一篇").assertIsDisplayed().assertHasClickAction()
+        moveTo { it.maxValue }
+        val last = ui.onNodeWithText("日记 9").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(last.bottom < compact().getUnclippedBoundsInRoot().top)
+        ui.onNodeWithText("写一篇").assertDoesNotExist()
+        moveTo { it.value - 2 }
+        compact().performClick()
+        moveTo { it.maxValue / 2 }
+        ui.onNodeWithText("写一篇").assertIsDisplayed()
+        moveTo { it.maxValue }
+        compact()
+        moveTo { 0 }
+        ui.onNodeWithText("写一篇").assertIsDisplayed()
+        ui.runOnIdle { assertEquals(1, clicks); selecting.value = true }
+        ui.onNodeWithText("写一篇").assertDoesNotExist()
+        ui.onNodeWithContentDescription("写一篇").assertDoesNotExist()
+        ui.runOnIdle { selecting.value = false; draft.value = true }
+        ui.onNodeWithText("继续写").assertIsDisplayed().assertHasClickAction()
     }
 
     @Test fun previewLeavesRoomForImageLabelAndClampsLongEntries() {
@@ -72,6 +147,25 @@ class DiaryPreviewTest {
         assertFalse(summary.isLineEllipsized(0))
         assertEquals(2, layout(long).lineCount)
         ui.onNodeWithText("›", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun lunchSummaryKeepsTheNextHeadingTogetherWithoutListMarkers() {
+        val note = "## 午餐记录\n糙米饭配鸡胸肉，提前分好份量。\n\n**下次安排**\n- 热身 10 分钟\n- 记录组间时间"
+        val summary = "午餐记录 糙米饭配鸡胸肉，提前分好份量。 下次安排 热身 10 分钟 记录组间时间"
+        val row = json("writtenAt" to "2026-12-24T11:18", "title" to "午餐记录", "preview" to note)
+        ui.setContent {
+            FitTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                    Glass(Modifier.requiredWidth(393.dp).padding(horizontal = PageGutter), verticalInset = 10.dp) {
+                        DiaryListRow(row, false, false, {}, {})
+                    }
+                }
+            }
+        }
+        val lines = layout(summary)
+        assertEquals(2, lines.lineCount)
+        assertEquals(summary.indexOf("下次安排"), lines.getLineStart(1))
+        assertFalse(lines.isLineEllipsized(1))
     }
 
     @Test fun retryRendersUncroppedRoundedPhotoAndOpensViewer() {

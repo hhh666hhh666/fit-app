@@ -89,7 +89,8 @@ internal fun parseDiary(source:String, rich:Boolean=true):List<MdBlock> = buildL
                 add(MdBlock("text","$n. "+line.drop(number.value.length)))
                 ordered=n+1
             }
-            bullet.containsMatchIn(line) -> add(MdBlock("text","• "+line.drop(2)))
+            bullet.containsMatchIn(line) -> add(if (rich) MdBlock("bullet", line.drop(2))
+                else MdBlock("text", "• " + line.drop(2)))
             else -> add(MdBlock("text",line))
         }
     }
@@ -259,6 +260,10 @@ internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentG
     }
     if(error) Chip("引用加载失败，点此重试") { attempt++ }
     for ((index, block) in doc.withIndex()) {
+        if (diary && (index > 0 || error)) {
+            val sameList = block.kind == "bullet" && doc.getOrNull(index - 1)?.kind == "bullet"
+            Spacer(Modifier.height(if (sameList) 4.dp else 13.dp))
+        }
         when(block.kind) {
             "line" -> HorizontalDivider(color=LineColor)
             "code" -> SelectionContainer {
@@ -309,15 +314,25 @@ internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentG
                 val lineHeight = if (diary) size * (if (head) 1.35f else 1.7f) else size + 8f
                 val style=TextStyle(color=if(quote) Muted else Ink,fontSize=size.sp,lineHeight=lineHeight.sp,
                     lineHeightStyle = if (diary) diaryLineHeightStyle else null,
-                    fontWeight=if(head) FontWeight.Bold else FontWeight.Normal)
+                    fontWeight = when {
+                        diary && head -> FontWeight.Black
+                        head -> FontWeight.Bold
+                        else -> FontWeight.Normal
+                    })
                 val mod=if(quote) Modifier.fillMaxWidth().background(Wash).padding(10.dp) else Modifier.fillMaxWidth()
-                if(marked.getStringAnnotations("copy",0,marked.length).isEmpty()) Text(marked,mod,style=style)
-                else ClickableText(marked,mod,style=style) { pos ->
-                    marked.getStringAnnotations("copy",pos,pos).firstOrNull()?.let {
-                        clipboard.setText(AnnotatedString(it.item))
-                        app.toast("链接已复制")
+                val body: @Composable () -> Unit = {
+                    if(marked.getStringAnnotations("copy",0,marked.length).isEmpty()) Text(marked,mod,style=style)
+                    else ClickableText(marked,mod,style=style) { pos ->
+                        marked.getStringAnnotations("copy",pos,pos).firstOrNull()?.let {
+                            clipboard.setText(AnnotatedString(it.item))
+                            app.toast("链接已复制")
+                        }
                     }
                 }
+                if (block.kind == "bullet") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("•", style = style.copy(color = Muted))
+                    body()
+                } else body()
             }
         }
     }

@@ -6,11 +6,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,8 +77,7 @@ internal fun DiaryList(app:FitApp) {
     val holder = rememberSaveableStateHolder()
     @Composable
     fun records() {
-        Page(app, "日记", showHeader = false, restoreList = true) {
-            if (!selecting) PageAction(if (resume) "继续写" else "写一篇") { app.go("diary-entry") }
+        DiaryListBody(app, selecting, resume, onWrite = { app.go("diary-entry") }) {
             if (!selecting && resume) Glass(onClick = { app.go("diary-entry") }) {
                 Label("继续上次未保存的日记  ›", color = Accent, bold = true)
             }
@@ -104,7 +106,7 @@ internal fun DiaryList(app:FitApp) {
                     val written=LocalDate.parse(day)
                     val year=if(written.year!=app.day.year)"${written.year}年" else ""
                     Label(year+written.calendarLabel()+" 周${WEEKDAYS[written.dayOfWeek.value-1]}",color=Muted,size=13,bold=true)
-                    Glass {
+                    Glass(verticalInset = 10.dp) {
                         entries.forEachIndexed { index,row ->
                             val id=row.getLong("id")
                             val toggle = { selecting = true; selected = selected.toggleScope(setOf(id)) }
@@ -122,21 +124,21 @@ internal fun DiaryList(app:FitApp) {
                 Line(Modifier.heightIn(min = 54.dp)) {
                     Row(Modifier.glassFrame(CircleShape, FloatFrost),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Label("‹", Modifier.semantics { contentDescription = "上个月" }
+                        FitIcon(Glyph.ChevronRight, Ink, Modifier.semantics { contentDescription = "上个月" }
                             .clickable { date=month.minusMonths(1).toString() }
-                            .padding(horizontal=14.dp, vertical=7.dp), size=18)
+                            .padding(10.dp).size(18.dp).scale(scaleX = -1f, scaleY = 1f))
                         Num("${month.year}年${month.monthValue}月",size=14)
                         val canAdvance = month < now
-                        Label("›", Modifier.semantics { contentDescription = "下个月" }
+                        FitIcon(Glyph.ChevronRight, if (canAdvance) Ink else Muted.copy(alpha = .48f),
+                            Modifier.semantics { contentDescription = "下个月" }
                             .clickable(enabled = canAdvance) { date=month.plusMonths(1).toString() }
-                            .padding(horizontal=14.dp, vertical=7.dp), size=18,
-                            color=if(canAdvance) Ink else Muted.copy(alpha=.48f))
+                            .padding(10.dp).size(18.dp))
                     }
                 }
             }
         }
         Box(Modifier.padding(horizontal = PageGutter).padding(bottom = 10.dp)) {
-            LibrarySearch(q, "搜索全部日记") { value ->
+            LibrarySearch(q, "搜索全部日记", softHint = true, iconGap = 5.dp) { value ->
                 if (value != q) { q = value; cancelSelection() }
             }
         }
@@ -183,6 +185,17 @@ internal fun DiaryList(app:FitApp) {
 }
 
 @Composable
+internal fun DiaryListBody(
+    app: FitApp, selecting: Boolean, resume: Boolean, onWrite: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    FloatingListPage(
+        app, "日记", selecting, if (resume) "继续写" else "写一篇",
+        Icons.Outlined.Edit, onWrite, showHeader = false, content = content
+    )
+}
+
+@Composable
 internal fun DiaryDeletePicturesOption(checked: Boolean, onChange: (Boolean) -> Unit) {
     Line(Modifier.fillMaxWidth().toggleable(
         value = checked, role = Role.Checkbox, onValueChange = onChange
@@ -207,7 +220,8 @@ internal fun DiaryListRow(row: Obj, selecting: Boolean, selected: Boolean, toggl
             val preview = plainTitle(row.str("preview"))
             if (title.isNotBlank()) Label(title, bold = true)
             if (preview.isNotBlank() || title.isBlank()) Text(preview.ifBlank { "查看日记" },
-                color = Muted, fontSize = 13.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                color = Ink.copy(alpha = .87f), fontSize = 13.5.sp, lineHeight = 20.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
