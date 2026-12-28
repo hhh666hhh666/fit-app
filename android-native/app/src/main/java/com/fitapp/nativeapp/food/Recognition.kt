@@ -2,13 +2,13 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -16,9 +16,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -315,32 +315,31 @@ private fun StatusBadge(
     neutral: Boolean = false,
     warning: Boolean = false
 ) {
-    val bg = when {
-        fail -> MealTints[3]
-        warning -> Wash
-        else -> Tint
-    }
+    val bg = if (fail || warning) Wash else Tint
     val fg = when {
-        fail -> lerp(Danger, Ink, 0.18f)
+        fail -> Danger
         warning -> Deep
         neutral -> Ink
         else -> Teal
     }
-    val frame = if (fail) Modifier.border(0.8.dp, Danger.copy(alpha = 0.28f), CircleShape) else Modifier
     Text(
         text = text,
         modifier = Modifier
             .clip(CircleShape)
             .background(bg)
-            .then(frame)
-            .padding(horizontal = if (fail) 8.dp else 7.dp, vertical = 2.dp),
+            .padding(horizontal = 7.dp, vertical = 2.dp),
         color = fg,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        fontWeight = if (fail) FontWeight.Bold else FontWeight.Normal,
+        fontWeight = FontWeight.Normal,
         maxLines = 1,
         softWrap = false
     )
+}
+
+@Composable
+private fun RecognitionLightRule() {
+    HorizontalDivider(thickness = .5.dp, color = LineColor.copy(alpha = .05f))
 }
 
 @Composable
@@ -713,7 +712,7 @@ internal fun RecognitionDetailContent(
     onCopy: (String, String) -> Unit = { _, _ -> }
 ) {
     val success = log.optBoolean("success")
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (success) 12.dp else 8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         RecognitionDetailCards(log, id, success, onCopy)
     }
 }
@@ -726,12 +725,13 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
     val round = log.optWholeLong("round") ?: 1L
     val note = log.str("note")
     val tight = !success
+    val card = Modifier.testTag("recognition_detail_card")
     val cardInset = if (tight) 13.dp else CardInset
     val modelText = log.str("model").trim().ifBlank { "未记录" }
     val wrapModel = modelText.length > 24 || compactForm()
 
     // 结果
-    Glass(verticalInset = cardInset) {
+    Glass(card, verticalInset = cardInset) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -749,7 +749,8 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
         } else {
             log.str("errorMessage").ifBlank { if (legacy) "（旧记录没存失败原因）" else "（没有失败原因）" }
         }
-        Label(titleText, size = 18, color = if (success) Ink else Danger, bold = true)
+        if (success) Label(titleText, size = 18, bold = true)
+        else Text(titleText, color = Danger, style = FitType.sectionTitle, fontWeight = FontWeight.ExtraBold)
         Column(Modifier.fillMaxWidth()) {
             FoodRule()
             UsageRow("入口", detailKindLabel(kind), tight = tight)
@@ -773,9 +774,10 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
 
     // 模型与参数
     val endpoint = log.str("endpoint").substringBefore('?').substringBefore('#')
-    Glass(verticalInset = cardInset) {
-        Label("模型与参数", bold = true)
+    Glass(card, verticalInset = cardInset) {
+        Text("模型与参数", color = Ink, style = FitType.body, fontWeight = FontWeight.ExtraBold)
         Column(Modifier.fillMaxWidth()) {
+            RecognitionLightRule()
             UsageRow("模型", modelText, stacked = wrapModel, tight = tight)
             FoodRule()
             UsageRow("服务商", endpointHost(endpoint), tight = tight)
@@ -802,7 +804,7 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
     }
 
     // Token
-    Glass(verticalInset = cardInset) {
+    Glass(card, verticalInset = cardInset) {
         Label("Token", bold = true)
         Column(Modifier.fillMaxWidth()) {
             val tokenRows = log.recognitionTokens()
@@ -815,7 +817,7 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
     }
 
     // 价格
-    Glass(verticalInset = cardInset) {
+    Glass(card, verticalInset = cardInset) {
         val price = log.obj("price")
         Label("价格", bold = true)
         if (price.optBoolean("supported")) {
@@ -874,7 +876,7 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
     }
 
     // 耗时与图片
-    Glass(verticalInset = cardInset) {
+    Glass(card, verticalInset = cardInset) {
         Label("耗时与图片", bold = true)
         Column(Modifier.fillMaxWidth()) {
             UsageRow("耗时", detailDurationText(log), numeric = true, tight = tight)
@@ -894,7 +896,7 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
 
     // 服务商回执
     val upstreamId = log.str("upstreamId")
-    Glass(verticalInset = cardInset) {
+    Glass(card, verticalInset = cardInset) {
         Label("服务商回执", bold = true)
         Column(Modifier.fillMaxWidth()) {
             UsageRow("结束原因", finishReasonLabel(log.str("finishReason")), tight = tight)
@@ -913,7 +915,7 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
     // 模型原始输出
     val rawOutput = log.str("rawOutput")
     val prettyRaw = remember(rawOutput) { prettyJson(rawOutput) }
-    Glass {
+    Glass(card) {
         Line(Modifier.fillMaxWidth()) {
             Label(if (success) "模型原始输出" else "模型或服务商返回的原文", Modifier.weight(1f), bold = true)
             if (prettyRaw.isNotBlank()) {
@@ -958,7 +960,7 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
         val raw = log.str(key)
         var shown by rememberSaveable(id, key) { mutableStateOf(false) }
         val pretty = remember(raw, shown) { if (shown) prettyJson(raw) else raw }
-        Glass {
+        Glass(card) {
             Line(Modifier.fillMaxWidth()) {
                 Label(title, Modifier.weight(1f), bold = true)
                 if (pretty.isNotBlank()) {
@@ -1103,6 +1105,14 @@ private fun GroupSection(title: String, groups: List<Obj>, isKind: Boolean) {
     }
 }
 
+// 汇总接口也包含未收录的 DeepSeek 型号和缺少模型记录的请求，不能一概归因于其他模型。
+internal fun Obj.unpricedRecognitionNote(): String? {
+    val count = optWholeLong("unpricedRequests")?.takeIf { it > 0 } ?: return null
+    val amount = optWholeLong("unpricedTokens")?.takeIf { it >= 0 }
+        ?.let { "（${formatThousands(it)} token）" }.orEmpty()
+    return "另有 ${formatThousands(count)} 次${amount}无法按 DeepSeek 价目表估算，未计价。"
+}
+
 @Composable
 internal fun RecognitionStatsContent(
     stats: Obj,
@@ -1128,44 +1138,27 @@ internal fun RecognitionStatsContent(
             Label("高峰 ${stats.costLabel("peakCost")} · 空闲 ${stats.costLabel("offPeakCost")}", size = 13, color = Ink)
         }
         FoodRule()
+        @Composable fun totals(modifier: Modifier = Modifier) {
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                DisplayNum(stats.recognitionCount("totalTokens", "0"), size = 21)
+                Label("总 token", size = 12, color = Muted)
+            }
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                DisplayNum(stats.recognitionCount("requests", "0"), size = 21)
+                Label("次 · 成功 ${stats.recognitionCount("successes", "0")} · 失败 ${stats.recognitionCount("failures", "0")}",
+                    size = 12, color = Muted, bold = true)
+            }
+        }
         if (compact) {
             Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    DisplayNum(stats.recognitionCount("totalTokens", "0"), size = 21)
-                    Label("总 token", size = 12, color = Muted)
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    DisplayNum(stats.recognitionCount("requests", "0"), size = 21)
-                    Label(
-                        "次 · 成功 ${stats.recognitionCount("successes", "0")} · 失败 ${stats.recognitionCount("failures", "0")}",
-                        size = 12,
-                        color = Muted
-                    )
-                }
+                totals()
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    DisplayNum(stats.recognitionCount("totalTokens", "0"), size = 21)
-                    Label("总 token", size = 12, color = Muted)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    DisplayNum(stats.recognitionCount("requests", "0"), size = 21)
-                    Label(
-                        "次 · 成功 ${stats.recognitionCount("successes", "0")} · 失败 ${stats.recognitionCount("failures", "0")}",
-                        size = 12,
-                        color = Muted
-                    )
-                }
+                totals(Modifier.weight(1f))
             }
         }
-        if (unpricedRequests > 0L) {
-            Label(
-                "另有 ${formatThousands(unpricedRequests)} 次（${stats.recognitionCount("unpricedTokens", "0")} token）未计价。",
-                size = 12,
-                color = Muted
-            )
-        }
+        stats.unpricedRecognitionNote()?.let { Label(it, size = 12, color = Muted, bold = true) }
     }
 
     // token 构成
@@ -1182,13 +1175,13 @@ internal fun RecognitionStatsContent(
         }
         Column(Modifier.fillMaxWidth()) {
             UsageRow("输入 · 未命中缓存", missText, numeric = true)
-            FoodRule()
+            RecognitionLightRule()
             UsageRow("输入 · 缓存命中", stats.recognitionCount("cachedTokens"), numeric = true)
-            FoodRule()
+            RecognitionLightRule()
             UsageRow("输出", stats.recognitionCount("tokensOut"), numeric = true)
-            FoodRule()
+            RecognitionLightRule()
             UsageRow("其中思考", stats.recognitionCount("reasoningTokens"), indent = true, numeric = true)
-            FoodRule()
+            RecognitionLightRule()
             UsageRow("缓存命中率", cacheRateText, numeric = true)
         }
     }
@@ -1279,7 +1272,8 @@ internal fun RecognitionStats(app: FitApp, get: suspend (String) -> Any? = app::
     var range by rememberSaveable { mutableStateOf("all") }
     var metric by rememberSaveable { mutableStateOf("cost") }
     Page(app, "用量统计") {
-        Segments(ranges.map { it.second }, ranges.indexOfFirst { it.first == range }.coerceAtLeast(0), Modifier.fillMaxWidth()) {
+        Segments(ranges.map { it.second }, ranges.indexOfFirst { it.first == range }.coerceAtLeast(0),
+            Modifier.fillMaxWidth(), contrastSelection = true) {
             range = ranges[it].first
         }
         val requestedRange = range

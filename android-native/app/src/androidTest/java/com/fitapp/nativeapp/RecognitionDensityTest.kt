@@ -9,7 +9,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
@@ -48,6 +54,39 @@ class RecognitionDensityTest {
     private fun assertNoOverlap(aName: String, a: DpRect, bName: String, b: DpRect) {
         val separated = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top
         Assert.assertTrue("$aName ($a) overlaps $bName ($b)", separated)
+    }
+
+    private fun assertWeight(label: String, weight: FontWeight) {
+        val result = mutableListOf<TextLayoutResult>()
+        ui.onNodeWithText(label).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(result) }
+        Assert.assertEquals(label, weight, result.single().layoutInput.style.fontWeight)
+    }
+
+    @Test fun failureCardsHaveUniformGapsWithoutStretchingTokenRows() {
+        val reason = "模拟样本，无法辨识份量"
+        val log = json(
+            "success" to false, "kind" to "meal", "round" to 2, "errorMessage" to reason,
+            "model" to "local-demo", "tokensIn" to 650, "tokensOut" to 180, "cachedTokens" to 50
+        )
+        ui.setContent {
+            ReferenceTheme {
+                Column(Modifier.width(390.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    RecognitionDetailContent(log)
+                }
+            }
+        }
+        val cards = ui.onAllNodesWithTag("recognition_detail_card").assertCountEquals(9)
+        val bounds = (0 until 9).map { cards[it].getUnclippedBoundsInRoot() }
+        bounds.zipWithNext().forEachIndexed { index, (previous, next) ->
+            Assert.assertEquals("card gap after $index", 12f, (next.top - previous.bottom).value, .5f)
+        }
+        assertWeight(reason, FontWeight.ExtraBold)
+        assertWeight("模型与参数", FontWeight.ExtraBold)
+        val labels = listOf("输入", "其中命中缓存", "其中未命中", "输出", "其中思考", "合计")
+        labels.map { ui.onNodeWithText(it).getUnclippedBoundsInRoot() }.zipWithNext().forEach { (before, after) ->
+            val step = after.centerY() - before.centerY()
+            Assert.assertTrue("compact token step $step", step in 31f..35f)
+        }
     }
 
     @Test fun detailTokenRowsKeepReferenceCenterSpacing() {
@@ -145,6 +184,8 @@ class RecognitionDensityTest {
         )
         assertNoOverlap("totalTokens", totalTokens, "requests", requests)
 
+        assertWeight("次 · 成功 600 · 失败 78", FontWeight.Bold)
+        assertWeight("另有 178 次（2,345 token）无法按 DeepSeek 价目表估算，未计价。", FontWeight.Bold)
         val breakdownLabels = listOf("输入 · 未命中缓存", "输入 · 缓存命中", "输出", "其中思考", "缓存命中率")
         val breakdownValues = listOf("4,123", "6,766", "1,456", "321", "62.1%")
         val breakdownLabelBounds = breakdownLabels.map { ui.onNodeWithText(it).assertExists().getUnclippedBoundsInRoot() }

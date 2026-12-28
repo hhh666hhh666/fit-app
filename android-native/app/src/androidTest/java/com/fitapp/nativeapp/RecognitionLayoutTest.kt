@@ -315,7 +315,7 @@ class RecognitionLayoutTest {
         ui.onNodeWithText("12,000").assertIsDisplayed()
         ui.onNodeWithText("总 token").assertIsDisplayed()
         ui.onNodeWithText("次 · 成功 4 · 失败 1").assertIsDisplayed()
-        ui.onNodeWithText("另有 2 次（4,000 token）未计价。").assertIsDisplayed()
+        ui.onNodeWithText("另有 2 次（4,000 token）无法按 DeepSeek 价目表估算，未计价。").assertIsDisplayed()
 
         val r1 = ui.onNodeWithText("4,000").performScrollTo().getUnclippedBoundsInRoot().right
         val r2 = ui.onNodeWithText("60.0%").performScrollTo().getUnclippedBoundsInRoot().right
@@ -370,6 +370,7 @@ class RecognitionLayoutTest {
         }
         ui.onNodeWithText("¥0.00").assertDoesNotExist()
         ui.onNodeWithText("0 元").assertDoesNotExist()
+        ui.onNodeWithText("另有 2 次（1,500 token）无法按 DeepSeek 价目表估算，未计价。").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("750").performScrollTo().assertIsDisplayed()
         ui.onAllNodesWithText("未计价").assertCountEquals(2).onLast().performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("800 ms").performScrollTo().assertIsDisplayed()
