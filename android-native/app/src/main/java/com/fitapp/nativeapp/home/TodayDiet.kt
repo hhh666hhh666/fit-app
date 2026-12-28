@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -116,8 +117,13 @@ private fun Shortcuts(app: FitApp, roomyOverview: Boolean, onClick: (String) -> 
     val scope=rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // 第二页只有两项。给四字标题留整行宽度，不改第一页六个入口的位置。
-        val labelWidth = with(LocalDensity.current) { 51.sp.toDp() }
-        val columns = (maxWidth / labelWidth).toInt().coerceIn(2, 6)
+        // 大字号下 sp 非线性缩放，直接按实际字形算列宽。
+        val secondPageStyle = FitType.caption.copy(fontSize = 12.5.sp)
+        val measurer = rememberTextMeasurer()
+        val labelWidth = choices.drop(6).maxOf { (_, label) ->
+            measurer.measure(label, secondPageStyle, softWrap = false).size.width
+        } + with(LocalDensity.current) { 2.dp.roundToPx() }
+        val columns = (constraints.maxWidth / labelWidth).coerceIn(2, 6)
         HorizontalPager(state, Modifier.fillMaxWidth().heightIn(min = if (roomyOverview) 72.dp else 0.dp)) { page ->
             Row(Modifier.fillMaxWidth()) {
                 repeat(if (page == 0) 6 else columns) { i ->
@@ -138,7 +144,7 @@ private fun Shortcuts(app: FitApp, roomyOverview: Boolean, onClick: (String) -> 
                                 FitIcon(icons[index],ink,Modifier.size(22.dp))
                             }
                             if (page == 0) Label(label, size = 12)
-                            else Text(label, style = FitType.caption, fontSize = 12.5.sp, color = Ink)
+                            else Text(label, style = secondPageStyle, color = Ink)
                         }
                     }
                 }
