@@ -5,6 +5,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MeasurementReviewTest {
+    @Test fun slowPrefillCannotReplaceAnExistingMeasurementBeingEdited() {
+        val editor = BodyRecordEditor(adding = true)
+        val request = checkNotNull(editor.pending)
+        val saved = json("id" to 12, "weight" to 70, "note" to "继续编辑")
+        editor.edit(saved)
+        editor.prefill(request, json("weight" to 60))
+        assertSame(saved, editor.record)
+        assertNull(editor.pending)
+    }
+
+    @Test fun enteringManagementCancelsPrefillAndRejectsItAfterAnotherTap() {
+        val editor = BodyRecordEditor()
+        editor.add()
+        val first = checkNotNull(editor.pending)
+        editor.add()
+        assertSame(first, editor.pending)
+        editor.dismiss()
+        editor.prefill(first, json("weight" to 60))
+        assertNull(editor.record)
+        editor.add()
+        val second = checkNotNull(editor.pending)
+        editor.prefill(first, json("weight" to 60))
+        assertNull(editor.record)
+        assertSame(second, editor.pending)
+        val source = json("weight" to 70, "id" to 12, "note" to "旧记录", "date" to "2026-12-28T17:00")
+        editor.prefill(second, source)
+        val row = checkNotNull(editor.record)
+        assertEquals(70, row.getInt("weight"))
+        assertEquals("2026-12-28", row.str("prefilled"))
+        assertFalse(row.has("id") || row.has("note") || row.has("date"))
+        assertEquals(12, source.getInt("id"))
+        assertNull(editor.pending)
+    }
+
     @Test fun keepOnlyUntouchedPrefillsWhenWeightCleared() {
         val values = mapOf("weight" to "", "chest" to "97", "waist" to "77", "note" to "手填")
         val date = "2026-12-25"

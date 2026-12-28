@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -140,6 +141,44 @@ internal fun measuredDays(rows:List<Obj>,key:String):List<Pair<String,Float>> {
     }
 }
 
+internal class BodyRecordEditor(adding: Boolean = false) {
+    var pending by mutableStateOf(if (adding) Any() else null)
+        private set
+    var record by mutableStateOf<Obj?>(null)
+        private set
+
+    fun add() {
+        if (pending == null && record == null) pending = Any()
+    }
+
+    fun dismiss() {
+        pending = null
+        record = null
+    }
+
+    fun edit(row: Obj) {
+        pending = null
+        record = row
+    }
+
+    fun prefill(request: Any, source: Obj) {
+        // 切到已有记录或管理后，即使响应先于下一帧的协程取消到达，也不能再打开新增表单。
+        if (pending !== request) return
+        edit(Obj(source.toString()).apply {
+            put("prefilled", source.str("date").take(10))
+            remove("id")
+            remove("date")
+            remove("note")
+        })
+    }
+
+    companion object {
+        val saver = Saver<BodyRecordEditor, Boolean>(
+            save = { it.pending != null }, restore = { BodyRecordEditor(it) }
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BodyPage(app: FitApp, arg: String) {
@@ -147,8 +186,9 @@ internal fun BodyPage(app: FitApp, arg: String) {
     var selected by remember(app.userId) { mutableStateOf(setOf<Long>()) }
     var selecting by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
-    var new by rememberSaveable { mutableStateOf(arg == "new") }
-    var editor by remember { mutableStateOf<Obj?>(null) }
+    val editor = rememberSaveable(app.userId, arg, saver = BodyRecordEditor.saver) {
+        BodyRecordEditor(adding = arg == "new")
+    }
     var profile by remember { mutableStateOf<Obj?>(null) }
     var energy by remember { mutableStateOf<Obj?>(null) }
     val jin = app.pref("weightUnit", "jin") == "jin"
@@ -157,39 +197,43 @@ internal fun BodyPage(app: FitApp, arg: String) {
     var recordCount by remember(app.userId, app.revision) { mutableIntStateOf(-1) }
     fun leave() {
         if (deleting) return
+        editor.dismiss()
         if (selecting) { selecting=false; selected=emptySet() }
         else app.back()
     }
     BackHandler(selecting) { leave() }
     FloatingListPage(app, "身体档案", selecting, "记录今天的数据", Icons.Rounded.Add,
-        onAction = { new = true }, onBack = ::leave, actions = {
+        onAction = { if (!selecting) editor.add() }, onBack = ::leave, actions = {
         Chip(if (selecting) "取消" else "管理") {
             if (!deleting) {
+                editor.dismiss()
                 selected = emptySet()
                 selecting = !selecting
             }
         }
     }) {
         LoadLife(app, "profile", { app.get("/profile") as Obj }) { person ->
-            BodyProfileCard(person, onEdit = { profile = person }, onExplain = { energy = it })
+            BodyProfileCard(person, onEdit = {
+                editor.dismiss()
+                profile = person
+            }, onExplain = {
+                editor.dismiss()
+                energy = it
+            })
         }
         LoadLife(app, "body", { app.get("/body") as Obj }) { overview ->
             SideEffect { recordCount = overview.optInt("recordCount", -1) }
             BodyCards(overview, jin) { app.setPref("weightUnit", if (jin) "kg" else "jin") }
-            if (new) {
-                LaunchedEffect(app.userId) {
+            editor.pending?.let { request ->
+                val owner = app.userId
+                LaunchedEffect(owner, request) {
                     val last = try {
                         (app.get("/body/records?limit=20&offset=0") as Arr)
                             .objects().firstOrNull { !it.isNull("weight") }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) { null }
-                    val source=last ?: overview.obj("latest")
-                    editor = Obj(source.toString()).apply {
-                        put("prefilled",source.str("date").take(10))
-                        remove("id"); remove("date"); remove("note")
-                    }
-                    new = false
+                    if (app.userId == owner) editor.prefill(request, last ?: overview.obj("latest"))
                 }
             }
         }
@@ -216,11 +260,15 @@ internal fun BodyPage(app: FitApp, arg: String) {
                     val diff = displayMass(row.str("diff"), jin)
                     HorizontalDivider(color = LineColor)
                     Column(Modifier.fillMaxWidth().combinedClickable(onLongClick = {
-                        if (!deleting) { selecting = true; selected = selected + id }
+                        if (!deleting) {
+                            editor.dismiss()
+                            selecting = true
+                            selected = selected + id
+                        }
                     }, onClick = {
                         if (deleting) return@combinedClickable
                         if (selecting) selected = if (id in selected) selected - id else selected + id
-                        else editor = row
+                        else editor.edit(row)
                     }).padding(vertical = 8.dp)) {
                         Line {
                             if (selecting) Label(if (id in selected) "✓" else "○", color = Accent)
@@ -263,7 +311,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
             }
         }
     }
-    editor?.let { row -> BodyForm(app, row, jin, { editor = null }) { page = 0 } }
+    editor.record?.let { row -> BodyForm(app, row, jin, { editor.dismiss() }) { page = 0 } }
     if (delete) Confirm("删除 ${selected.size} 条测量记录？", "移入回收站，30 天内可恢复。", { delete = false }, "删除", true) {
         delete = false
         val ids = selected.toList()
@@ -529,14 +577,17 @@ private fun SeriesCard(overview: Obj, fields: Map<String,String>, jin: Boolean) 
                 color = Muted, size = 13)
         } else key(picked) {
             val tips = remember(values, labels, unit) { android.util.LruCache<Int, String>(365) }
-            Trend(values, Modifier.fillMaxWidth().padding(top = if (girth) 0.dp else 7.dp).height(180.dp),
+            // 图表和按钮右侧都对齐卡片外沿。留出圆钮加 6 dp 间距，滚动时不改变查值坐标。
+            val actionSpace = 52.dp + 6.dp - CardInset
+            Trend(values, Modifier.fillMaxWidth().padding(top = if (girth) 0.dp else 7.dp, end = actionSpace).height(180.dp),
                 color = Ink, labels = labels, unit = unit, lineOnly = true, dottedGrid = !girth, tooltip = { i ->
                 tips[i] ?: run {
                     val date = LocalDate.parse(labels[i])
                     "${date.monthValue}/${date.dayOfMonth} · ${shown(i)}".also { tips.put(i, it) }
                 }
             })
-            Label("同一天${if (girth) "量" else "记"}多次取最小值 · 单指按住看数值 · 双指捏合缩放", color = Muted, size = 12)
+            Label("同一天${if (girth) "量" else "记"}多次取最小值 · 单指按住看数值 · 双指捏合缩放",
+                Modifier.padding(end = actionSpace), color = Muted, size = 12)
         }
     }
 }
