@@ -4,12 +4,23 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -159,23 +170,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
     }) {
         if (!selecting) PageAction("＋  记录今天的数据") { new = true }
         LoadLife(app, "profile", { app.get("/profile") as Obj }) { person ->
-            Glass {
-                Line {
-                    Label("个人档案", Modifier.weight(1f), bold = true)
-                    if (person.optBoolean("complete")) Chip("编辑") { profile = person }
-                }
-                if (person.optBoolean("complete")) {
-                    val sex = if (person.str("sex") == "female") "女" else "男"
-                    Label("$sex · ${person.str("age")} 岁 · ${person.str("heightCm")} cm · ${activity[person.str("activityLevel")].orEmpty()}")
-                    val info = person.obj("energy")
-                    if (info.optBoolean("complete")) {
-                        Line {
-                            DisplayNum("${info.str("totalKcal")} 大卡", Modifier.weight(1f))
-                            Chip("今日消耗怎么算") { energy = info }
-                        }
-                    } else Label("记录体重后可估算每日消耗", color = Muted)
-                } else EmptyBodyProfile { profile = person }
-            }
+            BodyProfileCard(person, onEdit = { profile = person }, onExplain = { energy = it })
         }
         LoadLife(app, "body", { app.get("/body") as Obj }) { overview ->
             SideEffect { recordCount = overview.optInt("recordCount", -1) }
@@ -319,6 +314,122 @@ internal fun EmptyBodyProfile(onEdit: () -> Unit) {
     }
 }
 
+private class BodyMetric(val label: String, value: String?, cm: Boolean = false) {
+    val text = buildAnnotatedString {
+        if (value.isNullOrBlank()) append("—") else {
+            append(value)
+            if (cm) withStyle(SpanStyle(color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)) {
+                append(" cm")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BodyMetrics(metrics: List<BodyMetric>, large: Boolean = false) {
+    val style = if (large) FitType.metric.copy(fontSize = 21.sp, lineHeight = 29.sp)
+        else FitType.number.copy(fontSize = 15.sp, lineHeight = 22.sp)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 3.dp)) {
+        // 一起测量数值和单位。任一列放不下时整行改成两列或单列，避免单独换行的 cm。
+        val cell = metrics.maxOf {
+            maxOf(measurer.measure(it.label, FitType.caption).size.width, measurer.measure(it.text, style).size.width)
+        }
+        val gap = with(LocalDensity.current) { 2 * 9.dp.roundToPx() + 0.5.dp.roundToPx() }
+        val columns = when {
+            !compactForm() && cell * 4 + gap * 3 <= constraints.maxWidth -> 4
+            cell * 2 + gap <= constraints.maxWidth -> 2
+            else -> 1
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            metrics.chunked(columns).forEach { group ->
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    group.forEachIndexed { index, metric ->
+                        if (index > 0) VerticalDivider(Modifier.padding(horizontal = 9.dp), thickness = 0.5.dp, color = LineColor)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Label(metric.label, color = Muted, size = 12)
+                            Text(metric.text, color = Ink, style = style)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BodyProfileCard(person: Obj, onEdit: () -> Unit, onExplain: (Obj) -> Unit) {
+    val complete = person.optBoolean("complete")
+    Glass {
+        Line {
+            Label("个人档案", Modifier.weight(1f), bold = true)
+            if (complete) Chip("编辑", onClick = onEdit)
+        }
+        if (!complete) {
+            EmptyBodyProfile(onEdit)
+            return@Glass
+        }
+        val sex = when (person.str("sex")) {
+            "female" -> "女"
+            "male" -> "男"
+            else -> null
+        }
+        val height = person.str("heightCm").toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString()
+        BodyMetrics(listOf(
+            BodyMetric("性别", sex),
+            BodyMetric("年龄", person.str("age")),
+            BodyMetric("身高", height, cm = true),
+            BodyMetric("活动量", activity[person.str("activityLevel")])
+        ))
+        HorizontalDivider(Modifier.padding(vertical = 4.dp), thickness = 0.5.dp, color = LineColor)
+        val info = person.obj("energy")
+        if (info.optBoolean("complete")) {
+            @Composable fun calories(modifier: Modifier) {
+                Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DisplayNum(info.str("totalKcal"), Modifier.alignByBaseline(), size = 24)
+                    Label("大卡 · 今日消耗", Modifier.alignByBaseline(), size = 12, color = Muted)
+                }
+            }
+            if (compactForm()) {
+                calories(Modifier.fillMaxWidth())
+                Chip("怎么算的") { onExplain(info) }
+            } else Line {
+                calories(Modifier.weight(1f))
+                Chip("怎么算的") { onExplain(info) }
+            }
+        } else Label("记录体重后可估算每日消耗", color = Muted)
+    }
+}
+
+@Composable
+private fun BodyWeightReading(mass: String, unit: String, toggle: () -> Unit) {
+    val measurer = rememberTextMeasurer()
+    val action = if (unit == "斤") "切换至千克" else "切换至斤"
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val available = constraints.maxWidth - with(LocalDensity.current) { 28.dp.roundToPx() } -
+            measurer.measure(unit, FitType.body.copy(fontSize = 16.sp)).size.width
+        val size = (42 downTo 24 step 2).firstOrNull {
+            measurer.measure(mass, FitType.metric.copy(fontSize = it.sp), softWrap = false).size.width <= available
+        } ?: 24
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = toggle)
+                .semantics {
+                    contentDescription = action
+                    stateDescription = if (mass.isEmpty()) "还没有体重记录，当前单位$unit" else "$mass $unit"
+                },
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (mass.isEmpty()) Label("还没有体重记录", Modifier.weight(1f).alignByBaseline(), color = Muted, size = 13)
+            else DisplayNum(mass, Modifier.weight(1f, fill = false).alignByBaseline(), size = size)
+            Label(unit, Modifier.alignByBaseline(), size = 16, color = Muted)
+            Icon(Icons.Rounded.SwapHoriz, null, Modifier.size(16.dp).alignBy { it.measuredHeight }, tint = Muted)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BodyCards(overview: Obj, jin: Boolean, toggle: () -> Unit) {
     val unit = if (jin) "斤" else "kg"
@@ -330,31 +441,31 @@ internal fun BodyCards(overview: Obj, jin: Boolean, toggle: () -> Unit) {
         Line {
             Label("当前体重", Modifier.weight(1f), bold = true)
             if (overview.optBoolean("isLowest")) Label("阶段最低 · PR", size = 12, color = Accent)
-            Chip(if (jin) "切换至千克" else "切换至斤", onClick = toggle)
         }
-        if (mass.isEmpty()) Label("还没有体重记录", color = Muted, size = 13)
-        else {
-            Line {
-                DisplayNum(mass, size = 36)
-                Label(unit, size = 14, color = Muted)
-            }
+        BodyWeightReading(mass, unit, toggle)
+        if (mass.isNotEmpty()) {
             val date = latest.measurementDate()
             val difference = displayMass(overview.str("weekDiff"), jin)
-            Line {
-                Label(if (date.isEmpty()) "最近一次" else "$date · 最近一次",
-                    Modifier.weight(1f), color = Muted, size = 12)
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                maxItemsInEachRow = if (compactForm()) 1 else 2
+            ) {
+                Num(if (date.isEmpty()) "最近一次" else "$date · 最近一次", color = Muted, size = 12)
                 if (difference.isNotEmpty()) {
                     val sign = if (difference.toDouble() > 0) "+" else ""
-                    Label("较上周 $sign$difference $unit", color = Muted, size = 12)
+                    Num("较上周 $sign$difference $unit", size = 12)
                 }
             }
         }
         if (!fat.isNull("value")) {
-            HorizontalDivider(color = LineColor)
+            HorizontalDivider(Modifier.padding(vertical = 4.dp), thickness = 0.5.dp, color = LineColor)
+            val percent = fat.str("value").toBigDecimalOrNull()?.setScale(1, RoundingMode.HALF_UP)
             Line {
                 Label("体脂", size = 13, color = Muted)
-                Num("${fat.amount("value", 1)}%", Modifier.weight(1f), size = 17)
-                Label(fat.measurementDate(), color = Muted, size = 12)
+                Num(if (percent == null) "—" else "${percent.toPlainString()}%", Modifier.weight(1f), size = 17)
+                Num(fat.measurementDate(), color = Muted, size = 12)
             }
         }
     }
@@ -362,19 +473,15 @@ internal fun BodyCards(overview: Obj, jin: Boolean, toggle: () -> Unit) {
         Line {
             Label("基础围度", Modifier.weight(1f), bold = true)
             val measured = girth.measurementDate()
-            if (measured.isNotEmpty()) Label("$measured 测定", color = Muted, size = 12)
+            if (measured.isNotEmpty()) Num("$measured 测定", color = Muted, size = 12)
         }
         if (girths.keys.all { girth.isNull(it) }) {
             Label("还没有围度记录，「记录今天的数据」里可以一起量", color = Muted, size = 13)
-        } else girths.entries.chunked(if (compactForm()) 2 else 4).forEach { line ->
-            Line {
-                line.forEach { (key, name) ->
-                    Column(Modifier.weight(1f)) {
-                        Label(name, color = Muted, size = 12)
-                        Num(if (girth.isNull(key)) "—" else "${girth.amount(key, 1)} cm", size = 14)
-                    }
-                }
-            }
+        } else {
+            BodyMetrics(girths.map { (key, name) ->
+                val value = if (girth.isNull(key)) null else girth.amount(key, 1)
+                BodyMetric(name, value, cm = true)
+            }, large = true)
         }
     }
     SeriesCard(overview, mapOf("weight" to "体重", "bodyFat" to "体脂"), jin)
@@ -410,19 +517,19 @@ private fun SeriesCard(overview: Obj, fields: Map<String,String>, jin: Boolean) 
             } else Segments(names, selected, Modifier.fillMaxWidth()) { picked = fields.keys.elementAt(it) }
         } else {
             Line {
-                Segments(names, selected) { picked = fields.keys.elementAt(it) }
+                Segments(names, selected, contrastSelection = true) { picked = fields.keys.elementAt(it) }
                 Spacer(Modifier.weight(1f))
-                if (!compactForm()) Label(range, size = 12, color = Muted)
+                if (!compactForm()) Num(range, size = 12, color = Muted)
             }
-            if (compactForm() && range.isNotEmpty()) Label(range, size = 12, color = Muted)
+            if (compactForm() && range.isNotEmpty()) Num(range, size = 12, color = Muted)
         }
         if (values.size < 2) {
             Label(if (girth) "这个部位再量一次，就能看到趋势线" else "再记一次${fields[picked]}，就能看到趋势线",
                 color = Muted, size = 13)
         } else key(picked) {
             val tips = remember(values, labels, unit) { android.util.LruCache<Int, String>(365) }
-            Trend(values, Modifier.fillMaxWidth().height(180.dp), color = Ink, labels = labels,
-                unit = unit, lineOnly = true, tooltip = { i ->
+            Trend(values, Modifier.fillMaxWidth().padding(top = if (girth) 0.dp else 7.dp).height(180.dp),
+                color = Ink, labels = labels, unit = unit, lineOnly = true, dottedGrid = !girth, tooltip = { i ->
                 tips[i] ?: run {
                     val date = LocalDate.parse(labels[i])
                     "${date.monthValue}/${date.dayOfMonth} · ${shown(i)}".also { tips.put(i, it) }

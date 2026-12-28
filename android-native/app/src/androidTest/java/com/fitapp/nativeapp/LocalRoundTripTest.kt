@@ -1211,7 +1211,7 @@ class LocalRoundTripTest : LocalAccountFixture() {
         ui.onNode(hasSetTextAction() and hasText("70.00")).performTextReplacement("69")
         ui.onNodeWithText("保存").performScrollTo().performClick()
         waitForLabel("69.00 kg")
-        ui.onNodeWithText("切换至斤").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("切换至斤").performScrollTo().performClick()
         waitForLabel("138.0 斤")
         ui.onNodeWithText("管理").performClick()
         ui.onNodeWithText("全选本页").assertIsDisplayed().performClick()

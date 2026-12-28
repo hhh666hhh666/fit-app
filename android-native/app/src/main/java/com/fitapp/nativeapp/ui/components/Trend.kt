@@ -118,7 +118,7 @@ fun Trend(
     values: List<Float>, modifier: Modifier = Modifier, color: Color = Accent,
     labels: List<String> = emptyList(), unit: String = "", target: Float? = null, zeroBased: Boolean = false,
     inlineHint: Boolean = true, lineOnly: Boolean = false, breakOnMissing: Boolean = false,
-    fractional: Boolean = false, tooltip: ((Int) -> String)? = null
+    fractional: Boolean = false, dottedGrid: Boolean = false, tooltip: ((Int) -> String)? = null
 ) {
     if(values.none { it.isFinite() }){ Label("暂无记录",modifier,color=Muted); return }
     val readouts = remember(values, unit) { TrendReadouts(values, unit) }
@@ -234,9 +234,11 @@ fun Trend(
                 )
                 .graphicsLayer()) {
                 val lines=if(range>0f) 4 else 1
+                val grid = if (dottedGrid)
+                    PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 2.dp.toPx())) else null
                 repeat(lines) {
                     val y=if(lines==1) size.height/2 else size.height*it/(lines-1)
-                    drawLine(LineColor,Offset(0f,y),Offset(size.width,y),1.dp.toPx())
+                    drawLine(LineColor, Offset(0f,y), Offset(size.width,y), 1.dp.toPx(), pathEffect = grid)
                 }
                 if (goal != null && goal > low && goal < high) {
                     val y = size.height * (1f - (goal - low) / range)
