@@ -7,12 +7,21 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -128,7 +137,8 @@ internal fun PlanForm(
             if (delete != null && registerDelete == null) Label("删除计划", Modifier.clickable(enabled = !saving) { removing = true }
                 .padding(10.dp), size = 13, color = Danger)
         }
-        Field(name, { name = it.take(if (live) 64 else 32) }, if (live) "本次训练名称" else "计划名称", Modifier.fillMaxWidth())
+        Field(name, { name = it.take(if (live) 64 else 32) }, if (live) "本次训练名称" else "计划名称",
+            Modifier.fillMaxWidth(), bold = !live)
         if (!live) Label("${rows.size} 个动作 · 共 ${rows.sumOf { it.sets.size }} 组", size = 13, color = Muted)
         if (live) Label("仅调整这次训练，已完成组和原计划不变。", size = 13, color = Muted)
     }
@@ -151,18 +161,30 @@ internal fun PlanForm(
                 Label("按顺序执行 · 点一行调整", size = 13, color = Muted)
             }
             val linked = rows.mapNotNull { it.circuit }.distinct().size
-            if (rows.any { !it.cardio }) Chip(if (linked == 0) "循环组" else "循环组  $linked") {
-                focus.clearFocus()
-                grouping = true
+            if (rows.any { !it.cardio }) {
+                val groupLabel = if (linked == 0) "循环组" else "循环组  $linked"
+                val editGroups = {
+                    focus.clearFocus()
+                    grouping = true
+                }
+                if (live) Chip(groupLabel, onClick = editGroups)
+                else PlanToolButton(onClick = editGroups) {
+                    FitIcon(Glyph.Adjust, Muted, Modifier.size(14.dp))
+                    Label(groupLabel, size = 13)
+                }
             }
         }
         if (rows.isEmpty()) {
             Label(if (live) "请至少保留一个动作才能应用。" else "填写计划名称并添加至少一个动作后即可保存。",
                 size = 13, color = Muted)
         }
-        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .border(1.dp, if (rows.isEmpty()) Accent else LineColor, FormRound)
-            .clip(FormRound).clickable { openPicker(-1) }, contentAlignment = Alignment.Center) {
+        val addFrame = when {
+            rows.isEmpty() -> Modifier.border(1.dp, Accent, FormRound)
+            live -> Modifier.border(1.dp, LineColor, FormRound)
+            else -> Modifier.padding(top = 9.dp).planAddOutline()
+        }
+        Box(Modifier.fillMaxWidth().then(addFrame).heightIn(min = 48.dp)
+            .clip(FormRound).clickable(role = Role.Button) { openPicker(-1) }, contentAlignment = Alignment.Center) {
             Label(if (rows.isEmpty()) "从动作库添加第一个动作" else "＋ 添加动作",
                 color = if (rows.isEmpty()) Deep else Muted, size = 14, bold = rows.isEmpty())
         }
@@ -171,6 +193,7 @@ internal fun PlanForm(
             Chip("重新编号") { rows = rows.renumber() }
         }
         rows.take(if (expanded) rows.size else 3).forEachIndexed { i, move ->
+            if (!live && i > 0) HorizontalDivider(thickness = .5.dp, color = LineColor)
             key(move.id, i) {
                 val requester = remember { BringIntoViewRequester() }
                 LaunchedEffect(locate) {
@@ -215,9 +238,18 @@ internal fun PlanForm(
                 }
             }
         }
-        if (rows.size > 3) Chip(if (expanded) "收起" else "展开全部 ${rows.size} 个动作", modifier = Modifier.fillMaxWidth()) {
-            expanded = !expanded
-            if (!expanded && edit >= 3) edit = -1
+        if (rows.size > 3) {
+            val text = if (expanded) "收起" else "展开全部 ${rows.size} 个动作"
+            val toggle: () -> Unit = {
+                expanded = !expanded
+                if (!expanded && edit >= 3) edit = -1
+            }
+            if (live) Chip(text, modifier = Modifier.fillMaxWidth(), onClick = toggle)
+            else PlanToolButton(Modifier.fillMaxWidth(), toggle) {
+                Label(text, size = 13)
+                Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null, modifier = Modifier.size(16.dp), tint = Muted)
+            }
         }
     }
     if (error.isNotEmpty()) Label(error, color = Danger)
@@ -268,6 +300,22 @@ internal fun PlanForm(
     }
 }
 
+@Composable
+private fun PlanToolButton(
+    modifier: Modifier = Modifier, onClick: () -> Unit, content: @Composable RowScope.() -> Unit
+) {
+    Row(modifier.clip(CircleShape).background(Tint).clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically, content = content)
+}
+
+private fun Modifier.planAddOutline() = clip(FormRound).drawWithCache {
+    val frame = FormRound.createOutline(size, layoutDirection, this)
+    val stroke = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.5.dp.toPx(), 1.dp.toPx())))
+    onDrawBehind { drawOutline(frame, Muted.copy(alpha = .45f), style = stroke) }
+}
+
 private val targetUnitSpace = Regex(" (?=组|次|层|kg)")
 
 @Composable
@@ -276,7 +324,7 @@ internal fun PlanMoveSummary(index: Int, move: Move, live: Boolean, onClick: () 
     val row = Modifier.fillMaxWidth().clickable(onClick = onClick)
     val targets = move.targets()
     @Composable fun RowScope.heading() {
-        Num((index + 1).toString(), color = Muted, size = 13)
+        Num((index + 1).toString(), Modifier.padding(end = if (live) 0.dp else 6.dp), color = Muted, size = 13)
         Column(Modifier.weight(1f).padding(vertical = if (live) 12.dp else 0.dp)) {
             Label(move.name, bold = true, size = 14)
             Label(move.muscleLabel, size = 12, color = Muted)
@@ -297,18 +345,19 @@ internal fun PlanMoveSummary(index: Int, move: Move, live: Boolean, onClick: () 
     // Keep each unit with its value and allow long per-set sequences to wrap after a slash.
     val summary = (if (compact) targets else targets.removePrefix("目标 "))
         .replace(targetUnitSpace, "\u00a0").replace("/", "/\u200b")
-    Layout(modifier = row.padding(vertical = 12.dp), content = {
+    Layout(modifier = row.heightIn(min = 48.dp).padding(vertical = 8.dp), content = {
         Line { heading() }
         Label(summary, size = 12, color = if (compact) Muted else Ink)
     }) { (leading, target), constraints ->
-        val available = constraints.copy(minWidth = 0)
+        val available = constraints.copy(minWidth = 0, minHeight = 0)
         val detail = target.measure(available)
         val width = constraints.maxWidth
         val gap = 8.dp.roundToPx()
         val remaining = width - detail.width - gap
         val inline = !compact && remaining >= leading.maxIntrinsicWidth(constraints.maxHeight)
         val title = leading.measure(available.copy(maxWidth = if (inline) remaining else width))
-        val height = if (inline) maxOf(title.height, detail.height) else title.height + detail.height
+        val contentHeight = if (inline) maxOf(title.height, detail.height) else title.height + detail.height
+        val height = maxOf(contentHeight, constraints.minHeight)
         layout(width, height) {
             title.placeRelative(0, if (inline) (height - title.height) / 2 else 0)
             if (inline) detail.placeRelative(width - detail.width, (height - detail.height) / 2)

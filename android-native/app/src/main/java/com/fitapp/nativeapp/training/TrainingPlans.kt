@@ -77,11 +77,11 @@ internal fun TrainingWeek(app: FitApp) {
                             Text(name, fontSize = 14.sp, color = if (plan != null) Ink else Muted,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = Muted)
+                        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = LoginHint)
                     }
                 }
             }
-            Label("休息日不安排训练，清空后显示未安排。计划内容在「训练计划」里编辑。", note, color = Muted, size = 12)
+            Label("计划内容在「训练计划」里编辑", note, color = Muted, size = 12)
             if (setting in week.indices) {
                 val day = setting
                 fun change(id: Long?) {
@@ -138,6 +138,44 @@ internal class PlanStartGate {
         if (!owns(ticket)) return
         current = null
         saving = false
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TrainingPlanCard(plan: Obj, today: Boolean, onEdit: () -> Unit, onPreview: () -> Unit) {
+    Glass(onClick = onPreview) {
+        Line {
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Label(plan.str("name"), size = 17, bold = true)
+                if (today) Label("今天 · 建议", Modifier.align(Alignment.CenterVertically)
+                    .background(Wash, CircleShape).padding(horizontal = 7.dp, vertical = 1.dp),
+                    size = 11, color = Deep, bold = true)
+            }
+            Chip("编辑", onClick = onEdit)
+        }
+        val names = plan.arr("exerciseNames")
+        val count = plan.optInt("exerciseCount")
+        val remaining = (count - names.length()).takeIf { it > 0 }?.let { " +$it" }.orEmpty()
+        Label((0 until names.length()).joinToString(" · ") { names.optString(it) } + remaining,
+            color = Muted, size = 13)
+        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 2.dp),
+            thickness = .5.dp, color = LineColor)
+        val previous = plan.str("lastTrainedAt").takeIf(String::isNotBlank)?.let {
+            val date = it.take(10)
+            "上次 " + (runCatching { java.time.LocalDate.parse(date).calendarLabel() }.getOrNull() ?: date)
+        } ?: "还没练过"
+        val volume = when {
+            plan.isNull("lastVolume") -> ""
+            !plan.optBoolean("lastHasStrength") -> " · 容量 —"
+            else -> " · 容量 ${volumeText(plan.optDouble("lastVolume"))} kg"
+        }
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Label(previous, Modifier.align(Alignment.CenterVertically).padding(end = 8.dp), size = 12, color = Muted)
+            Label("$count 个动作$volume", size = 13, bold = true)
+        }
     }
 }
 
@@ -209,33 +247,9 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
             }
             plans.forEach { p ->
                 val id = p.getLong("id")
-                Glass(onClick = {
+                TrainingPlanCard(p, today == id, onEdit = { app.go("plan-edit", id) }) {
                     comparison = p.str("lastVolume").toDoubleOrNull()?.takeIf { it > 0 && p.optBoolean("lastHasStrength") }
                     preview = id
-                }) {
-                    Line {
-                        Label(p.str("name"), Modifier.weight(1f), size = 17, bold = true)
-                        if (today == id) Label("今天 · 建议", size = 12, color = Accent)
-                        Chip("编辑") { app.go("plan-edit", id) }
-                    }
-                    val names = p.arr("exerciseNames")
-                    val count = p.optInt("exerciseCount")
-                    val remaining = (count - names.length()).takeIf { it > 0 }?.let { " +$it" }.orEmpty()
-                    Label((0 until names.length()).joinToString(" · ") { names.optString(it) } + remaining,
-                        color = Muted, size = 13)
-                    val previous = p.str("lastTrainedAt").takeIf(String::isNotBlank)?.let {
-                        val date = it.take(10)
-                        "上次 " + (runCatching { java.time.LocalDate.parse(date).calendarLabel() }.getOrNull() ?: date)
-                    } ?: "还没练过"
-                    val volume = when {
-                        p.isNull("lastVolume") -> ""
-                        !p.optBoolean("lastHasStrength") -> " · 容量 —"
-                        else -> " · 容量 ${volumeText(p.optDouble("lastVolume"))} kg"
-                    }
-                    Line {
-                        Label(previous, Modifier.weight(1f), size = 12, color = Muted)
-                        Label("$count 个动作$volume", size = 13, bold = true)
-                    }
                 }
             }
             if (plans.isNotEmpty()) {
@@ -245,7 +259,7 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
         }
     }
     if (!starting) {
-        Page(app, "训练计划", actions = { Chip("＋ 新建") { app.go("plan-edit") } }) { choices() }
+        Page(app, "训练计划", actions = { TrainingCreateButton("新建") { app.go("plan-edit") } }) { choices() }
     }
     key(sheetVersion) {
         val pending = replacement
@@ -321,7 +335,7 @@ internal fun PlanBrowser(app: FitApp, initialId: Long, starting: Boolean) {
                 }
             }
         } else if (starting) {
-            Sheet("选择训练计划", { dismiss { app.back() } }) {
+            Sheet("选择训练计划", { dismiss { app.back() } }, compactClose = true) {
                 StartChoices(app, busy, { if (!gate.busy) free = true }) { item ->
                     request {
                         val id = item.getLong("id")

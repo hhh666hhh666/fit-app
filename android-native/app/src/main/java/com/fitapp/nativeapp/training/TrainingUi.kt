@@ -18,10 +18,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
@@ -79,7 +82,9 @@ internal fun TrainingStats(app: FitApp) {
     val periods = linkedMapOf("week" to "本周", "month" to "本月", "year" to "全年")
     var period by rememberSaveable { mutableStateOf("week") }
     Page(app, "统计", back = false, tabPage = true, actions = {
-        Segments(periods.values.toList(),periods.keys.indexOf(period), ripple = false) { period=periods.keys.elementAt(it) }
+        Segments(periods.values.toList(), periods.keys.indexOf(period), ripple = false, contrastSelection = true) {
+            period = periods.keys.elementAt(it)
+        }
     }) {
         TrainingLoad(app, period, { readTrainingStats(app.get("/stats?period=$period")) }) { data ->
             val minutes = workoutMinutes(data.durationSec)
@@ -189,6 +194,22 @@ internal fun ExercisePicker(
 }
 
 @Composable
+internal fun TrainingCreateButton(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.glassFrame(CircleShape, FloatFrost).heightIn(min = 40.dp)
+            .padding(horizontal = 15.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+            Text(buildAnnotatedString {
+                withStyle(SpanStyle(fontSize = 16.sp)) { append("＋") }
+                append(" $label")
+            }, color = Ink, style = FitType.body, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
 internal fun ExerciseLibrary(app: FitApp) {
     var adding by rememberSaveable { mutableStateOf(false) }
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -196,7 +217,7 @@ internal fun ExerciseLibrary(app: FitApp) {
     val selecting = remember(app.userId) { mutableStateOf(false) }
     Page(app, "动作库", headerGap = 6.dp, restoreList = true, actions = {
         if (selecting.value) Chip("取消") { dispatcher?.onBackPressed() }
-        else Chip("＋ 新增") { adding = true }
+        else TrainingCreateButton("新增") { adding = true }
     }, onBack = { dispatcher?.onBackPressed() ?: app.back() }) {
         ExerciseList(app, filter = muscle, multiMode = selecting)
     }
@@ -244,6 +265,27 @@ internal fun initialMuscle(source: Obj?, filter: String): String =
 private const val ExerciseBatch = 60
 
 @Composable
+internal fun MuscleFilters(counts: Map<String, Int>, selected: String, change: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().glassFrame(CircleShape).padding(4.dp)
+        .horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        (mapOf("" to "全部") + muscleNames).forEach { (key, name) ->
+            val active = selected == key
+            val count = counts[key] ?: 0
+            Text(buildAnnotatedString {
+                append(name)
+                if (count > 0) withStyle(FitType.detailNumber.toSpanStyle().copy(color = LoginHint)) {
+                    append(" $count")
+                }
+            }, Modifier.clip(CircleShape).background(if (active) Tint else Color.Transparent)
+                .selectable(active, role = Role.Tab) { if (!active) change(key) }
+                .padding(horizontal = 15.dp, vertical = 7.dp),
+                style = FitType.body, fontSize = 13.sp, lineHeight = 18.sp,
+                color = if (active) Ink else Muted, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+        }
+    }
+}
+
+@Composable
 private fun ExerciseList(
     app: FitApp, pick: ((Move) -> Unit)? = null, ordered: List<Move>? = null, existing: Set<Long> = emptySet(),
     filter: MutableState<String> = rememberSaveable { mutableStateOf("") },
@@ -263,20 +305,12 @@ private fun ExerciseList(
     var copy by remember { mutableStateOf<Obj?>(null) }
     var busy by remember { mutableStateOf(false) }
     BackHandler(selecting) { if (!busy) cancelSelection() }
-    LibrarySearch(search, "搜索动作（中英文都行）") { search = it; limit = ExerciseBatch }
+    LibrarySearch(search, "搜索动作（中英文都行）", softHint = true) { search = it; limit = ExerciseBatch }
     TrainingLoad(app, "exercises", { (app.get("/exercises") as Arr).objects() }) { all ->
         val counts = remember(all) { all.groupingBy { it.str("muscle") }.eachCount() }
-        Row(Modifier.fillMaxWidth().glassFrame(CircleShape).padding(4.dp)
-            .horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-            (mapOf("" to "全部") + muscleNames).forEach { (k, v) ->
-                val count = counts[k] ?: 0
-                val active = muscle == k
-                Label(if (count > 0) "$v $count" else v,
-                    Modifier.clip(CircleShape).background(if (active) Surface else androidx.compose.ui.graphics.Color.Transparent)
-                        .selectable(active, role = Role.Tab) { if (muscle != k) { muscle = k; limit = ExerciseBatch } }
-                        .padding(horizontal = 13.dp, vertical = 7.dp),
-                    size = 13, color = if (active) Ink else Muted, bold = active)
-            }
+        MuscleFilters(counts, muscle) {
+            muscle = it
+            limit = ExerciseBatch
         }
         if (pick != null) Chip("＋ 新建自定义动作") { adding = true }
         val matches = remember(all, muscle, search) {
@@ -312,8 +346,7 @@ private fun ExerciseList(
             }
         }
         Glass(verticalInset = 11.dp) {
-            val gap = if (pick == null && matches.isNotEmpty()) 9.dp else 0.dp
-            Line(Modifier.fillMaxWidth().padding(bottom = gap)) {
+            Line(Modifier.fillMaxWidth()) {
                 Label("${muscleNames[muscle] ?: "全部"} · ${matches.size} 个", size = 13, color = Muted)
                 Spacer(Modifier.weight(1f))
                 if (ordered != null) Label("按选择顺序添加", size = 12, color = Muted)
@@ -333,7 +366,7 @@ private fun ExerciseList(
                 }
             }
             matches.take(limit).forEachIndexed { index, e ->
-                if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
+                if (index > 0 || pick == null) HorizontalDivider(thickness = .5.dp, color = LineColor)
                 val id = e.getLong("id")
                 val archived = e.optBoolean("archived")
                 val order = ordered?.indexOfFirst { it.id == id } ?: -1
@@ -399,7 +432,7 @@ private fun ExerciseList(
 
 @Composable
 internal fun ExerciseInfo(app: FitApp, id: Long) {
-    Page(app, "动作详情") {
+    Page(app, "动作详情", insetBack = true) {
         TrainingLoad(app, id, {
             try {
                 ExerciseResult(app.get("/exercises/$id") as Obj)

@@ -1,16 +1,23 @@
 package com.fitapp.nativeapp
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -27,6 +34,60 @@ class TrainingUiTest {
     }
 
     private fun field(text: String) = compose.onNode(hasSetTextAction() and hasText(text))
+
+    @Test fun muscleFiltersKeepOneSelectionAndReachTheLastTab() {
+        var selected by mutableStateOf("")
+        var created = 0
+        render {
+            Column(Modifier.requiredWidth(260.dp)) {
+                TrainingCreateButton("新增") { created++ }
+                MuscleFilters(mapOf("chest" to 11, "cardio" to 2), selected) { selected = it }
+            }
+        }
+        compose.onNodeWithText("＋ 新增").assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("全部").assertIsSelected()
+        compose.onNodeWithText("胸 11").performClick().assertIsSelected()
+        compose.onNodeWithText("有氧 2").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
+        compose.onNodeWithText("胸 11").assertIsNotSelected()
+        compose.onNodeWithText("全部").performScrollTo().assertIsNotSelected().performClick().assertIsSelected()
+        compose.runOnIdle {
+            assertEquals("", selected)
+            assertEquals(1, created)
+        }
+    }
+
+    @Test fun todayBadgeDoesNotCrowdPlanOrStealEditOnNarrowLargeText() {
+        val title = "胸肩推举和背部力量循环"
+        val plan = json("name" to title, "exerciseNames" to listOf("杠铃卧推", "引体向上"),
+            "exerciseCount" to 4, "lastTrainedAt" to "2026-12-28", "lastHasStrength" to true,
+            "lastVolume" to 390)
+        var edits = 0
+        var previews = 0
+        render {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                Column(Modifier.requiredWidth(260.dp)) {
+                    TrainingPlanCard(plan, today = true, onEdit = { edits++ }) { previews++ }
+                }
+            }
+        }
+        fun bounds(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).run {
+            val layout = mutableListOf<TextLayoutResult>()
+            performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            assertTextFits(text, layout.single())
+            getUnclippedBoundsInRoot()
+        }
+        val badge = bounds("今天 · 建议")
+        assertTrue(bounds(title).bottom <= badge.top)
+        assertTrue(badge.right <= bounds("编辑").left)
+        assertTrue(bounds("上次 12月28日").bottom <= bounds("4 个动作 · 容量 390 kg").top)
+        compose.onNodeWithText("编辑").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(1, edits)
+            assertEquals(0, previews)
+        }
+        compose.onNodeWithText(title).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, previews) }
+    }
 
     @Test fun cancellingPlanDeletionPreservesTheEdit() {
         var deletes = 0
@@ -107,6 +168,10 @@ class TrainingUiTest {
         }
         var saved: List<Move>? = null
         render { app -> PlanForm(app, "计划", source, false) { _, moves -> saved = moves } }
+        compose.onNodeWithText("深蹲").assertDoesNotExist()
+        compose.onNodeWithText("展开全部 4 个动作").performScrollTo().performClick()
+        compose.onNodeWithText("深蹲").assertExists()
+        compose.onNodeWithText("收起").performScrollTo().performClick()
         compose.onNodeWithText("深蹲").assertDoesNotExist()
         compose.onNodeWithText("展开全部 4 个动作").performScrollTo().performClick()
         compose.onNodeWithText("深蹲").performScrollTo().performClick()
