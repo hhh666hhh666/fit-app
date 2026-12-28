@@ -3,6 +3,7 @@ package com.fitapp.nativeapp
 import android.graphics.Bitmap
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -728,7 +729,7 @@ class LocalRoundTripTest : LocalAccountFixture() {
     @Test fun agentGuideRemainsReachableWithoutGeneratingACredential() = fixture {
         main { go("agent") }
         waitForLabel("还没有令牌")
-        ui.onNodeWithText("刷新").performClick()
+        ui.onNodeWithText("刷新").assertDoesNotExist()
         waitForLabel("接口文档")
         ui.onNodeWithText("复制全文").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("鉴权").performScrollTo().assertIsDisplayed()
@@ -756,6 +757,8 @@ class LocalRoundTripTest : LocalAccountFixture() {
             main { back() }
             ui.waitUntil(15000) { ui.onAllNodesWithText("外部 agent").fetchSemanticsNodes().isEmpty() }
             main { go("agent") }
+            waitForLabel("吊销")
+            ui.onNodeWithText("刷新").performScrollTo().performClick()
             waitForLabel("吊销")
             ui.onNodeWithText("复制令牌").assertDoesNotExist()
             ui.onNodeWithText("吊销").performScrollTo().performClick()
@@ -1102,12 +1105,16 @@ class LocalRoundTripTest : LocalAccountFixture() {
             flushWorkouts(app)
             val item = (get("/trash?types=session&limit=10&offset=0") as Arr).objects().single()
             go("trash")
-            "没结束的训练 · " + item.getString("title")
+            item.getString("title")
         }
         waitForLabel(label)
         ui.onNodeWithText(label).performScrollTo().performClick()
         waitForLabel("恢复")
-        ui.onNodeWithText("恢复").performClick()
+        val deleted = hasText("删除时间 ", substring = true)
+        ui.onNode(hasText("没结束的训练", substring = true) and hasAnySibling(deleted))
+            .performScrollTo().assertIsDisplayed()
+        ui.onNode(deleted).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("恢复").performScrollTo().assertIsDisplayed().performClick()
         waitForLabel("存在冲突项")
         ui.onNodeWithText("当前已有进行中的训练", substring = true).assertExists()
         ui.onNodeWithText("确认恢复").assertDoesNotExist()
@@ -1196,18 +1203,52 @@ class LocalRoundTripTest : LocalAccountFixture() {
         main { check(removed && uploads.isEmpty()) }
     }
 
-    @Test fun bodyPaginationAndBatchCancelKeepTheEditedWeight() = fixture {
+    @Test fun foldedDiaryActionLeavesLastEntryClearAndOpensTheEditor() = fixture {
         main {
+            repeat(12) { i ->
+                post("/diary", json("title" to "训练小结 ${i + 1}", "content" to "今天的训练按计划完成，记录组间休息和下次训练的安排。",
+                    "writtenAt" to day.minusDays(minOf(i, day.dayOfMonth - 1).toLong()).atStartOfDay().format(minuteFormat)))
+            }
+            go("diary")
+        }
+        waitForLabel("训练小结 1")
+        ui.onNodeWithText("写一篇").assertIsDisplayed().assertHasClickAction()
+        val last = ui.onAllNodes(hasText("训练小结 ", substring = true) and hasClickAction()).assertCountEquals(12).onLast()
+        last.performScrollTo()
+        val list = ui.onNode(hasScrollAction() and hasAnyDescendant(hasText("训练小结 1")))
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 1000f) }
+        val write = ui.onNodeWithContentDescription("写一篇").assertIsDisplayed().assertHasClickAction()
+        Assert.assertTrue(last.assertIsDisplayed().getUnclippedBoundsInRoot().bottom < write.getUnclippedBoundsInRoot().top)
+        capture("diary-folded")
+        write.performClick()
+        waitForLabel("写日记")
+    }
+
+    @Test fun bodyPaginationAndBatchCancelKeepTheEditedWeight() = fixture {
+        val latestDay = main {
             setPref("weightUnit", "kg")
+            put("/profile", json("sex" to "male", "birthDate" to day.minusYears(29).withDayOfYear(1).toString(),
+                "heightCm" to 178, "activityLevel" to "light"))
             val now = LocalDateTime.now().minusMinutes(1)
             for (i in 0..20) {
                 post("/body", measurement(mapOf("weight" to if (i == 0) "70" else "71",
+                    "bodyFat" to "17", "chest" to "97", "waist" to "77", "hip" to "93", "arm" to "34",
                     "note" to "合成测量-$i"), false, now.minusDays(i.toLong())))
             }
             go("body")
+            now.toLocalDate().toString()
         }
         waitForLabel("合成测量-0")
+        waitForLabel("基础围度")
+        waitForLabel("怎么算的")
         ui.onNodeWithText("记录今天的数据").assertIsDisplayed().assertHasClickAction()
+        capture("body-overview")
+        val scroll = ui.onNode(hasScrollAction() and hasAnyDescendant(hasText("基础围度")))
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, with(ui.density) { 72.dp.toPx() }) }
+        val plus = ui.onNodeWithContentDescription("记录今天的数据").assertIsDisplayed().assertHasClickAction()
+        val endDate = ui.onAllNodesWithText(latestDay).onFirst().getUnclippedBoundsInRoot()
+        Assert.assertTrue(endDate.right + 5.dp <= plus.getUnclippedBoundsInRoot().left)
+        capture("body-trend")
         ui.onNodeWithText("合成测量-0").performScrollTo()
         ui.onNodeWithContentDescription("记录今天的数据").assertIsDisplayed()
             .assertWidthIsEqualTo(52.dp).assertHeightIsEqualTo(52.dp).performClick()
@@ -1429,10 +1470,14 @@ class LocalRoundTripTest : LocalAccountFixture() {
         }
         waitForLabel("经典简洁")
         ui.onNodeWithText("数据概览（默认）").assertIsSelected()
+        val save = ui.onNodeWithText("保存").assertIsDisplayed().assertHasClickAction()
+        val originalBounds = save.getUnclippedBoundsInRoot()
+        capture("settings-header")
         for (label in listOf("本周训练分布、体重趋势和个人纪录（PR）", "保留本周和本月训练次数，隐藏 PR 标记",
             "一颗流星绕着圆钮匀速跑（默认）", "两段柔光绕着圆钮流动", "只换成「继续」图标，最省电")) {
             ui.onNodeWithText(label).performScrollTo().assertIsDisplayed()
         }
+        Assert.assertEquals(originalBounds, save.assertIsDisplayed().getUnclippedBoundsInRoot())
         ui.onNodeWithText("流光").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("经典简洁").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("低").performScrollTo().performClick().assertIsSelected()
