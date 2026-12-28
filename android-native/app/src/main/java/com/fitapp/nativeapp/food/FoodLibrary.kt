@@ -2,6 +2,7 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
@@ -9,11 +10,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -78,19 +87,26 @@ internal fun classifyFoodDetailError(error: Throwable): FoodDetailFailure =
 
 internal fun foodDetailServingText(grams: Double?, unit: String): String = when {
     grams == null -> "请选择有效份量"
-    grams == 100.0 -> "以下数值为每 100$unit（原始基准）"
+    grams == 100.0 -> "以下数值均为每 100$unit"
     else -> "试算预览：以下数值按 ${grams.foodNumber()}$unit 折算（原始基准：每 100$unit）"
 }
 
 @Composable
 internal fun FoodCreateButton(label: String, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.heightIn(min = 38.dp).clip(CircleShape).background(Ember)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+        Modifier.heightIn(min = 48.dp).clickable(source, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Label(label, size = 14, color = Surface, bold = true)
+        Row(
+            Modifier.glassFrame(CircleShape).indication(source, LocalIndication.current)
+                .heightIn(min = 39.dp).padding(horizontal = 13.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp), tint = Ink)
+            Label(label, size = 14, bold = true)
+        }
     }
 }
 
@@ -107,42 +123,17 @@ internal fun FoodLibrary(app: FitApp) {
         FoodCatalog(app, foods, query, { query = it }, { combos = true }, { dialog = it })
     } else {
         Page(app, "食物组合", restoreList = true, actions = {
-            FoodCreateButton("＋ 新建") { combo = Obj() }
+            FoodCreateButton("新建") { combo = Obj() }
         }) {
             Segments(listOf("食物", "组合"), 1, Modifier.fillMaxWidth()) { combos = it == 1 }
             NutritionLoad(app, "combos", request = { (app.get("/combos") as Arr).objects() }) { rows ->
                 if (rows.isEmpty()) EmptyCard("还没有组合", "点右上角「新建」，或在记录一餐时点「存为组合」。")
-                rows.forEach { c ->
-                    val cid = c.optLong("id")
-                    val expanded = expandedComboId == cid
-                    val summary = comboSummary(c)
-                    val meta = buildString {
-                        append("${summary.itemCount} 项")
-                        if (summary.deletedCount > 0) append(" · 含 ${summary.deletedCount} 项已删")
-                    }
-                    Glass {
-                        Line(Modifier.fillMaxWidth().clickable {
-                            expandedComboId = if (expanded) null else cid
-                        }) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Label(c.str("name"), bold = true)
-                                Label(meta, size = 12, color = if (summary.deletedCount > 0) Danger else Muted)
-                            }
-                            Num(summary.kcalText, size = 15)
-                            Label(if (expanded) "⌃" else "⌄", size = 14, color = Muted)
-                        }
-                        if (expanded) {
-                            FoodRule()
-                            ComboContents(c)
-                            Line {
-                                Chip("编辑") { combo = c }
-                                Chip("删除") { deleting = c }
-                            }
-                        }
-                    }
-                }
+                else ComboListCard(
+                    rows, expandedComboId, onExpand = { expandedComboId = it },
+                    onEdit = { combo = it }, onDelete = { deleting = it }
+                )
             }
-            Label("点开组合查看明细与操作。组合包含多种食物和各自的固定克数，修改组合不影响已保存的记录。", size = 13, color = Muted)
+            Label("组合里每种食物的份量固定。\n修改组合不影响历史饮食记录。", size = 13, color = Muted)
         }
     }
     if (dialog.isNotEmpty()) DataExchange(app, dialog) { dialog = "" }
@@ -281,11 +272,11 @@ internal fun FoodDetailFavoriteButton(
         onClick = onClick
     ) {
         Box(Modifier.size(40.dp).glassFrame(CircleShape), contentAlignment = Alignment.Center) {
-            Label(
-                if (favorite) "★" else "☆",
-                Modifier.semantics { contentDescription = if (favorite) "取消收藏" else "收藏" },
-                size = 22,
-                color = if (favorite) Accent else Ink
+            Icon(
+                if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                contentDescription = if (favorite) "取消收藏" else "收藏",
+                modifier = Modifier.size(20.dp),
+                tint = if (favorite) Accent else Muted
             )
         }
     }
@@ -401,45 +392,53 @@ internal fun FoodDetailConverterCard(
     servingDescription: String? = null
 ) {
     val stacked = compactForm()
-    Column(
-        modifier.fillMaxWidth()
-            .testTag("food_detail_converter")
-            .glassFrame()
-            .padding(horizontal = CardInset, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth().testTag("food_detail_converter").glassFrame()) {
+        Column(
+            Modifier.fillMaxWidth().clickable(
+                role = Role.Button,
+                onClickLabel = if (expanded) "收起试算" else "展开试算"
+            ) { expanded = !expanded }.padding(horizontal = CardInset, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Label("营养换算", size = 15, bold = true)
-            Box(
-                Modifier.clip(CircleShape)
-                    .background(Tint)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                Label("试算", size = 11, color = Muted, bold = true)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label(if (servingDescription == null) "营养换算" else "常用份", Modifier.weight(1f), bold = true)
+                Label(when {
+                    expanded -> "收起"
+                    portions || raw != "100" -> "调整试算"
+                    else -> "试算"
+                }, size = 12, color = Muted)
+                Icon(
+                    if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    null, Modifier.size(17.dp), tint = Muted
+                )
             }
+            servingDescription?.let { Num(it) }
         }
-        Label("只换算本页营养数值，不会修改食物。原始基准为每 100$unit。", size = 12, color = Muted)
-        servingDescription?.let { Label(it, size = 13, color = Muted) }
-        if (stacked) {
-            Field(raw, onRawChange, "份量", Modifier.fillMaxWidth(), numeric = true)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Chip(unit, !portions, onClick = onSelectUnit)
-                if (portionName != null) Chip(portionName, portions, onClick = onSelectPortion)
+        if (!expanded) return@Column
+        Column(
+            Modifier.padding(horizontal = CardInset).padding(bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Label("只换算本页营养数值，不会修改食物。原始基准为每 100$unit。", size = 12, color = Muted)
+            if (stacked) {
+                Field(raw, onRawChange, "份量", Modifier.fillMaxWidth(), numeric = true)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Chip(unit, !portions, onClick = onSelectUnit)
+                    if (portionName != null) Chip(portionName, portions, onClick = onSelectPortion)
+                }
+            } else {
+                Line {
+                    Field(raw, onRawChange, "份量", Modifier.weight(1f), numeric = true)
+                    Chip(unit, !portions, onClick = onSelectUnit)
+                    if (portionName != null) Chip(portionName, portions, onClick = onSelectPortion)
+                }
             }
-        } else {
-            Line {
-                Field(raw, onRawChange, "份量", Modifier.weight(1f), numeric = true)
-                Chip(unit, !portions, onClick = onSelectUnit)
-                if (portionName != null) Chip(portionName, portions, onClick = onSelectPortion)
-            }
+            if (totalText != null) Label(totalText, size = 12, color = Muted)
         }
-        if (totalText != null) Label(totalText, size = 12, color = Muted)
     }
 }
 
@@ -474,15 +473,15 @@ internal fun FoodDetailActionBar(
     val container = modifier.fillMaxWidth()
         .testTag("food_detail_action_bar")
         .glassFrame(shape, FloatFrost)
-        .padding(8.dp)
+        .padding(horizontal = 8.dp, vertical = if (stacked) 8.dp else 12.dp)
     val deleteButton: @Composable (Modifier) -> Unit = { m ->
         Box(
             m.testTag("food_detail_delete")
-                .heightIn(min = ButtonHeight)
+                .heightIn(min = if (stacked) ButtonHeight else 48.dp)
                 .clip(CircleShape)
                 .background(Tint)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onDelete)
-                .padding(horizontal = 22.dp, vertical = 10.dp),
+                .padding(horizontal = 23.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Label("删除", size = 15, color = Danger, bold = true)
@@ -500,7 +499,14 @@ internal fun FoodDetailActionBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             deleteButton(Modifier)
-            Action(primaryText, Modifier.weight(1f).testTag("food_detail_primary"), onClick = onPrimary)
+            val highlight = Brush.verticalGradient(0f to Surface.copy(alpha = .55f), .1f to Color.Transparent)
+            Action(
+                primaryText,
+                Modifier.weight(1f).heightIn(min = 48.dp).testTag("food_detail_primary")
+                    .shadow(6.dp, CircleShape, clip = false, ambientColor = Accent, spotColor = Accent)
+                    .border(1.dp, highlight, CircleShape),
+                onClick = onPrimary
+            )
         }
     }
 }

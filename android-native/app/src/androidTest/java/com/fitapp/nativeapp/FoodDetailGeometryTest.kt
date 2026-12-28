@@ -90,7 +90,7 @@ class FoodDetailGeometryTest {
                     preset = true,
                     archived = false,
                     category = "零食甜品",
-                    servingText = "以下数值为每 100g",
+                    servingText = foodDetailServingText(100.0, "g"),
                     referenceNote = false,
                     aliases = emptyList(),
                     mainRows = chocolateMainRows(),
@@ -152,6 +152,9 @@ class FoodDetailGeometryTest {
         compose.onNodeWithText("492").assertIsDisplayed()
         compose.onNodeWithText("熟重").assertIsDisplayed()
         compose.onNodeWithText("1块 ＝ 12g").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("常用份").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        assertTrue("首屏常用份只显示标题和换算关系", converter.boxHeight() < 100.dp)
         compose.onNodeWithText("编辑").assertDoesNotExist()
         compose.onNodeWithText("删除").assertDoesNotExist()
 
@@ -170,7 +173,7 @@ class FoodDetailGeometryTest {
             Box(Modifier.padding(horizontal = PageGutter)) {
                 FoodDetailContent(
                     name = "MM巧克力*", preset = true, archived = false, category = "零食甜品",
-                    servingText = "以下数值为每 100g", referenceNote = true, aliases = emptyList(),
+                    servingText = foodDetailServingText(100.0, "g"), referenceNote = true, aliases = emptyList(),
                     mainRows = chocolateMainRows(), giValue = "49", groups = emptyList(),
                     raw = "100", onRawChange = {}, unit = "g", portionName = null,
                     portions = false, totalText = "共 100g",
@@ -180,7 +183,7 @@ class FoodDetailGeometryTest {
         }
 
         val name = compose.onNodeWithText("MM巧克力*").getUnclippedBoundsInRoot()
-        val meta = listOf("来源：系统预置（只读）", "零食甜品", "以下数值为每 100g", "营养数据来自公开资料补全，供参考")
+        val meta = listOf("来源：系统预置（只读）", "零食甜品", "以下数值均为每 100g", "营养数据来自公开资料补全，供参考")
             .map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
         (listOf(name) + meta).zipWithNext { a, b ->
             val gap = b.top - a.bottom
@@ -193,6 +196,8 @@ class FoodDetailGeometryTest {
         val mainToGi = gi.top - main.top
         assertTrue("四行说明下名称到主要营养应约 171dp，实际 $nameToMain", abs(nameToMain.value - 171f) <= 6f)
         assertTrue("五行营养下主要营养到 GI 应约 286dp，实际 $mainToGi", abs(mainToGi.value - 286f) <= 4f)
+        compose.onNodeWithText("g").assertDoesNotExist()
+        compose.onNodeWithText("试算").performScrollTo().assertHasClickAction().performClick()
         compose.onNodeWithText("g").performScrollTo().assertIsSelected()
         compose.onNodeWithText("共 100g").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("food_detail_copy_action").performScrollTo().assertIsDisplayed()
@@ -213,7 +218,7 @@ class FoodDetailGeometryTest {
                     preset = false,
                     archived = false,
                     category = "烘焙与糖果甜品类",
-                    servingText = "以下数值为每 100g",
+                    servingText = foodDetailServingText(100.0, "g"),
                     referenceNote = true,
                     aliases = listOf("纯黑巧", "高脂可可块", "苦味巧克力"),
                     mainRows = chocolateMainRows(),
@@ -259,6 +264,8 @@ class FoodDetailGeometryTest {
         assertTrue("窄屏大字下标签与数值不应水平重叠", label.right <= value.left + 0.5.dp)
         assertTrue("窄屏大字下数值不应越出屏幕右边界", value.right <= root.right + 0.5.dp)
 
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithText("试算").performScrollTo().performClick()
         // 先滚动到换算卡片底部，再在同一滚动位置下比较输入框与单位按钮坐标。
         val portionChip = compose.onNodeWithText("一大块").performScrollTo()
         val unitChip = compose.onNodeWithText("g")
@@ -300,6 +307,33 @@ class FoodDetailGeometryTest {
             assertEquals(1, primaryClicks)
             assertEquals(1, deleteClicks)
         }
+    }
+
+    @Test fun servingTrialKeepsInputWhenFoldedAndRegularActionsShareOneLine() {
+        var raw by mutableStateOf("100")
+        render {
+            Column(Modifier.padding(horizontal = PageGutter)) {
+                FoodDetailConverterCard(
+                    raw = raw, onRawChange = { raw = it }, unit = "ml", portionName = "瓶",
+                    portions = false, totalText = "共 ${raw}ml",
+                    onSelectUnit = {}, onSelectPortion = {}, servingDescription = "1瓶 ＝ 250ml"
+                )
+                FoodDetailActionBar("编辑", onPrimary = {}, onDelete = {})
+            }
+        }
+        val edit = compose.onNodeWithTag("food_detail_primary").getUnclippedBoundsInRoot()
+        val delete = compose.onNodeWithTag("food_detail_delete").getUnclippedBoundsInRoot()
+        assertTrue(delete.right < edit.left)
+        assertTrue(abs((edit.top - delete.top).value) < 1f)
+        listOf(edit, delete).forEach { assertTrue(abs(it.boxHeight().value - 48f) < 1f) }
+        compose.onNodeWithText("1瓶 ＝ 250ml").assertIsDisplayed()
+        compose.onNodeWithText("试算").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("150")
+        compose.onNodeWithText("收起").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithText("调整试算").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).assertTextContains("150")
+        compose.onNodeWithText("共 150ml").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun missingValuesKeepMainRowsAndHideEmptyOptionalSections() {

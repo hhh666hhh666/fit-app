@@ -212,7 +212,8 @@ class B6libraryTest {
     @Test
     fun foodDetailServingTextExplainsTrialAndOriginalBaseline() {
         assertEquals("请选择有效份量", foodDetailServingText(null, "g"))
-        assertEquals("以下数值为每 100g（原始基准）", foodDetailServingText(100.0, "g"))
+        assertEquals("以下数值均为每 100g", foodDetailServingText(100.0, "g"))
+        assertEquals("以下数值均为每 100ml", foodDetailServingText(100.0, "ml"))
         assertEquals(
             "试算预览：以下数值按 150ml 折算（原始基准：每 100ml）",
             foodDetailServingText(150.0, "ml")

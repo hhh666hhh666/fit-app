@@ -3,7 +3,15 @@ package com.fitapp.nativeapp
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 
 // 草稿存展示字段，POST/PUT 仍只传食物 ID 与份量。来源可能晚于编辑器打开才返回。
 internal fun Obj.comboDraftItem(): Obj =
@@ -127,6 +135,52 @@ internal fun mergeComboItem(
         }
     }
     return result
+}
+
+@Composable
+internal fun ComboListCard(
+    rows: List<Obj>,
+    expandedComboId: Long?,
+    onExpand: (Long?) -> Unit,
+    onEdit: (Obj) -> Unit,
+    onDelete: (Obj) -> Unit
+) {
+    Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal = 15.dp, vertical = 4.dp)) {
+        rows.forEachIndexed { index, combo ->
+            val id = combo.optLong("id")
+            val expanded = expandedComboId == id
+            val summary = comboSummary(combo)
+            if (index > 0) HorizontalDivider(thickness = 0.dp, color = LineColor)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 70.dp)
+                    .clickable(role = Role.Button, onClickLabel = if (expanded) "收起组合" else "展开组合") {
+                        onExpand(if (expanded) null else id)
+                    }.padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Label(combo.str("name"), bold = true)
+                    Num("${summary.itemCount} 样 · ${summary.kcalText}", size = 13, color = Muted)
+                    if (summary.deletedCount > 0) Label("含 ${summary.deletedCount} 项已删", size = 12, color = Danger)
+                }
+                Icon(
+                    if (expanded) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.ChevronRight,
+                    null, Modifier.size(20.dp), tint = LoginHint
+                )
+            }
+            if (expanded) {
+                Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FoodRule()
+                    ComboContents(combo)
+                    Line {
+                        Chip("编辑") { onEdit(combo) }
+                        Chip("删除") { onDelete(combo) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

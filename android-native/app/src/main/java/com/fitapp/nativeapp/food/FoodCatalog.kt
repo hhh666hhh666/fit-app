@@ -2,7 +2,6 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -110,13 +109,13 @@ internal fun FoodCatalog(
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 36.dp)) {
             item(key = "tools") {
                 PageHeader("食物库", true, app::back) {
-                    FoodCreateButton("＋ 新增") { app.go("food-edit") }
+                    FoodCreateButton("新增") { app.go("food-edit") }
                 }
                 Column(card.padding(top = 4.dp, bottom = 14.dp), Arrangement.spacedBy(14.dp)) {
                     Segments(listOf("食物", "组合"), 0, Modifier.fillMaxWidth()) {
                         if (it == 1) showCombos()
                     }
-                    LibrarySearch(query, "搜索食物", search)
+                    LibrarySearch(query, "搜索食物", softHint = true, change = search)
                     Line {
                         Chip("拍照识别", modifier = Modifier.weight(1f)) { app.go("food-edit", arg = "recognize") }
                         Chip("导入 JSON", modifier = Modifier.weight(1f)) { exchange("导入") }
@@ -125,15 +124,15 @@ internal fun FoodCatalog(
                 }
             }
             item(key = "count") {
-                Line(card.background(Frost, RoundedCornerShape(topStart = 25.dp, topEnd = 25.dp))
-                    .padding(horizontal = CardInset).padding(top = 16.dp, bottom = 6.dp)) {
+                Column(card.background(Frost, RoundedCornerShape(topStart = 25.dp, topEnd = 25.dp))
+                    .padding(horizontal = CardInset)) {
                     val count = result.total
-                    Label(when {
+                    Num(when {
                         count == null -> ""
                         term.isEmpty() -> "共 $count 种"
                         else -> "找到 $count 项"
-                    }, Modifier.weight(1f), size = 13, color = Muted)
-                    Label("识别记录", Modifier.clickable { app.go("recognition-log") }, size = 13, color = Muted)
+                    }, Modifier.padding(top = 13.dp, bottom = 5.dp), size = 13, color = Muted)
+                    HorizontalDivider(thickness = 0.dp, color = LineColor)
                 }
             }
             itemsIndexed(result.rows, key = { _, food -> food.getLong("id") }, contentType = { _, _ -> "food" }) { i, food ->
