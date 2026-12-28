@@ -19,6 +19,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.*
@@ -130,6 +131,67 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost,floating:Boolean=t
             lineHeight = (labelSize * 1.36f).sp, fontWeight = labelWeight)
     }
 }
+/** Floating journal action. Keep the entire circle clickable and named while the label retracts. */
+@Composable
+internal fun FitFloatingAction(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    expanded: Boolean = false
+) {
+    val source = remember { MutableInteractionSource() }
+    Row(
+        modifier.pressFeedback(source, shrink = true)
+            .heightIn(min = 52.dp)
+            .shadow(9.dp, CircleShape, clip = false, ambientColor = Deep, spotColor = Deep)
+            .background(Ember, CircleShape)
+            .clip(CircleShape)
+            .clickable(source, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, if (expanded) null else label, Modifier.size(24.dp), tint = Surface)
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandHorizontally(tween(200, easing = TabEase), expandFrom = Alignment.Start) + fadeIn(),
+            exit = shrinkHorizontally(tween(170, easing = TabEase), shrinkTowards = Alignment.Start) + fadeOut()
+        ) {
+            Label(label, Modifier.padding(start = 7.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                color = Surface, bold = true)
+        }
+    }
+}
+
+/** Keep a 48 dp touch target even when the visible pill is smaller. */
+@Composable
+internal fun CompactAction(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        modifier.heightIn(min = 48.dp).pressFeedback(source, shrink = true)
+            .clickable(source, indication = null, enabled = enabled,
+                role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            Modifier.alpha(if (enabled) 1f else .62f).actionShadow()
+                .background(Ember, CircleShape).border(1.dp, Surface.copy(alpha = .24f), CircleShape)
+                .padding(horizontal = if (icon == null) 16.dp else 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (icon != null) Icon(icon, null, Modifier.size(17.dp), tint = Surface)
+            Label(text, size = 14, color = Surface, bold = true)
+        }
+    }
+}
+
 @Composable fun Chip(text:String,selected:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit) {
     val source = remember { MutableInteractionSource() }
     Box(modifier.pressFeedback(source, shrink = false).clip(CircleShape).background(if(selected) Wash else Tint)
@@ -419,13 +481,18 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
 
 @Composable internal fun HeaderSegments(labels: List<String>, selected: Int, change: (Int) -> Unit) {
     Box(Modifier.heightIn(min = 60.dp), contentAlignment = Alignment.Center) {
-        Segments(labels, selected, change = change)
+        Segments(labels, selected, contrastSelection = true, slim = true, change = change)
     }
 }
 
 @Composable internal fun Segments(labels:List<String>,selected:Int,modifier:Modifier=Modifier,
-                                  ripple:Boolean=true,contrastSelection:Boolean=false,change:(Int)->Unit) {
-    Row(modifier.glassFrame(CircleShape).padding(4.dp)) {
+                                  ripple:Boolean=true,contrastSelection:Boolean=false,
+                                  slim: Boolean = false, change:(Int)->Unit) {
+    val frame = if (slim) Modifier.padding(vertical = 5.dp)
+        .shadow(3.dp, CircleShape, ambientColor = FrostShadow, spotColor = FrostShadow)
+        .background(FloatFrost, CircleShape)
+    else Modifier.glassFrame(CircleShape)
+    Row(modifier.then(frame).padding(4.dp)) {
         labels.forEachIndexed { index,label ->
             val active=selected==index
             val item=if(modifier==Modifier) Modifier else Modifier.weight(1f)
@@ -434,7 +501,8 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
                 .then(if (ripple) Modifier.clickable { change(index) }
                     else Modifier.clickable(remember { MutableInteractionSource() }, indication = null,
                         role = androidx.compose.ui.semantics.Role.Tab) { change(index) })
-                .padding(vertical=8.dp,horizontal=if (contrastSelection && labels.size == 2) 16.dp else 12.dp),
+                .padding(vertical = if (slim) 5.dp else 8.dp,
+                    horizontal = if (contrastSelection && labels.size == 2) 16.dp else 12.dp),
                 contentAlignment=Alignment.Center) {
                 Label(label, size=13, bold=active, color=if (contrastSelection && !active) Muted else Ink)
             }
@@ -444,10 +512,13 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
 
 // M3 1.2.1 的 windowInsets 作用在遮罩外，Android 13+ 还会先为输入法缩短整扇弹窗。
 // 只限制拖动面板（含手柄）的最大高度，让展开锚点按实际尺寸计算。短面板不加顶部空白。
-internal fun Modifier.limitSheetHeight(safe: WindowInsets) = layout { measurable, constraints ->
-    val height = if (constraints.hasBoundedHeight)
-        (constraints.maxHeight - safe.getTop(this)).coerceAtLeast(constraints.minHeight)
-    else constraints.maxHeight
+internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.dp) = layout { measurable, constraints ->
+    val height = if (constraints.hasBoundedHeight) {
+        val available = (constraints.maxHeight - safe.getTop(this)).coerceAtLeast(0)
+        // Leave the viewer controls visible, without consuming most of a short landscape window.
+        val reserved = topClearance.roundToPx().coerceIn(0, available / 3)
+        (available - reserved).coerceAtLeast(constraints.minHeight)
+    } else constraints.maxHeight
     val panel = measurable.measure(constraints.copy(maxHeight = height))
     layout(panel.width, panel.height) { panel.placeRelative(0, 0) }
 }
@@ -455,10 +526,11 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets) = layout { measurable
 @Composable fun Sheet(
     title: String, onDismiss: () -> Unit, footer: (@Composable () -> Unit)? = null,
     header: (@Composable RowScope.() -> Unit)? = null, compactClose: Boolean = false,
+    topClearance: Dp = 0.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
-        modifier = Modifier.limitSheetHeight(WindowInsets.safeDrawing),
+        modifier = Modifier.limitSheetHeight(WindowInsets.safeDrawing, topClearance),
         windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
         shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=CanvasBottom,scrimColor=Ink.copy(alpha=.32f),
         dragHandle = {
