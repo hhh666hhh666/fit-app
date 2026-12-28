@@ -10,8 +10,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 internal fun profileStatDetail(failed: Boolean, hasData: Boolean, valueText: String): String = when {
     failed && hasData -> "$valueText · 更新失败"
@@ -59,7 +66,6 @@ fun Profile(app:FitApp) {
     val used=storage.data?.optLong("photoBytes")
     val quota=storage.data?.optLong("photoQuotaBytes")
     val trash=storage.data?.optLong("trashBytes") ?: 0L
-    val fraction=if(quota!=null && quota>0 && used!=null) (used.toFloat()/quota).coerceIn(0f,1f) else 0f
 
     Refreshable(app) {
         Column(Modifier.fillMaxSize().tabScroll(rememberScrollState())
@@ -68,24 +74,7 @@ fun Profile(app:FitApp) {
             if (account.failed) ProfileItemRetry(account.data != null, account.retry)
             if (anyLoading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent,trackColor=Wash)
             Glass {
-                Line(Modifier.padding(top = 3.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Label("累计训练",size=13,color=Muted)
-                        Line {
-                            DisplayNum(totals.data.countLabel("count"),size=27)
-                            Label("次",size=14,color=Muted)
-                        }
-                    }
-                    Box(Modifier.width(1.dp).height(44.dp).background(LineColor))
-                    Column(Modifier.weight(1f)) {
-                        Label("总容量",size=13,color=Muted)
-                        Line {
-                            val volume=volumeLabel(totals.data?.optDouble("totalVolume"))
-                            DisplayNum(volume,size=if(volume.length>7) 21 else 27)
-                            if(volume!="—") Label("kg",size=14,color=Muted)
-                        }
-                    }
-                }
+                ProfileTotals(totals.data.countLabel("count"), volumeLabel(totals.data?.optDouble("totalVolume")))
                 if (totals.failed) ProfileItemRetry(totals.data != null, totals.retry)
             }
             ProfileRows {
@@ -119,19 +108,7 @@ fun Profile(app:FitApp) {
                 ProfileRow(app,"trash","回收站","")
                 ProfileRow(app,"settings","设置","首页样式 · 饮食目标 · 图片压缩",true)
             }
-            Glass {
-                Line {
-                    Label("存储占用",Modifier.weight(1f),bold=true)
-                    Num("${byteLabel(used)} / ${byteLabel(quota)}",size=14)
-                }
-                Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Tint)) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(fraction)
-                        .background(if(fraction>=.9f) Danger else Accent,CircleShape))
-                }
-                val hint=if(trash>0) "含回收站 ${byteLabel(trash)}" else "餐照、日记图片和头像合计"
-                Label("$hint，达到上限后将无法再上传新照片",size=12,color=Muted)
-                if (storage.failed) ProfileItemRetry(storage.data != null, storage.retry)
-            }
+            ProfileStorage(used, quota, trash, if (storage.failed) storage.retry else null)
             ProfileInfo(app,"recognition-log","识别用量",
                 "${usage.data.countLabel("totalTokens")} token · 共 ${usage.data.countLabel("totalRequests")} 次",
                 "识别累计 token，不含费用。点开查看每次调用明细。",
@@ -143,6 +120,63 @@ fun Profile(app:FitApp) {
                 ProfileRow(app,"changelog","更新日志","v${BuildConfig.VERSION_NAME}"+if(BuildConfig.BUILD_TYPE!="release")" · 测试版" else "",true)
             }
         }
+    }
+}
+
+@Composable
+internal fun ProfileTotals(count: String, volume: String) {
+    val measurer = rememberTextMeasurer()
+    val volumeUnit = if (volume != "—") "kg" else ""
+    @Composable fun total(label: String, value: String, unit: String, size: Int, modifier: Modifier) {
+        Column(modifier) {
+            Label(label, size = 13, color = Muted)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                DisplayNum(value, Modifier.weight(1f, fill = false).alignBy(LastBaseline), size)
+                if (unit.isNotEmpty()) Label(unit, Modifier.alignBy(LastBaseline), size = 12, color = Muted)
+            }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 3.dp)) {
+        // 分隔线两边各有一处行间距，数字与单位再留一个小间隙。
+        val cell = with(LocalDensity.current) { ((maxWidth - 17.dp) / 2f - 3.dp).roundToPx() }
+        fun fits(value: String, unit: String, size: Int) =
+            measurer.measure(value, FitType.metric.copy(fontSize = size.sp)).size.width +
+                measurer.measure(unit, FitType.caption).size.width <= cell
+        val size = listOf(27, 24, 21).firstOrNull { fits(count, "次", it) && fits(volume, volumeUnit, it) }
+        if (size == null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            total("累计训练", count, "次", 21, Modifier.fillMaxWidth())
+            total("总容量", volume, volumeUnit, 21, Modifier.fillMaxWidth())
+        } else Line {
+            total("累计训练", count, "次", size, Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(44.dp).background(LineColor))
+            total("总容量", volume, volumeUnit, size, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+internal fun ProfileStorage(used: Long?, quota: Long?, trash: Long, onRetry: (() -> Unit)? = null) {
+    val fraction = if (quota != null && quota > 0 && used != null) (used.toFloat() / quota).coerceIn(0f, 1f) else null
+    val amount = "${byteLabel(used)} / ${byteLabel(quota)}"
+    Glass(verticalInset = 18.dp) {
+        if (compactForm()) {
+            Label("存储占用", size = 16, bold = true)
+            Text(amount, style = FitType.smallNumber, color = Ink)
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Label("存储占用", Modifier.alignByBaseline(), size = 16, bold = true)
+            Text(amount, Modifier.weight(1f).alignByBaseline(), style = FitType.smallNumber, color = Ink,
+                textAlign = TextAlign.End)
+        }
+        Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(6.dp)
+            .then(if (fraction == null) Modifier else Modifier.progressSemantics(fraction))
+            .clip(CircleShape).background(Tint)) {
+            if (fraction != null) Box(Modifier.fillMaxHeight().fillMaxWidth(fraction)
+                .background(if (fraction >= .9f) Danger else Accent, CircleShape))
+        }
+        val hint = if (trash > 0) "含回收站 ${byteLabel(trash)}" else "餐照、日记图片和头像共用容量"
+        Text("$hint，满后无法再上传新照片", color = Muted, style = FitType.caption.copy(
+            lineHeight = 20.sp, lineBreak = LineBreak.Heading))
+        if (onRetry != null) ProfileItemRetry(used != null, onRetry)
     }
 }
 
@@ -189,10 +223,11 @@ private fun ProfileRow(
     last:Boolean=false,
     onRetry:(()->Unit)?=null
 ) {
-    Line(Modifier.fillMaxWidth().clickable { app.go(route) }.padding(vertical=14.dp)) {
+    Line(Modifier.fillMaxWidth().clickable { app.go(route) }.heightIn(min = 49.dp).padding(vertical = 14.dp)) {
         Label(label,bold=true)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            Label(detail, size = 13, color = if (onRetry != null) Danger else Muted)
+            if (route == "settings") Text(detail, style = FitType.smallNumber, color = Muted, textAlign = TextAlign.End)
+            else Label(detail, size = 13, color = if (onRetry != null) Danger else Muted)
         }
         if (onRetry != null) {
             Label("重试",
@@ -218,8 +253,13 @@ private fun ProfileInfo(
 ) {
     Glass(onClick={ app.go(route) }) {
         Line {
-            Label(label,Modifier.weight(1f),bold=true)
-            Label(value,size=13)
+            if (route == "agent") {
+                Text(label, style = FitType.sectionTitle, fontSize = 16.sp, color = Ink, fontWeight = FontWeight.ExtraBold)
+                Text(value, Modifier.weight(1f), style = FitType.smallNumber, color = Ink, textAlign = TextAlign.End)
+            } else {
+                Label(label,Modifier.weight(1f),bold=true)
+                Label(value,size=13)
+            }
             Icon(Icons.Rounded.ChevronRight,null,Modifier.size(17.dp),tint=Muted)
         }
         Label(hint,size=12,color=Muted)

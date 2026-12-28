@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -74,8 +75,9 @@ class AccountHeaderTest {
         ui.onNodeWithText("未设置", useUnmergedTree = true).assertIsDisplayed()
         ui.onNodeWithText("修改", useUnmergedTree = true).assertIsDisplayed()
 
-        val change = ui.onNodeWithText("更换").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val change = ui.onNodeWithText("换新头像").assertIsDisplayed().getUnclippedBoundsInRoot()
         val history = ui.onNodeWithText("历史头像").assertIsDisplayed().getUnclippedBoundsInRoot()
+        Assert.assertTrue("更换主按钮应比次要动作宽", change.right - change.left > history.right - history.left)
         Assert.assertTrue(
             "expected single action row: change=$change history=$history",
             abs((change.top - history.top).value) <= 1f
@@ -128,7 +130,7 @@ class AccountHeaderTest {
         ui.onAllNodesWithText("晨练达人", useUnmergedTree = true).assertCountEquals(2)
         ui.onNodeWithText("fit_user", useUnmergedTree = true).assertIsDisplayed()
 
-        val change = ui.onNodeWithText("更换").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val change = ui.onNodeWithText("换新头像").assertIsDisplayed().getUnclippedBoundsInRoot()
         val page = ui.onNodeWithTag("avatar-page").getUnclippedBoundsInRoot()
         val narrow = page.right - page.left < 340.dp
         var previous = change
@@ -138,14 +140,14 @@ class AccountHeaderTest {
             if (narrow && label == "不用头像") {
                 Assert.assertTrue("last action must wrap clear of row one", bounds.top >= previous.bottom)
             } else {
-                Assert.assertTrue("expected $label on same row as 更换", abs((bounds.top - change.top).value) <= 1f)
+                Assert.assertTrue("expected $label on same row as 换新头像", abs((bounds.top - change.top).value) <= 1f)
                 Assert.assertTrue("$label overlaps previous action", bounds.left >= previous.right)
             }
             previous = bounds
         }
 
         ui.runOnIdle { pending = true }
-        ui.onNodeWithText("更换").assertIsDisplayed()
+        ui.onNodeWithText("换新头像").assertIsDisplayed()
         ui.onNodeWithText("历史头像").assertIsDisplayed()
         ui.onNodeWithText("重新裁剪").assertDoesNotExist()
         ui.onNodeWithText("不用头像").assertDoesNotExist()
@@ -192,7 +194,7 @@ class AccountHeaderTest {
         Assert.assertTrue("displayName clipped: $nameBounds root=$root", nameBounds.left >= root.left && nameBounds.right <= root.right)
         Assert.assertTrue("displayName should stay single line: $nameBounds", (nameBounds.bottom - nameBounds.top).value < 55f)
 
-        for (label in listOf("更换", "历史头像", "重新裁剪", "不用头像")) {
+        for (label in listOf("换新头像", "历史头像", "重新裁剪", "不用头像")) {
             val bounds = ui.onNodeWithText(label).performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
             Assert.assertTrue("$label clipped: $bounds root=$root", bounds.left >= root.left && bounds.right <= root.right)
         }
@@ -201,11 +203,13 @@ class AccountHeaderTest {
             val bounds = ui.onNodeWithText(key).performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
             Assert.assertTrue("$key row clipped: $bounds root=$root", bounds.left >= root.left && bounds.right <= root.right)
         }
-        val arrows = ui.onAllNodesWithText("›", useUnmergedTree = true)
+        ui.onAllNodesWithTag("account-row-rule", useUnmergedTree = true).assertCountEquals(2)
+        val arrows = ui.onAllNodesWithTag("account-chevron", useUnmergedTree = true)
         arrows.assertCountEquals(3)
         for (i in 0 until 3) {
             val arrow = arrows[i].performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
             Assert.assertTrue("arrow $i clipped: $arrow root=$root", arrow.right <= root.right)
+            Assert.assertEquals(22f, (arrow.right - arrow.left).value, .5f)
         }
     }
 
@@ -236,7 +240,7 @@ class AccountHeaderTest {
         }
 
         ui.onNodeWithContentDescription("更换头像").performClick()
-        ui.onNodeWithText("更换").performClick()
+        ui.onNodeWithText("换新头像").performClick()
         ui.onNodeWithText("历史头像").performClick()
         ui.onNodeWithText("重新裁剪").performClick()
         ui.onNodeWithText("不用头像").performClick()
@@ -251,5 +255,26 @@ class AccountHeaderTest {
             Assert.assertEquals(1, clears)
             Assert.assertEquals(listOf("昵称", "用户名", "密码"), opened)
         }
+    }
+
+    @Test fun narrowExitButtonsKeepDistinctLabelsAndRequestTheCorrectDialog() {
+        val actions = mutableListOf<String>()
+        ui.setContent {
+            FitTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                    Column(Modifier.width(280.dp).verticalScroll(rememberScrollState())
+                        .padding(horizontal = PageGutter), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        AccountExitActions({ actions.add("logout") }, { actions.add("delete") })
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("退出登录").performScrollTo().assertIsDisplayed().performClick()
+        ui.runOnIdle { Assert.assertEquals(listOf("logout"), actions) }
+        val notice = ui.onNodeWithText("无法恢复", substring = true).performScrollTo().getUnclippedBoundsInRoot()
+        val deletion = ui.onNodeWithText("永久注销账号")
+        Assert.assertTrue(deletion.getUnclippedBoundsInRoot().top > notice.bottom)
+        deletion.performScrollTo().assertIsDisplayed().performClick()
+        ui.runOnIdle { Assert.assertEquals(listOf("logout", "delete"), actions) }
     }
 }

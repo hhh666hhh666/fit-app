@@ -2,6 +2,8 @@ package com.fitapp.nativeapp
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -13,6 +15,9 @@ import java.time.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -121,23 +126,10 @@ internal fun AccountPage(app: FitApp) {
                 AccountEdit(app,sheet,username,nickname) { sheet="" }
             }
         }
-        Box(Modifier.fillMaxWidth(), contentAlignment=Alignment.Center) {
-            Chip("退出登录") { sheet="退出登录" }
-        }
-        Glass {
-            Label("注销账号",color=Ink,bold=true)
-            Label(deletionNotice,color=Muted,size=13)
-            HorizontalDivider(color = LineColor)
-            Box(
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable(role = Role.Button) { sheet = "注销账号" }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Label("永久注销账号", color = Danger, bold = true)
-            }
-        }
+        AccountExitActions(
+            onLogout = { sheet = "退出登录" },
+            onDeleteRequest = { sheet = "注销账号" }
+        )
     }
     remove?.let { row ->
         val id = row.getLong("id")
@@ -200,6 +192,33 @@ internal fun accountInitial(name: String): String {
     return String(Character.toChars(codePoint)).uppercase()
 }
 
+@Composable
+private fun AccountPill(text: String, color: Color, raised: Boolean = false, onClick: () -> Unit) {
+    val surface = if (raised) Modifier
+        .shadow(3.dp, CircleShape, clip = false, ambientColor = FrostShadow, spotColor = FrostShadow)
+        .background(FloatFrost, CircleShape)
+    else Modifier.border(.5.dp, LineColor, CircleShape)
+    Box(surface.clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
+        .heightIn(min = 34.dp).padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center) {
+        Label(text, size = 14, color = color, bold = true)
+    }
+}
+
+@Composable
+internal fun AccountExitActions(onLogout: () -> Unit, onDeleteRequest: () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
+        AccountPill("退出登录", Muted, onClick = onLogout)
+    }
+    Glass {
+        Label("注销账号", color = Ink, bold = true)
+        Label(deletionNotice, color = Muted, size = 13)
+        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+            AccountPill("永久注销账号", Danger, onClick = onDeleteRequest)
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AccountHeaderCard(
@@ -213,7 +232,7 @@ internal fun AccountHeaderCard(
     hasHistory: Boolean = true,
     avatar: @Composable BoxScope.() -> Unit
 ) {
-    Glass(verticalInset = 0.dp) {
+    Box(Modifier.fillMaxWidth().glassFrame()) {
         Column(
             Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -230,6 +249,7 @@ internal fun AccountHeaderCard(
             )
             Text(
                 text = displayName,
+                modifier = Modifier.padding(horizontal = CardInset),
                 color = Ink,
                 fontSize = 19.sp,
                 lineHeight = (19 * 1.36f).sp,
@@ -239,11 +259,11 @@ internal fun AccountHeaderCard(
                 textAlign = TextAlign.Center
             )
             FlowRow(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Chip("更换", onClick = onChangeAvatar)
+                AccountPill("换新头像", Ink, raised = true, onClick = onChangeAvatar)
                 if (hasHistory) Chip("历史头像", onClick = onOpenHistory)
                 if (hasAvatar && !pendingUpload) {
                     Chip("重新裁剪", onClick = onRecrop)
@@ -267,12 +287,13 @@ internal fun AccountProfileCard(
                 "用户名" to username,
                 "密码" to "修改"
             )
-            for ((key, value) in entries) {
+            entries.forEachIndexed { index, (key, value) ->
+                if (index > 0) HorizontalDivider(Modifier.testTag("account-row-rule"), thickness = .5.dp, color = LineColor)
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clickable { onOpen(key) }
-                        .heightIn(min = 49.dp)
+                        .heightIn(min = 48.5.dp)
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -288,7 +309,8 @@ internal fun AccountProfileCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Label("›", color = Muted)
+                    Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp).testTag("account-chevron"),
+                        tint = Muted.copy(alpha = .8f))
                 }
             }
         }
