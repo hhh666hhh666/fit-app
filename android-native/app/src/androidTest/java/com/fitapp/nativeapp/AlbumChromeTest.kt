@@ -18,6 +18,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -121,11 +122,9 @@ class AlbumChromeTest {
         var dismissed = false
         ui.setContent {
             FitTheme {
-                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
-                    AlbumDetailsPanel({ dismissed = true }) {
-                        AlbumProperties(json("mime" to "image/jpeg"), 32537L, 1000, 720, "",
-                            mapOf("exposure" to "ISO 100"), false) {}
-                    }
+                AlbumDetailsPanel({ dismissed = true }) {
+                    AlbumProperties(json("mime" to "image/jpeg"), 32537L, 1000, 720, "",
+                        mapOf("exposure" to "ISO 100"), false) {}
                 }
             }
         }
@@ -135,7 +134,12 @@ class AlbumChromeTest {
         assertTrue(bounds.right - bounds.left >= 47.5.dp)
         val format = ui.onNodeWithText("保存格式").getUnclippedBoundsInRoot()
         val bytes = ui.onNodeWithText("保存大小").getUnclippedBoundsInRoot()
-        assertEquals(31.5f, (bytes.top - format.top).value, 1f)
+        val value = ui.onNodeWithText("JPEG").getUnclippedBoundsInRoot()
+        assertEquals(20.sp, layout("JPEG").layoutInput.style.lineHeight)
+        assertEquals(19.sp, layout("保存格式").layoutInput.style.lineHeight)
+        assertEquals(format.top, value.top)
+        // 只测两行文字框之间的留白，正文的 sp 行高随系统字号变化。
+        assertEquals(11.5f, (bytes.top - maxOf(format.bottom, value.bottom)).value, 1f)
         ui.onNodeWithText("720,000").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("ISO 100").performScrollTo().assertIsDisplayed()
         close.assertIsDisplayed().performClick()
