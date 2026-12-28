@@ -56,16 +56,17 @@ internal fun attachmentBoundary(text:String, at:Int):Int {
 private val inline=Regex("""`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|\[([^]\n]+)]\(((?:https?://|mailto:)[^\s)]+)\)""")
 private val heading=Regex("""(#{1,6}) (.*)""")
 
+private val numberedLine = Regex("""^(\d+)\. """)
+
 /** Only recognized local identifiers become media. No HTML execution or external fetching. */
 internal fun parseDiary(source:String, rich:Boolean=true):List<MdBlock> = buildList {
     val lines=source.lines()
     var index=0
     var ordered:Int?=null
     val bullet=Regex("""^[-*] """)
-    val order=Regex("""^(\d+)\. """)
     while(index<lines.size) {
         val line=lines[index++]
-        val number=order.find(line)
+        val number=numberedLine.find(line)
         if(number==null) ordered=null
         if(line.isBlank()) continue
         val image=if(rich) imageLine.matchEntire(line) else null
@@ -96,13 +97,13 @@ internal fun parseDiary(source:String, rich:Boolean=true):List<MdBlock> = buildL
     }
 }
 
-private fun markup(raw:String) = buildAnnotatedString {
+private fun markup(raw:String, agentGuide: Boolean) = buildAnnotatedString {
     var start=0
     inline.findAll(raw).forEach { match ->
         append(raw.substring(start,match.range.first))
         val (code,bold,italics,label,url)=match.groupValues.drop(1)
         when {
-            code.isNotEmpty() -> withStyle(SpanStyle(fontFamily=FontFamily.Monospace,background=Wash)) { append(code) }
+            code.isNotEmpty() -> withStyle(SpanStyle(fontFamily=FontFamily.Monospace,background=if (agentGuide) Tint else Wash)) { append(code) }
             bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight=FontWeight.Bold)) { append(bold.replace("`","")) }
             italics.isNotEmpty() -> withStyle(SpanStyle(fontStyle=FontStyle.Italic)) { append(italics) }
             else -> {
@@ -229,7 +230,9 @@ internal fun rememberDiaryPhotos(doc: List<MdBlock>, epoch: Int, revision: Int):
 }
 
 @Composable
-internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentGuide:Boolean=false) {
+internal fun LifeMarkdown(
+    app: FitApp, source: String, diary: Boolean = false, agentGuide: Boolean = false, changelog: Boolean = false
+) {
     val doc=remember(source,diary) { parseDiary(source,diary) }
     val clipboard=LocalClipboardManager.current
     val session = rememberDiaryPhotos(doc, app.epoch, app.revision)
@@ -267,8 +270,9 @@ internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentG
         when(block.kind) {
             "line" -> HorizontalDivider(color=LineColor)
             "code" -> SelectionContainer {
-                Text(block.body,Modifier.fillMaxWidth().background(if (agentGuide) Tint else Wash).padding(10.dp),color=Ink,
-                    fontFamily=FontFamily.Monospace,fontSize=if (agentGuide) 12.sp else 13.sp)
+                val frame = if (agentGuide) Modifier.background(Tint, FormRound) else Modifier.background(Wash)
+                Text(block.body, Modifier.fillMaxWidth().then(frame).padding(10.dp), color = Ink,
+                    fontFamily = FontFamily.Monospace, fontSize = 13.sp)
             }
             "photo" -> key(index, session) {
                 val id = block.key.toLong()
@@ -301,7 +305,10 @@ internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentG
                 }
             }
             else -> {
-                val marked=remember(block.body) { markup(block.body) }
+                val listed = changelog && block.kind == "text" && !numberedLine.containsMatchIn(block.body)
+                val marked = remember(block.body, agentGuide, listed) {
+                    markup(if (listed) block.body.removePrefix("• ") else block.body, agentGuide)
+                }
                 val head=block.kind=="header"
                 val quote=block.kind=="quote"
                 val size = when {
@@ -329,8 +336,8 @@ internal fun LifeMarkdown(app:FitApp, source:String, diary:Boolean=false, agentG
                         }
                     }
                 }
-                if (block.kind == "bullet") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("•", style = style.copy(color = Muted))
+                if (block.kind == "bullet" || listed) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("•", style = style.copy(color = if (listed) Carb else Muted))
                     body()
                 } else body()
             }
