@@ -74,7 +74,7 @@ class PhotoPropertyAlignmentTest {
         Assert.assertTrue("label left ${labelBounds.left} vs ${container.left}",
             (labelBounds.left - container.left) in (-1).dp..1.dp)
         Assert.assertTrue("value right ${valueBounds.right} vs ${container.right}",
-            (container.right - valueBounds.right) in (-1).dp..1.dp)
+            (container.right - valueBounds.right) in 9.dp..11.dp)
         Assert.assertTrue("value overlaps label: ${valueBounds.left} <= ${labelBounds.right}",
             valueBounds.left > labelBounds.right)
         val textLeft = valueNode.fetchSemanticsNode().boundsInRoot.left + valueLayout.getLineLeft(0)
@@ -88,14 +88,14 @@ class PhotoPropertyAlignmentTest {
         val qualityNode = ui.onNodeWithText("高").performScrollTo().assertIsDisplayed()
         val qualityBounds = qualityNode.getUnclippedBoundsInRoot()
         Assert.assertTrue("quality right ${qualityBounds.right} vs ${container.right}",
-            (container.right - qualityBounds.right) in (-1).dp..1.dp)
+            (container.right - qualityBounds.right) in 9.dp..11.dp)
         Assert.assertEquals(FontWeight.Medium, textLayout(qualityNode).layoutInput.style.fontWeight)
 
         val lastLabel = ui.onNodeWithText("曝光参数").performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
         val lastValue = ui.onNodeWithText("f/1.8 · 1/120s · ISO 100").performScrollTo().assertIsDisplayed()
         val lastValueBounds = lastValue.getUnclippedBoundsInRoot()
         Assert.assertTrue("last value right ${lastValueBounds.right} vs ${container.right}",
-            (container.right - lastValueBounds.right) in (-1).dp..1.dp)
+            (container.right - lastValueBounds.right) in 9.dp..11.dp)
         Assert.assertTrue("last value overlaps label: ${lastValueBounds.left} <= ${lastLabel.right}",
             lastValueBounds.left > lastLabel.right)
     }
@@ -138,21 +138,21 @@ class PhotoPropertyAlignmentTest {
         Assert.assertTrue("long value overlaps label: ${nameValueBounds.left} <= ${nameLabelBounds.right}",
             nameValueBounds.left > nameLabelBounds.right)
         Assert.assertTrue("long value overflows container: ${nameValueBounds.right} > ${container.right}",
-            nameValueBounds.right <= container.right + 1.dp)
+            (container.right - nameValueBounds.right) in 9.dp..11.dp)
 
         val skipLabelBounds = ui.onNodeWithText("跳过压缩原因").performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
         val skipValueBounds = ui.onNodeWithText("未跳过").performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
         Assert.assertTrue("skip value overlaps label: ${skipValueBounds.left} <= ${skipLabelBounds.right}",
             skipValueBounds.left > skipLabelBounds.right)
         Assert.assertTrue("skip value right ${skipValueBounds.right} vs ${container.right}",
-            (container.right - skipValueBounds.right) in (-1).dp..1.dp)
+            (container.right - skipValueBounds.right) in 9.dp..11.dp)
 
         val missingNode = ui.onAllNodesWithText("未知").onFirst().performScrollTo().assertIsDisplayed()
         val missingBounds = missingNode.getUnclippedBoundsInRoot()
         val missingLayout = textLayout(missingNode)
         Assert.assertTrue("missing value right ${missingBounds.right} vs ${container.right}",
-            (container.right - missingBounds.right) in (-1).dp..1.dp)
-        Assert.assertEquals(FontWeight.Medium, missingLayout.layoutInput.style.fontWeight)
+            (container.right - missingBounds.right) in 9.dp..11.dp)
+        Assert.assertEquals(FontWeight.Bold, missingLayout.layoutInput.style.fontWeight)
 
         ui.onNodeWithText("曝光参数").performScrollTo().assertIsDisplayed()
     }

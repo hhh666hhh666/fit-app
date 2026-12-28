@@ -10,13 +10,21 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.material.ExperimentalMaterialApi
+import androidx.compose.material.pullrefresh.PullRefreshIndicator
+import androidx.compose.material.pullrefresh.pullRefresh
+import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -25,8 +33,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -126,8 +142,15 @@ fun Album(app: FitApp, d: Destination) {
                         kind = if (it == 0) "diet" else "diary"
                     }
                 }
-                LazyColumn(state = grid, modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = PageGutter, end = PageGutter, bottom = 30.dp)) {
+                AlbumGrid(grid, loading, refreshing = loading && offset == 0 && reload > 0, refresh = {
+                    pageScope.launch {
+                        // 下拉已在顶部，避免再与刚结束的拖动争用滚动状态。
+                        if (grid.firstVisibleItemIndex != 0 || grid.firstVisibleItemScrollOffset != 0)
+                            grid.scrollToItem(0)
+                        offset = 0
+                        reload++
+                    }
+                }) {
                     rows.groupBy { it.date }.forEach { (date, entries) ->
                         item(key = "date-$date") {
                             val caption = albumGroupLabel(date, app.day.year)
@@ -139,9 +162,7 @@ fun Album(app: FitApp, d: Destination) {
                         val lines = entries.chunked(3)
                         itemsIndexed(lines, key = { _, line -> line.first().path }) { index, line ->
                             val last = index == lines.lastIndex
-                            val shape = if (last) FitRound.copy(topStart = CornerSize(0.dp), topEnd = CornerSize(0.dp))
-                                else RectangleShape
-                            Row(Modifier.fillMaxWidth().background(Frost, shape)
+                            Row(Modifier.fillMaxWidth().then(if (last) Modifier.albumCardBottom() else Modifier.background(Frost))
                                 .padding(start = 13.dp, end = 13.dp, bottom = if (last) 13.dp else 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 line.forEach { item ->
@@ -150,7 +171,7 @@ fun Album(app: FitApp, d: Destination) {
                                             .background(Surface).clickable { selected = item }) {
                                             Photo(app, item.path + "/thumb", Modifier.fillMaxSize())
                                             if (item.motion) PhotoBadge("◎ 实况", Modifier.align(Alignment.TopStart))
-                                            mealNames[item.meal]?.let { PhotoBadge(it, Modifier.align(Alignment.BottomStart)) }
+                                            AlbumMealBadge(item.meal, Modifier.align(Alignment.BottomStart))
                                         }
                                     }
                                 }
@@ -169,12 +190,7 @@ fun Album(app: FitApp, d: Destination) {
                                     EmptyCard("还没有日记图片", "写日记时插一张图，就会出现在这里。")
                                 }
                                 !finished -> LaunchedEffect(rows.size) { more() }
-                                else -> Line {
-                                    Label("共 ${rows.size} 张", size = 13, color = Muted)
-                                    Label("刷新", Modifier.clickable(role = Role.Button) {
-                                        pageScope.launch { grid.scrollToItem(0); offset = 0; reload++ }
-                                    }.padding(horizontal = 12.dp, vertical = 14.dp), size = 13, color = Deep)
-                                }
+                                else -> AlbumPhotoCount(rows.size)
                             }
                         }
                     }
@@ -194,6 +210,53 @@ fun Album(app: FitApp, d: Destination) {
             }
         }
     }
+}
+
+// 沿用相册自己的首屏请求，避免刷新照片时清掉其他页面的缓存。读屏也可直接刷新。
+@OptIn(ExperimentalMaterialApi::class)
+@Composable
+internal fun AlbumGrid(
+    grid: LazyListState, loading: Boolean, refreshing: Boolean, refresh: () -> Unit,
+    content: LazyListScope.() -> Unit
+) {
+    val pull = rememberPullRefreshState(refreshing, { if (!loading) refresh() })
+    Box(Modifier.fillMaxSize().pullRefresh(pull, enabled = !loading)) {
+        LazyColumn(state = grid, modifier = Modifier.fillMaxSize().semantics {
+            if (!loading) customActions = listOf(CustomAccessibilityAction("刷新照片") { refresh(); true })
+        }, contentPadding = PaddingValues(start = PageGutter, end = PageGutter, bottom = 30.dp),
+            content = content)
+        PullRefreshIndicator(refreshing, pull, Modifier.align(Alignment.TopCenter),
+            backgroundColor = Surface, contentColor = Accent)
+    }
+}
+
+// 日期与各缩略图行独立懒加载。只绘制末行的下沿，避免接缝叠出横线或阴影。
+private val albumBottomShape = FitRound.copy(topStart = CornerSize(0.dp), topEnd = CornerSize(0.dp))
+internal fun Modifier.albumCardBottom() = drawWithContent {
+    val bleed = 40.dp.toPx()
+    clipRect(-bleed, 0f, size.width + bleed, size.height + bleed) { this@drawWithContent.drawContent() }
+}.glassShadow(albumBottomShape, floating = false).background(Frost, albumBottomShape)
+    .drawWithContent {
+        drawContent()
+        val edge = albumBottomShape.createOutline(size, layoutDirection, this)
+        clipRect(top = 1.dp.toPx()) {
+            drawOutline(edge, FrostEdge, style = Stroke(1.dp.toPx()))
+        }
+    }
+
+@Composable
+internal fun AlbumPhotoCount(count: Int) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Num("共 $count 张", size = 13, color = Muted)
+    }
+}
+
+@Composable
+internal fun AlbumMealBadge(meal: String, modifier: Modifier) {
+    val label = mealNames[meal] ?: return
+    val index = mealNames.keys.indexOf(meal)
+    Label(label, modifier.padding(4.dp).background(MealTints[index], CircleShape)
+        .padding(horizontal = 7.dp, vertical = 2.5.dp), size = 11, color = MealInks[index])
 }
 
 @Composable
@@ -225,8 +288,30 @@ internal fun ViewerAction(
         .padding(horizontal = if (icon == null) 13.dp else 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center) {
         val ink = if (enabled) ViewerInk else ViewerInk.copy(alpha = .72f)
-        if (icon == null) Label(text, color = ink, size = 13, bold = true)
-        else Icon(icon, text, tint = ink)
+        when (icon) {
+            null -> Label(text, color = ink, size = 13, bold = true)
+            Icons.Rounded.Download -> AlbumDownloadIcon(text, ink)
+            else -> Icon(icon, text, tint = ink)
+        }
+    }
+}
+
+@Composable
+private fun AlbumDownloadIcon(label: String, ink: Color) {
+    Canvas(Modifier.size(22.dp), contentDescription = label) {
+        val u = size.minDimension / 24f
+        val path = Path().apply {
+            moveTo(12 * u, 4 * u)
+            lineTo(12 * u, 15 * u)
+            moveTo(7.5f * u, 10.5f * u)
+            lineTo(12 * u, 15 * u)
+            lineTo(16.5f * u, 10.5f * u)
+            moveTo(5 * u, 15 * u)
+            lineTo(5 * u, 20 * u)
+            lineTo(19 * u, 20 * u)
+            lineTo(19 * u, 15 * u)
+        }
+        drawPath(path, ink, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -267,13 +352,14 @@ internal fun AlbumFooter(
     val labelLineHeight = (13 * 1.36f).sp
     val baseStyle = LocalTextStyle.current
     val labelStyle = baseStyle.merge(TextStyle(fontSize = 13.sp, lineHeight = labelLineHeight, fontWeight = FontWeight.Normal))
+    val positionStyle = FitType.number.copy(fontSize = 13.sp, lineHeight = labelLineHeight)
     val actionStyle = baseStyle.merge(TextStyle(fontSize = 13.sp, lineHeight = labelLineHeight, fontWeight = FontWeight.Bold))
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val outerGap = 4.dp
-    val innerGap = 4.dp
-    val edgePadStart = if (hasPrev) 0.dp else 12.dp
-    val edgePadEnd = if (hasNext) 0.dp else 12.dp
+    val positionGap = if (hasTitle && hasPosition) 10.dp else 0.dp
+    val edgePadStart = if (hasPrev) 0.dp else 10.dp
+    val edgePadEnd = if (hasNext) 0.dp else 10.dp
 
     fun measureWidth(text: String, style: TextStyle): Int =
         if (text.isEmpty()) 0 else textMeasurer.measure(text, style = style, maxLines = 1, softWrap = false).size.width
@@ -288,11 +374,10 @@ internal fun AlbumFooter(
                 val items = listOfNotNull(
                     if (hasPrev) minTapPx else null,
                     if (hasTitle) measureWidth(title, labelStyle) else null,
-                    if (hasPosition) measureWidth(position, labelStyle) else null,
+                    if (hasPosition) measureWidth(position, positionStyle) else null,
                     if (hasNext) minTapPx else null
                 )
-                edgePadStart.roundToPx() + edgePadEnd.roundToPx() + items.sum() +
-                    (items.size - 1).coerceAtLeast(0) * innerGap.roundToPx()
+                edgePadStart.roundToPx() + edgePadEnd.roundToPx() + items.sum() + positionGap.roundToPx()
             }
             val outerCount = if (hasInfo) 3 else 2
             val totalWidth = pillWidth + detailsWidth + deleteWidth + (outerCount - 1) * outerGap.roundToPx()
@@ -310,12 +395,12 @@ internal fun AlbumFooter(
                             .heightIn(min = 44.dp)
                             .background(ViewerControl, CircleShape)
                             .padding(start = edgePadStart, end = edgePadEnd),
-                        horizontalArrangement = Arrangement.spacedBy(innerGap),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (hasPrev) ViewerAction("上一张", Icons.Rounded.ChevronLeft) { onMove(-1) }
                         if (hasTitle) Text(title, color = ViewerInk, style = labelStyle, maxLines = 1, softWrap = false)
-                        if (hasPosition) Text(position, color = ViewerInk, style = labelStyle, maxLines = 1, softWrap = false)
+                        if (hasTitle && hasPosition) Spacer(Modifier.width(positionGap))
+                        if (hasPosition) Text(position, color = ViewerInk, style = positionStyle, maxLines = 1, softWrap = false)
                         if (hasNext) ViewerAction("下一张", Icons.Rounded.ChevronRight) { onMove(1) }
                     }
                 }
@@ -332,13 +417,12 @@ internal fun AlbumFooter(
                         Modifier
                             .background(ViewerControl, RoundedCornerShape(22.dp))
                             .padding(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        horizontalArrangement = Arrangement.spacedBy(positionGap, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (hasTitle) Text(title, Modifier.weight(1f, fill = false), color = ViewerInk,
                             style = labelStyle)
-                        if (hasPosition) Text(position, Modifier.align(Alignment.CenterVertically), color = ViewerInk,
-                            style = labelStyle)
+                        if (hasPosition) Text(position, color = ViewerInk, style = positionStyle)
                     }
                 }
                 FlowRow(
@@ -562,7 +646,7 @@ private fun AlbumDetails(app: FitApp, row: AlbumRow, local: AlbumLocal?, close: 
             }.getOrDefault(emptyMap())
         }
     }
-    Sheet("照片详情", close) {
+    AlbumDetailsPanel(close) {
         val metadata = details
         if (failed) Chip("上传详情读取失败，点此重试") { attempt++ }
         else if (metadata == null) Label("正在获取上传详情…", color = Muted)
@@ -582,6 +666,14 @@ private fun AlbumDetails(app: FitApp, row: AlbumRow, local: AlbumLocal?, close: 
             }
         }
     }
+}
+
+// 让出大图顶端的 12 dp 边距、44 dp 工具按钮和下方间距，详情内容由 Sheet 独立滚动。
+internal val AlbumToolClearance = 86.dp
+
+@Composable
+internal fun AlbumDetailsPanel(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Sheet("照片详情", close, compactClose = true, topClearance = AlbumToolClearance, content = content)
 }
 
 private fun photoBytes(bytes: Long): String = when {
@@ -614,7 +706,7 @@ private fun PhotoProperty(name: String, value: String?) {
             color = Ink,
             fontSize = 14.sp,
             lineHeight = 20.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (display == "未知") FontWeight.Bold else FontWeight.Medium,
             textAlign = TextAlign.End
         )
     }
@@ -625,6 +717,21 @@ internal fun AlbumProperties(
     metadata: Obj, bytes: Long, width: Int?, height: Int?, mime: String,
     camera: Map<String, String>, motion: Boolean, liveSection: @Composable () -> Unit
 ) {
+    Column(Modifier.fillMaxWidth().padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(7.5.dp)) {
+        AlbumPropertySections(metadata, bytes, width, height, mime, camera, motion, liveSection)
+    }
+}
+
+@Composable
+private fun PhotoSectionDivider() {
+    HorizontalDivider(Modifier.padding(top = 6.dp, bottom = 1.dp), thickness = .5.dp, color = LineColor)
+}
+
+@Composable
+private fun AlbumPropertySections(
+    metadata: Obj, bytes: Long, width: Int?, height: Int?, mime: String,
+    camera: Map<String, String>, motion: Boolean, liveSection: @Composable () -> Unit
+) {
     val upload = metadata.obj("uploadInfo")
     val saved = if (width != null && height != null) "$width × $height" else null
     Label("文件", bold = true)
@@ -632,9 +739,12 @@ internal fun AlbumProperties(
     PhotoProperty("保存格式", metadata.str("mime", mime).substringAfter('/').uppercase())
     PhotoProperty("保存大小", sizeWithBytes(bytes))
     PhotoProperty("保存分辨率", saved)
-    PhotoProperty("像素数", if (width != null && height != null) (width.toLong() * height).toString() else null)
+    PhotoProperty("像素数", if (width != null && height != null)
+        "%,d".format(java.util.Locale.ROOT, width.toLong() * height) else null)
     PhotoProperty("上传时间", metadata.str("createdAt").replace('T', ' ').take(19))
+    if (motion) PhotoSectionDivider()
     liveSection()
+    PhotoSectionDivider()
     Label("上传处理", bold = true)
     val action = upload.str("action")
     PhotoProperty("画质档位", mapOf("lossless" to "无损", "high" to "高", "medium" to "中", "low" to "低")[upload.str("quality")])
@@ -670,6 +780,7 @@ internal fun AlbumProperties(
         val percent = "%.2f".format(java.util.Locale.ROOT, delta * 100.0 / source)
         (if (source < bytes) "增加 " else "") + "${photoBytes(delta)}（$percent%）"
     } else null)
+    PhotoSectionDivider()
     Label("拍摄信息 · EXIF", bold = true)
     listOf("takenAt" to "拍摄时间", "camera" to "设备", "lens" to "镜头", "exposure" to "曝光参数")
         .forEach { (key, title) -> PhotoProperty(title, upload.str(key).ifBlank { camera[key].orEmpty() }) }

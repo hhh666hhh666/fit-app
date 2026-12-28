@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -87,6 +88,7 @@ class AlbumFooterTest {
         val posLayout = posNode.textLayout()
         Assert.assertEquals("title lineCount", 1, titleLayout.lineCount)
         Assert.assertEquals("position lineCount", 1, posLayout.lineCount)
+        Assert.assertEquals(FontWeight.Bold, posLayout.layoutInput.style.fontWeight)
 
         val prev = assertButton(ui.onNodeWithContentDescription("上一张"), viewport, "上一张")
         val next = assertButton(ui.onNodeWithContentDescription("下一张"), viewport, "下一张")
@@ -94,6 +96,7 @@ class AlbumFooterTest {
         val delete = assertButton(ui.onNodeWithText("删除"), viewport, "删除")
         val titleBounds = titleNode.getUnclippedBoundsInRoot()
         val posBounds = posNode.getUnclippedBoundsInRoot()
+        Assert.assertEquals(10f, (posBounds.left - titleBounds.right).value, .6f)
 
         val rowItems = listOf(
             "上一张" to prev,
@@ -125,8 +128,10 @@ class AlbumFooterTest {
             return
         }
         Assert.assertTrue("prev <= title", prev.right <= titleBounds.left)
+        Assert.assertEquals(0f, (titleBounds.left - prev.right).value, .6f)
         Assert.assertTrue("title <= pos", titleBounds.right <= posBounds.left)
         Assert.assertTrue("pos <= next", posBounds.right <= next.left)
+        Assert.assertEquals(0f, (next.left - posBounds.right).value, .6f)
         Assert.assertTrue("next <= details", next.right <= details.left)
         Assert.assertTrue("details <= delete", details.right <= delete.left)
     }
@@ -159,6 +164,7 @@ class AlbumFooterTest {
         val posLayout = posNode.textLayout()
         Assert.assertTrue("title lines ${titleLayout.lineCount}", titleLayout.lineCount in 1..2)
         Assert.assertEquals("position lineCount", 1, posLayout.lineCount)
+        Assert.assertEquals(FontWeight.Bold, posLayout.layoutInput.style.fontWeight)
 
         val titleBounds = titleNode.getUnclippedBoundsInRoot()
         val posBounds = posNode.getUnclippedBoundsInRoot()
