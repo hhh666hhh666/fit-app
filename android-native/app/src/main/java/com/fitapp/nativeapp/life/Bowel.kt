@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.*
 import kotlin.math.roundToInt
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -69,11 +71,11 @@ internal fun BowelPage(app: FitApp, arg: String) {
         }
     }
     Page(app, "排便记录", restoreList = true) {
-        Line {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             bowelKinds.forEach { (key, name) ->
                 val type = if (key == "stool") 0 else 1
-                Column(Modifier.weight(1f).glassFrame(FitRound, MealTints[type])
-                    .clickable(enabled = !adding) { quick(key) }.padding(vertical = 16.dp),
+                Column(Modifier.weight(1f).clip(FitRound).background(MealTints[type])
+                    .clickable(enabled = !adding, role = Role.Button) { quick(key) }.padding(vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Label(name, size = 18, color = MealInks[type], bold = true)
                     Label("按现在记一次", size = 13, color = MealInks[type])
@@ -83,7 +85,9 @@ internal fun BowelPage(app: FitApp, arg: String) {
         Glass {
             val periods = listOf(7, 30, 90)
             @Composable fun PeriodPicker() {
-                Segments(periods.map { "$it 天" }, periods.indexOf(period)) { period = periods[it] }
+                Segments(periods.map { "$it 天" }, periods.indexOf(period), contrastSelection = true, slim = true) {
+                    period = periods[it]
+                }
             }
             if (compactForm()) {
                 Label("统计", bold = true)
@@ -168,7 +172,7 @@ private fun BowelRecordRow(row: Obj, open: () -> Unit) {
             if (detail.isNotEmpty()) Text(detail, color = Muted, fontSize = 12.sp, lineHeight = 17.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = Muted)
+        FitIcon(Glyph.ChevronRight, Muted.copy(alpha = .78f), Modifier.size(16.dp).offset(x = 2.dp))
     }
 }
 
@@ -221,26 +225,28 @@ private fun BowelSummary(stats: Obj) {
 internal fun BowelStats(s: Obj) {
     val days = s.arr("days").objects()
     BowelSummary(s)
-    @Composable fun chart(title: String, data: List<Pair<Int, Int>>, axis: List<String>) {
+    val axisHeight = with(LocalDensity.current) { 18.sp.toDp() }
+    @Composable fun chart(title: String, plot: @Composable () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             Label(title, bold = true)
             Spacer(Modifier.height(6.dp))
-            Stacked(data)
-            Spacer(Modifier.height(4.dp))
-            // 日期只有数字，小时还包含汉字。两行预留相同的刻度行高，避免后续标题随字形偏移。
-            val axisHeight = with(LocalDensity.current) { 18.sp.toDp() }
-            Row(Modifier.fillMaxWidth().heightIn(min = axisHeight),
-                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                axis.forEach { Label(it, size = 12, color = Muted) }
-            }
+            plot()
         }
     }
-    chart("每天几次", days.map { it.optInt("stool") to it.optInt("urine") },
-        listOf(s.str("from").takeLast(5), s.str("to").takeLast(5)))
-    val stoolHours = s.obj("stool").arr("hours")
-    val urineHours = s.obj("urine").arr("hours")
-    chart("一天里的钟点", (0..23).map { stoolHours.optInt(it) to urineHours.optInt(it) },
-        listOf("0 时", "6 时", "12 时", "18 时", "24 时"))
+    chart("每天几次") {
+        Stacked(days.map { it.optInt("stool") to it.optInt("urine") })
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth().heightIn(min = axisHeight),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Label(s.str("from").takeLast(5), size = 12, color = Muted)
+            Label(s.str("to").takeLast(5), size = 12, color = Muted)
+        }
+    }
+    chart("一天里的钟点") {
+        val stoolHours = s.obj("stool").arr("hours")
+        val urineHours = s.obj("urine").arr("hours")
+        HourlyBars((0..23).map { stoolHours.optInt(it) to urineHours.optInt(it) }, axisHeight)
+    }
 
     // 两组共用列宽，条形长度分别按各组的最大次数计算。
     val shapes = bristol.indices.map { s.arr("bristol").optInt(it) }
@@ -257,8 +263,10 @@ internal fun BowelStats(s: Obj) {
                 val stool = section == 0
                 val maximum = counts.max()
                 FlowRow(Modifier.fillMaxWidth().padding(top = if (stool) 8.dp else 16.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Label(if (stool) "大便形态" else "小便颜色", Modifier.align(Alignment.CenterVertically), bold = true)
+                    Label(if (stool) "大便形态" else "小便颜色", Modifier.align(Alignment.CenterVertically),
+                        size = 13, bold = true)
                     Label(if (stool) "（布里斯托分型，3–4 型最理想）" else "（浅黄到黄最常见；持续偏深多喝水）",
                         Modifier.align(Alignment.CenterVertically), size = 13, color = Muted)
                 }
@@ -277,7 +285,7 @@ internal fun BowelStats(s: Obj) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(leadWidth), contentAlignment = Alignment.Center) {
                             if (stool) Label("${i + 1} 型", Modifier.fillMaxWidth(), size = 12, bold = true)
-                            else UrineSwatch(i, 14)
+                            else UrineSwatch(i, 14, ring = if (i < 2) FrostShadow.copy(alpha = .16f) else LineColor)
                         }
                         Label(if (stool) bristol[i] else colors[i], if (stacked) Modifier.weight(1f) else Modifier.width(labelWidth),
                             size = 12, color = Muted)
@@ -294,12 +302,41 @@ internal fun BowelStats(s: Obj) {
 }
 
 @Composable
-private fun Stacked(data: List<Pair<Int,Int>>) {
+private fun HourlyBars(data: List<Pair<Int, Int>>, axisHeight: Dp) {
+    val ticks = listOf(0, 6, 12, 18, 23)
+    Layout(modifier = Modifier.fillMaxWidth().testTag("bowel-hours"), content = {
+        Stacked(data, hourly = true)
+        ticks.forEach { Num(it.toString(), size = 12, color = Muted) }
+    }) { items, constraints ->
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0)
+        val labels = items.drop(1).map { it.measure(loose) }
+        // 首尾数字可能比单个桶宽。给两侧留出同样的余量，避免把 23 点向前挤到 22 点下方。
+        val edge = maxOf(labels.first().width, labels.last().width)
+        val inset = kotlin.math.ceil((edge * data.size - width) / (2f * (data.size - 1))).toInt()
+            .coerceIn(0, width / 2)
+        val bars = items.first().measure(loose.copy(maxWidth = width - 2 * inset))
+        val height = maxOf(axisHeight.roundToPx(), labels.maxOf { it.height })
+        val top = bars.height + 4.dp.roundToPx()
+        layout(width, top + height) {
+            bars.place(inset, 0)
+            labels.forEachIndexed { index, label ->
+                val center = inset + bars.width * (ticks[index] + .5f) / data.size
+                label.place((center - label.width / 2f).roundToInt(), top + (height - label.height) / 2)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Stacked(data: List<Pair<Int,Int>>, hourly: Boolean = false) {
     val max = (data.maxOfOrNull { it.first + it.second } ?: 0).coerceAtLeast(1)
     val stoolColor = MealInks[0]
     val urineColor = MealInks[1].copy(alpha = .6f)
     Canvas(Modifier.fillMaxWidth().height(85.dp).semantics {
-        contentDescription = data.joinToString("，") { "大便${it.first}次 小便${it.second}次" }
+        contentDescription = data.mapIndexed { i, (stool, urine) ->
+            (if (hourly) "$i 时 " else "") + "大便${stool}次 小便${urine}次"
+        }.joinToString("，")
     }) {
         drawLine(LineColor, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
         val dx = size.width / data.size.coerceAtLeast(1)
@@ -313,8 +350,8 @@ private fun Stacked(data: List<Pair<Int,Int>>) {
 }
 
 @Composable
-private fun UrineSwatch(index:Int, size:Int = 19) {
-    Box(Modifier.size(size.dp).background(UrineSwatches[index],CircleShape).border(1.dp,LineColor,CircleShape))
+private fun UrineSwatch(index:Int, size:Int = 19, ring: Color = LineColor) {
+    Box(Modifier.size(size.dp).background(UrineSwatches[index],CircleShape).border(1.dp,ring,CircleShape))
 }
 
 internal data class BowelDraft(
