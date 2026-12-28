@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.semantics.selected
@@ -135,6 +136,27 @@ internal fun LogSelectionHeader(
     }
 }
 
+private fun Modifier.historyPill() = glassShadow(CircleShape, floating = false)
+    .background(Frost, CircleShape).border(.5.dp, FrostEdge, CircleShape).clip(CircleShape)
+
+@Composable
+internal fun LogMonthPicker(month: YearMonth, now: YearMonth, change: (YearMonth) -> Unit) {
+    Row(Modifier.historyPill().padding(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(34.dp).clip(CircleShape).clickable(role = Role.Button) { change(month.minusMonths(1L)) },
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.ChevronLeft, "上个月", Modifier.size(22.dp), tint = Ink)
+        }
+        Num("${month.year}年${month.monthValue}月", Modifier.clickable(role = Role.Button) { change(now) }
+            .padding(horizontal = 2.dp), size = 14)
+        Box(Modifier.size(34.dp).clip(CircleShape).clickable(enabled = month < now, role = Role.Button) {
+            change(month.plusMonths(1L))
+        }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.ChevronRight, "下个月", Modifier.size(22.dp),
+                tint = if (month < now) Ink else Ink.copy(alpha = .25f))
+        }
+    }
+}
+
 @Composable
 internal fun TrainingLog(app: FitApp) {
     val now = YearMonth.from(app.day)
@@ -178,28 +200,10 @@ internal fun TrainingLog(app: FitApp) {
             onCancel = ::cancelSelection
         )
     }, actions = {
-        Line(Modifier.glassFrame(CircleShape).padding(horizontal=6.dp)) {
-            Label("‹",Modifier.clickable { change(month.minusMonths(1L)) }.padding(8.dp),size=20)
-            Num("${month.year}年${month.monthValue}月",Modifier.clickable { change(now) },size=14)
-            Label("›",Modifier.clickable(month<now) { change(month.plusMonths(1L)) }.padding(8.dp),
-                size=20,color=if(month<now) Ink else LineColor)
-        }
+        LogMonthPicker(month, now, ::change)
     }) {
         TrainingLoad(app, month, { app.get("/workouts/month-summary?month=$month") as Obj }, "月度汇总", clearOnError = true) { stats ->
-            Glass(Modifier.padding(top = 5.dp)) {
-                Line {
-                    TrainingPair("本月训练", stats.str("count"), "次", Modifier.weight(1f))
-                    val volume = stats.optDouble("totalVolume", 0.0)
-                    TrainingPair("总容量", if (volume > 0) volumeText(volume) else "—",
-                        if (volume > 0) "kg" else "", Modifier.weight(1f).padding(start = 4.dp))
-                }
-                if (stats.optInt("prevCount") > 0) {
-                    val delta = stats.getInt("count") - stats.getInt("prevCount")
-                    Label("训练次数比上月 ${if (delta >= 0) "+" else ""}$delta 次", color = Muted, size = 13)
-                    val comparison = monthComparison(stats)
-                    Label(if (comparison.isEmpty()) "上月没有可比较的容量" else "容量$comparison", size = 13, color = Muted)
-                } else Label("上月无训练记录，暂无对比", color = Muted, size = 13)
-            }
+            LogMonthSummary(stats)
         }
         Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal = 14.dp, vertical = 2.dp)) {
             records.rows.forEachIndexed { index, item ->
@@ -361,10 +365,9 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
         showHeader = heading == null, dock = {
             heading?.let { (date, name) ->
                 WorkoutDetailHeading(date, name, summary, edit, ::back) {
-                    if (summary) IconButton(onClick = ::finish, enabled = !busy,
-                        modifier = Modifier.size(44.dp).glassFrame(CircleShape, FloatFrost)) {
-                        Icon(Icons.Rounded.Close, "关闭", tint = Ink)
-                    } else Chip(if (edit) "取消" else "编辑", onClick = ::toggleEdit)
+                    if (summary) SummaryClose(!busy, ::finish)
+                    else if (edit) Chip("取消", onClick = ::toggleEdit)
+                    else HistoryEditButton(::toggleEdit)
                 }
             }
         }, actions = {
@@ -399,7 +402,8 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                         app.run { base = app.readWorkout().takeIf { it.result == id }?.comparison }
                     }
                     base?.takeIf { it > 0 }?.let { prior ->
-                        Label("比上次同计划 ${if (total >= prior) "+" else ""}${volumeText(total-prior)} kg", color = Muted)
+                        Label("比上次同计划 ${if (total >= prior) "+" else ""}${volumeText(total-prior)} kg",
+                            Modifier.padding(horizontal = CardInset), color = Muted)
                     }
                 }
                 if (summary) {
@@ -411,7 +415,8 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                     PageBottom {
                         Column {
                             NoteLimitWarning(value)
-                            Action("完成", Modifier.fillMaxWidth(), !busy && value.length <= WorkoutNoteLimit, ::finish)
+                            Action("完成", Modifier.fillMaxWidth(), enabled = !busy && value.length <= WorkoutNoteLimit,
+                                labelSize = 16, labelWeight = FontWeight.ExtraBold, onClick = ::finish)
                         }
                     }
                 } else {
@@ -447,17 +452,48 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
 }
 
 @Composable
+internal fun SummaryClose(enabled: Boolean, onClose: () -> Unit) {
+    IconButton(onClick = onClose, enabled = enabled, modifier = Modifier.size(39.dp).historyPill()) {
+        Icon(Icons.Rounded.Close, "关闭", Modifier.size(21.dp), tint = Ink)
+    }
+}
+
+@Composable
+internal fun HistoryEditButton(edit: () -> Unit) {
+    Box(Modifier.historyPill().clickable(role = Role.Button, onClick = edit)
+        .padding(horizontal = 14.dp, vertical = 9.dp)) {
+        Label("编辑", size = 14, bold = true)
+    }
+}
+
+@Composable
 internal fun WorkoutDetailHeading(
     date: String, name: String, summary: Boolean, edit: Boolean,
     onBack: () -> Unit, action: @Composable () -> Unit
 ) {
-    val readOnly = !summary && !edit
+    if (!summary && !edit) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 24.dp, top = 22.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Label(date, Modifier.padding(start = 48.dp), size = 13, color = Muted)
+            Line(Modifier.fillMaxWidth()) {
+                IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.ChevronLeft, "返回", Modifier.size(27.dp), tint = Ink)
+                }
+                androidx.compose.material3.Text(name, Modifier.weight(1f).heightIn(min = 40.dp), color = Ink,
+                    fontSize = if (name.length > 14) 21.sp else 31.sp, letterSpacing = .3.sp,
+                    maxLines = 2, lineHeight = if (name.length > 14) 28.sp else 40.sp,
+                    fontWeight = FontWeight.Bold, overflow = TextOverflow.Ellipsis)
+                action()
+            }
+        }
+        return
+    }
     Line(Modifier.fillMaxWidth().padding(start = if (summary) 25.dp else 7.dp,
-        end = PageGutter, top = if (readOnly) 22.dp else 18.dp, bottom = 12.dp)) {
+        end = if (summary) 24.dp else PageGutter, top = 18.dp, bottom = 12.dp)) {
         if (!summary) IconButton(onClick = onBack) {
             Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (readOnly) 2.dp else 0.dp)) {
+        Column(Modifier.weight(1f)) {
             Line {
                 Label(date, size = 13, color = Muted)
                 if (summary) {
@@ -473,7 +509,8 @@ internal fun WorkoutDetailHeading(
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        action()
+        if (summary) Box(Modifier.align(Alignment.Top).padding(top = 3.dp)) { action() }
+        else action()
     }
 }
 
@@ -481,18 +518,25 @@ internal fun WorkoutDetailHeading(
 internal fun WorkoutDetailCards(
     data: Obj, moves: List<Move>, summary: Boolean, comparison: @Composable (Double) -> Unit
 ) {
-    Glass(verticalInset = if (summary) 16.dp else 18.dp) {
+    Column(Modifier.fillMaxWidth().glassFrame().padding(vertical = if (summary) 16.dp else 18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val strength = moves.any { !it.cardio }
         val total = data.optDouble("totalVolume", 0.0)
-        Line(Modifier.fillMaxWidth()) {
-            TrainingPair("时长", workoutClock(data.optInt("durationSec")), modifier = Modifier.weight(1.2f))
-            TrainingPair("组数", moves.sumOf { it.sets.size }.toString(), modifier = Modifier.weight(.65f))
-            TrainingPair(if (strength) "总容量" else if (moves.any { it.stairs }) "总层数" else "成绩",
-                if (strength) volumeText(total) else score(moves), if (strength) "kg" else "", Modifier.weight(1.2f))
+        val result = when {
+            strength -> HistoryMetric("总容量", volumeText(total), "kg")
+            moves.any { it.stairs } -> HistoryMetric("总层数", score(moves).removeSuffix(" 层"), "层")
+            else -> HistoryMetric("成绩", "—")
         }
+        HistoryMetrics(listOf(
+            HistoryMetric("时长", workoutClock(data.optInt("durationSec"))),
+            HistoryMetric("组数", moves.sumOf { it.sets.size }.toString(), "组"),
+            result
+        ), centered = true)
         if (summary && strength) comparison(total)
-        if (!summary) HistoryCalories(data.str("calories"))
-        else if (!data.isNull("calories")) Label("本次消耗  ${data.str("calories")} 大卡", bold = true)
+        if (!summary) Column(Modifier.padding(horizontal = CardInset), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HistoryCalories(data.str("calories"))
+        } else if (!data.isNull("calories")) Label("本次消耗  ${data.str("calories")} 大卡",
+            Modifier.padding(horizontal = CardInset), bold = true)
     }
     if (summary) SummaryMoves(moves)
     else Glass(verticalInset = CardInset) {
@@ -518,9 +562,10 @@ internal fun WorkoutDetailCards(
 @Composable
 private fun SummaryMoves(moves: List<Move>) {
     Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal = 18.dp).padding(top = 14.dp, bottom = 6.dp)) {
-        Line(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-            Label("本次动作", Modifier.weight(1f), size = 16, bold = true)
-            Num("${moves.size} 项", size = 13, color = Muted)
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            androidx.compose.material3.Text("本次动作", Modifier.weight(1f).alignByBaseline(),
+                style = FitType.sectionTitle, color = Ink, fontWeight = FontWeight.ExtraBold)
+            Num("${moves.size} 项", Modifier.alignByBaseline(), size = 13, color = Muted)
         }
         moves.forEachIndexed { index, move ->
             if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor, thickness = .5.dp)
@@ -570,14 +615,15 @@ internal fun HistoryReadSets(move: Move) {
     move.sets.forEachIndexed { index, set ->
         @Composable fun group() {
             Label("第 ${index + 1} 组", size = 13, color = Muted)
-            if (set.pr) Label("PR", bold = true, color = Deep, size = 12)
+            if (set.pr) Label("PR", Modifier.background(Wash, CircleShape).padding(horizontal = 6.dp, vertical = 1.dp),
+                bold = true, color = Deep, size = 12)
         }
         Column {
             if (compact) Line { group() }
             Line(Modifier.heightIn(min = 28.dp)) {
                 if (!compact) group()
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    Num(set.display(move.stairs), size = 16, color = if (set.pr) Deep else Ink)
+                    Num(set.display(move.stairs), size = 15, color = if (set.pr) Deep else Ink)
                 }
                 if (clockWidth != null) Box(Modifier.width(clockWidth), contentAlignment = Alignment.CenterEnd) {
                     clocks[index]?.let { Num(it, size = 13, color = Muted) }

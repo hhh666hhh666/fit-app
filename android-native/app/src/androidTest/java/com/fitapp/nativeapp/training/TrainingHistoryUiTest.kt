@@ -17,6 +17,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import java.time.YearMonth
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -187,5 +188,126 @@ class TrainingHistoryUiTest {
         ui.onNodeWithText("消耗").assertIsDisplayed()
         ui.onNodeWithText("—").assertIsDisplayed()
         ui.onNodeWithText("大卡").assertDoesNotExist()
+    }
+
+    @Test fun monthPickerAndTotalsOnlyShowComparisonsWithABaseline() {
+        val now = YearMonth.of(2026, 1)
+        val selected = mutableStateOf(now)
+        val stats = mutableStateOf(json("count" to 9, "totalVolume" to 12220, "prevCount" to 0))
+        ui.setContent {
+            FitTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                    Column(Modifier.width(320.dp)) {
+                        LogMonthPicker(selected.value, now) { selected.value = it }
+                        LogMonthSummary(stats.value)
+                    }
+                }
+            }
+        }
+        fun bounds(label: String) = ui.onNodeWithText(label).assertIsDisplayed().getUnclippedBoundsInRoot()
+        ui.onNodeWithContentDescription("下个月").assertIsNotEnabled()
+        ui.onNodeWithContentDescription("上个月").performClick()
+        ui.onNodeWithText("2025年12月").assertIsDisplayed()
+        ui.onNodeWithContentDescription("下个月").assertIsEnabled().performClick()
+        ui.onNodeWithText("2026年1月").assertIsDisplayed()
+        ui.onAllNodesWithText("上月", substring = true).assertCountEquals(0)
+        for ((value, unit) in listOf("9" to "次", "12,220" to "kg")) {
+            assertEquals(3f, (bounds(unit).left - bounds(value).right).value, 1f)
+            assertTrue(bounds(unit).top > bounds(value).top)
+        }
+        ui.runOnIdle { stats.value = json("count" to 2, "totalVolume" to 250, "prevCount" to 1, "prevTotalVolume" to 200) }
+        ui.onNodeWithText("训练次数比上月 +1 次").assertIsDisplayed()
+        ui.onNodeWithText("容量比上月 +25%（+50 kg）").assertIsDisplayed()
+        ui.runOnIdle { stats.value = json("count" to 0, "totalVolume" to 0, "prevCount" to 1, "prevTotalVolume" to 0) }
+        ui.onNodeWithText("训练次数比上月 -1 次").assertIsDisplayed()
+        ui.onNodeWithText("—").assertIsDisplayed()
+        ui.onNodeWithText("kg").assertDoesNotExist()
+        ui.onNodeWithText("容量比上月", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun completedWorkoutCentersEachMetricAndSeparatesTheFirstMove() {
+        val data = json("durationSec" to 69, "totalVolume" to 715)
+        val move = Move(1L, "深蹲", "leg", sets = listOf(Lift("32.5", "12"), Lift("32.5", "10")))
+        val summary = mutableStateOf(true)
+        var closed = false
+        var edited = false
+        ui.setContent {
+            FitTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                    Column(Modifier.width(393.dp).verticalScroll(rememberScrollState())) {
+                        WorkoutDetailHeading("12月28日 00:57", "下肢力量 C", summary.value, false, {}) {
+                            if (summary.value) SummaryClose(true) { closed = true }
+                            else HistoryEditButton { edited = true }
+                        }
+                        Column(Modifier.padding(horizontal = PageGutter), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            WorkoutDetailCards(data, listOf(move), summary.value) {}
+                        }
+                    }
+                }
+            }
+        }
+        fun bounds(label: String) = ui.onNodeWithText(label).getUnclippedBoundsInRoot()
+        fun center(first: String, last: String = first) = (bounds(first).left + bounds(last).right).value / 2
+        fun verifyMetrics() {
+            assertEquals(center("组数") - center("时长"), center("总容量") - center("组数"), 1f)
+            assertEquals(center("时长"), center("01:09"), 1f)
+            assertEquals(center("组数"), center("2", "组"), 1f)
+            assertEquals(center("总容量"), center("715", "kg"), 1f)
+        }
+        verifyMetrics()
+        assertTrue(bounds("深蹲").top - bounds("本次动作").bottom >= 19.dp)
+        ui.onNodeWithContentDescription("关闭").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertTrue(closed); summary.value = false }
+        verifyMetrics()
+        val title = bounds("下肢力量 C")
+        val back = ui.onNodeWithContentDescription("返回").getUnclippedBoundsInRoot()
+        val edit = bounds("编辑")
+        val middle = (title.top + title.bottom).value / 2
+        assertEquals(middle, (back.top + back.bottom).value / 2, 1f)
+        assertEquals(middle, (edit.top + edit.bottom).value / 2, 1f)
+        ui.onNodeWithText("编辑").performClick()
+        ui.runOnIdle { assertTrue(edited) }
+    }
+
+    @Test fun stairsSummaryShowsTotalAndUnitSeparatelyFromIndividualSets() {
+        val climb = Move(1L, "台阶", "cardio", metric = "floors",
+            sets = listOf(Lift(floors = "4"), Lift(floors = "6")))
+        ui.setContent {
+            FitTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    WorkoutDetailCards(json("durationSec" to 70), listOf(climb), summary = true) {}
+                }
+            }
+        }
+        ui.onNodeWithText("总层数").assertIsDisplayed()
+        val total = ui.onNodeWithText("10").getUnclippedBoundsInRoot()
+        val unit = ui.onNodeWithText("层").getUnclippedBoundsInRoot()
+        assertTrue(total.right <= unit.left && unit.top < total.bottom)
+        ui.onNodeWithText("4 层").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("6 层").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun largeFontShowsLongDurationAndVolumeWithTheirLabelsOnSeparateRows() {
+        ui.setContent {
+            FitTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                    Box(Modifier.width(280.dp)) {
+                        HistoryMetrics(listOf(
+                            HistoryMetric("时长", "12:34:56"),
+                            HistoryMetric("组数", "130", "组"),
+                            HistoryMetric("总容量", "1,234,567", "kg")
+                        ), centered = true)
+                    }
+                }
+            }
+        }
+        fun bounds(text: String) = ui.onNodeWithText(text).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(bounds("时长").right < bounds("12:34:56").left)
+        assertTrue(bounds("12:34:56").bottom < bounds("130").top)
+        assertTrue(bounds("130").right < bounds("组").left)
+        assertTrue(bounds("组").bottom < bounds("1,234,567").top)
+        assertTrue(bounds("总容量").right < bounds("1,234,567").left)
+        assertTrue(bounds("1,234,567").right < bounds("kg").left)
+        assertEquals(bounds("12:34:56").right.value, bounds("kg").right.value, 1f)
     }
 }
