@@ -39,15 +39,18 @@ internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 internal fun FoodEditorField(
-    value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier, numeric: Boolean = false
+    value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier,
+    numeric: Boolean = false, style: EditorFieldStyle = EditorFieldStyle.Standard
 ) {
     val requester = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
     var bounds by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    Field(value, onChange, hint, modifier
+    val tracked = modifier
         .bringIntoViewRequester(requester)
         .onGloballyPositioned { bounds = it }
-        .onFocusChanged { focused = it.isFocused }, numeric = numeric)
+        .onFocusChanged { focused = it.isFocused }
+    if (style == EditorFieldStyle.Standard) Field(value, onChange, hint, tracked, numeric = numeric)
+    else StyledEditorField(value, onChange, hint, tracked, style)
 
     // 默认避让只保证光标可见。等键盘和表单重新布局后，按需露出含内边距的整个输入框。
     if (focused) {
@@ -67,18 +70,18 @@ internal fun FoodEditorField(
 }
 
 @Composable
-private fun OptionPill(
+private fun ServingChoice(
     text: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Box(
-        modifier.heightIn(min = 38.dp)
+        modifier.heightIn(min = 34.dp)
             .clip(CircleShape)
-            .background(if (selected) Tint else Surface)
+            .then(if (selected) Modifier.background(Tint) else Modifier.border(1.dp, LineColor, CircleShape))
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
         Label(text, size = 14, color = if (selected) Ink else Muted, bold = selected)
@@ -90,26 +93,29 @@ internal fun ServingChoices(value: String, change: (String) -> Unit) {
     var custom by rememberSaveable { mutableStateOf(false) }
     val editing = custom || (value.isNotBlank() && value !in foodUnits)
     val columns = if (compactForm()) 4 else 5
-    foodUnits.chunked(columns).forEach { choices ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            choices.forEach { item ->
-                val selected = !editing && value == item
-                OptionPill(item, selected, Modifier.weight(1f)) {
-                    custom = false
-                    change(if (selected) "" else item)
+    Column(Modifier.widthIn(max = 289.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        foodUnits.chunked(columns).forEach { choices ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                choices.forEach { item ->
+                    val selected = !editing && value == item
+                    ServingChoice(item, selected, Modifier.weight(1f)) {
+                        custom = false
+                        change(if (selected) "" else item)
+                    }
                 }
+                repeat(columns - choices.size) { Spacer(Modifier.weight(1f)) }
             }
-            repeat(columns - choices.size) { Spacer(Modifier.weight(1f)) }
         }
-    }
-    // 单字单位保持等宽，较长的标签按实际字宽排版，不占用单字网格。
-    OptionPill("自定义", editing) {
-        if (!editing) change("")
-        custom = true
+        // 单字单位保持等宽，较长的标签按实际字宽排版，不占用单字网格。
+        ServingChoice("自定义", editing) {
+            if (!editing) change("")
+            custom = true
+        }
     }
     if (editing) FoodEditorField(value, { change(it.take(4)) }, "自己填单位，如：只", Modifier.fillMaxWidth())
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FoodForm(
     app: FitApp,
@@ -229,18 +235,16 @@ private fun FoodForm(
             Label("食物名称", Modifier.weight(1f), color = Muted, size = 14)
             if ("name" in uncertainSet) Label("待核对", color = Accent, size = 12)
         }
-        FoodEditorField(fields["name"].orEmpty(), { edit("name", it.take(64)) }, "如：鸡胸肉（生）", Modifier.fillMaxWidth())
+        FoodEditorField(fields["name"].orEmpty(), { edit("name", it.take(64)) }, "如：鸡胸肉（生）",
+            Modifier.fillMaxWidth(), style = EditorFieldStyle.Name)
         Label("别名（选填）", color = Muted, size = 14)
-        FoodEditorField(fields["aliases"].orEmpty(), { edit("aliases", it) }, "别名，逗号分隔 · 最多 10 个", Modifier.fillMaxWidth())
-        Line {
-            Label("数值基准", Modifier.weight(1f), size = 14)
-            listOf("g", "ml").forEach { OptionPill("每 100$it", unit == it) { edit("unit", it) } }
-        }
-        Line {
-            Label("生熟", Modifier.weight(1f), size = 14)
-            mapOf("" to "未标", "raw" to "生重", "cooked" to "熟重").forEach { (key, name) ->
-                OptionPill(name, fields["cookState"] == key) { edit("cookState", key) }
-            }
+        FoodEditorField(fields["aliases"].orEmpty(), { edit("aliases", it) }, "别名，逗号分隔 · 最多 10 个",
+            Modifier.fillMaxWidth(), style = EditorFieldStyle.Alias)
+        val bases = listOf("g", "ml")
+        FoodEditorOptions("数值基准", bases.map { "每 100$it" }, bases.indexOf(unit)) { edit("unit", bases[it]) }
+        val states = listOf("", "raw", "cooked")
+        FoodEditorOptions("生熟", listOf("未标", "生重", "熟重"), states.indexOf(fields["cookState"].orEmpty())) {
+            edit("cookState", states[it])
         }
         Label("营养一律按每 100$unit 填，包装只印了每份的，先换算成每 100 再填。", size = 13, color = Muted)
     }
@@ -248,23 +252,28 @@ private fun FoodForm(
         Label("常用份（可选）", bold = true)
         Label("按什么算一份", size = 14, color = Muted)
         ServingChoices(fields["portionLabel"].orEmpty()) { edit("portionLabel", it) }
+        FoodRule()
         Line {
-            Label("一${portionLabel}多少（$unit）", Modifier.weight(1f), size = 14)
+            Label("一${portionLabel}多少（$unit）", Modifier.weight(1f), size = 14, color = Muted)
             FoodEditorField(fields["portionGrams"].orEmpty(), { edit("portionGrams", it) },
                 "如：50", Modifier.weight(1f), numeric = true)
         }
     }
     Glass {
         Label("图片（选填）", bold = true)
-        val preview = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp))
-        Line {
+        if (image == null && (removeImage || cover.isBlank())) EmptyFoodCover(chooseCover)
+        else Line {
+            val preview = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp))
             if (image != null) coil.compose.AsyncImage(Uri.parse(image), "封面", preview,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            else if (!removeImage && cover.isNotBlank()) Photo(app, "/foods/$existingId/image?kind=thumb&v=${Uri.encode(cover)}", preview)
-            Chip("选封面") { chooseCover() }
-            if (image != null || (!removeImage && cover.isNotBlank())) Chip("移除") {
-                image = null
-                removeImage = true
+            else Photo(app, "/foods/$existingId/image?kind=thumb&v=${Uri.encode(cover)}", preview)
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip("选封面") { chooseCover() }
+                Chip("移除") {
+                    image = null
+                    removeImage = true
+                }
             }
         }
     }
@@ -279,15 +288,15 @@ private fun FoodForm(
         }
         val hintLine = nutrientHintLine(key, input, serving, portionLabel, energy && kj)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Line {
-                Label(if (energy && kj) "热量（千焦）" else title, Modifier.weight(1f), size = 14)
+            if (energy) {
+                FoodEnergyRow(input, kj, kjValue, annotation, editKcal = { edit(key, it) }) { next, text ->
+                    kj = next
+                    kjValue = text
+                }
+            } else Line {
+                Label(title, Modifier.weight(1f), size = 14)
                 if (annotation.isNotBlank()) Label(annotation, color = Accent, size = 12)
-                FoodEditorField(if (energy && kj) kjValue else input, { value ->
-                    if (kj && energy) {
-                        kjValue = value
-                        edit(key, value.foodValue()?.let { (it / KjPerKcal).foodNumber(4) }.orEmpty())
-                    } else edit(key, value)
-                }, "—", Modifier.width(108.dp), numeric = true)
+                FoodEditorField(input, { edit(key, it) }, "—", Modifier.width(108.dp), numeric = true)
             }
             if (hintLine.isNotBlank()) {
                 androidx.compose.material3.Text(
@@ -301,21 +310,8 @@ private fun FoodForm(
         }
     }
     Glass {
-        Line {
-            Label("每 100$unit 营养", Modifier.weight(1f), bold = true)
-            OptionPill("大卡", !kj) {
-                if (kj) {
-                    kj = false
-                    kjValue = ""
-                }
-            }
-            OptionPill("千焦", kj) {
-                if (!kj) {
-                    kj = true
-                    kjValue = fields["kcal"]?.foodValue()?.let { (it * KjPerKcal).foodNumber(2) }.orEmpty()
-                }
-            }
-        }
+        Label("主要营养（每 100$unit，必填）", bold = true)
+        FoodRule()
         nutrientLabels.forEach { (key, label) -> Nutrient(key, label) }
     }
     (nutrientGroups + ("升糖指数" to mapOf("gi" to "GI"))).forEach { (group, entries) ->

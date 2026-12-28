@@ -74,6 +74,8 @@ class FoodEditorVisibilityTest {
     private fun checkEnergyField(width: Int, fontScale: Float) {
         var viewportHeight by mutableStateOf(250.dp)
         var kcal by mutableStateOf("")
+        var kj by mutableStateOf(false)
+        var kjText by mutableStateOf("")
         compose.setContent {
             val config = Configuration(LocalConfiguration.current).apply { screenWidthDp = width }
             CompositionLocalProvider(
@@ -86,16 +88,16 @@ class FoodEditorVisibilityTest {
                             .verticalScroll(rememberScrollState()).padding(horizontal = PageGutter)) {
                             Spacer(Modifier.height(96.dp))
                             Glass {
-                                Label("每 100ml 营养", bold = true)
-                                Line {
-                                    Label("热量（大卡）", Modifier.weight(1f), size = 14)
-                                    // 编辑语义节点位于内边距之内。用无额外尺寸的父布局测量整个输入框。
-                                    Box(Modifier.testTag("energyFrame")) {
-                                        FoodEditorField(kcal, { kcal = it }, "—",
-                                            Modifier.width(108.dp), numeric = true)
+                                Label("主要营养（每 100ml，必填）", bold = true)
+                                FoodRule()
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    FoodEnergyRow(kcal, kj, kjText, "", editKcal = { kcal = it }) { next, text ->
+                                        kj = next
+                                        kjText = text
                                     }
+                                    val hint = nutrientHintLine("kcal", kcal, 250.0, "瓶", kj)
+                                    if (hint.isNotBlank()) Label(hint, size = 12)
                                 }
-                                if (kcal.isNotBlank()) Label("每份换算", size = 12)
                             }
                             Spacer(Modifier.height(300.dp))
                         }
@@ -108,7 +110,7 @@ class FoodEditorVisibilityTest {
         }
 
         val field = compose.onNode(hasSetTextAction())
-        val frame = compose.onNodeWithTag("energyFrame")
+        val frame = compose.onNodeWithTag("food_energy_frame")
         val viewport = compose.onNodeWithTag("form")
         val footer = compose.onNodeWithTag("saveBar")
         field.assertIsNotFocused().performSemanticsAction(SemanticsActions.RequestFocus) { it() }
@@ -130,6 +132,12 @@ class FoodEditorVisibilityTest {
         assertEquals("继续输入时已可见的控件应保持位置", first.top.value, last.top.value, 1f)
         assertTrue("连续输入后输入框 $last 应完整露出在视口 $visible 内",
             last.top >= visible.top - 1.dp && last.bottom <= visible.bottom + 1.dp)
+        val unit = compose.onNodeWithContentDescription("切换热量单位，当前为大卡")
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("热量输入框和单位应在同一行且不重叠",
+            last.right <= unit.left && last.top < unit.bottom && last.bottom > unit.top)
+        assertTrue("热量单位必须完整可见", unit.right <= visible.right + 1.dp &&
+            unit.top >= visible.top - 1.dp && unit.bottom <= visible.bottom + 1.dp)
         compose.onNodeWithText("保存").assertIsDisplayed()
     }
 }
