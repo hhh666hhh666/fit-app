@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,10 +36,11 @@ internal fun MealCandidates(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var hiding by remember { mutableStateOf<Obj?>(null) }
+    val counting = recognize == null
     Line(Modifier.fillMaxWidth()) {
-        Box(Modifier.weight(1f)) { MealSearch(query) { query = it } }
+        Box(Modifier.weight(1f)) { MealSearch(query, counting) { query = it } }
         if (recognize != null) {
-            Box(Modifier.glassFrame(CircleShape, Surface).clickable(role = Role.Button, onClick = recognize)
+            Box(Modifier.mealCapsule().clickable(role = Role.Button, onClick = recognize)
                 .heightIn(min = 46.dp).padding(horizontal = 15.dp), contentAlignment = Alignment.Center) {
                 Text("AI 识别", style = FitType.itemTitle, color = Ink)
             }
@@ -95,7 +96,10 @@ internal fun MealCandidates(
                 }
             } else LazyColumn(Modifier.fillMaxSize(), state = list) {
                 itemsIndexed(rows) { index, row ->
-                    if (index > 0) FoodRule()
+                    if (index > 0) {
+                        if (counting) FoodRule()
+                        else HorizontalDivider(thickness = .5.dp, color = LineColor)
+                    }
                     MealCandidate(app, row, query, { hiding = it }, choose)
                 }
                 if (loading || failure != null || rows.size >= MaxPicks) item {

@@ -10,10 +10,13 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun RecognitionPicker(
@@ -83,25 +86,41 @@ internal fun MealPrompt(
         }
     }
     Text("给 AI 一点提示（选填）", style = FitType.itemTitle, color = Ink)
-    BasicTextField(
-        hint, { if (it.length <= MealHintLimit) change(it) else notify("提示最多 500 字") },
-        Modifier.fillMaxWidth().background(Surface, FormRound).border(1.dp, LineColor, FormRound)
-            .padding(horizontal = 13.dp, vertical = 11.dp),
-        enabled = ready, minLines = 3, maxLines = 6, cursorBrush = SolidColor(Accent),
-        textStyle = FitType.body.copy(color = Ink),
-        decorationBox = { input ->
-            Box(Modifier.fillMaxWidth()) {
-                if (hint.isEmpty()) Text("如：这是半份；用的橄榄油；米饭只吃了一半",
-                    style = FitType.body, color = Muted)
-                input()
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val shape = RoundedCornerShape(10.dp)
+        val style = FitType.body.copy(fontSize = 14.5.sp, color = Ink)
+        BasicTextField(
+            hint, { if (it.length <= MealHintLimit) change(it) else notify("提示最多 500 字") },
+            Modifier.fillMaxWidth().background(Surface, shape).border(.5.dp, Tint, shape)
+                .padding(horizontal = 13.dp, vertical = 11.dp),
+            enabled = ready, minLines = 3, maxLines = 6, cursorBrush = SolidColor(Accent),
+            textStyle = style,
+            decorationBox = { input ->
+                Box(Modifier.fillMaxWidth()) {
+                    if (hint.isEmpty()) Text("如：这是半份；用的橄榄油；米饭只吃了一半",
+                        style = style, color = Muted.copy(alpha = .78f))
+                    input()
+                }
+            }
+        )
+        if (previous.isNotEmpty() && ready) FoodStrip {
+            previous.forEach { item ->
+                val long = item.length > 16 || '\n' in item
+                val brief = if (long) item.substringBefore('\n').take(16) + "…" else item
+                Chip(brief) { if (long) preview = item else append(item) }
             }
         }
-    )
-    if (previous.isNotEmpty() && ready) FoodStrip {
-        previous.forEach { item ->
-            val long = item.length > 16 || '\n' in item
-            val brief = if (long) item.substringBefore('\n').take(16) + "…" else item
-            Chip(brief) { if (long) preview = item else append(item) }
+        val height = if (compactForm()) Modifier.height(IntrinsicSize.Min) else Modifier.height(48.dp)
+        Line(Modifier.fillMaxWidth().then(height)) {
+            Box(Modifier.weight(1f).fillMaxHeight().mealCapsule(FloatFrost)
+                .clickable(enabled = enabled, role = Role.Button, onClick = cancel)
+                .padding(horizontal = 8.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                Label("取消", color = Ink.copy(alpha = .87f), bold = true)
+            }
+            val glow = if (ready) Modifier.shadow(4.dp, CircleShape, clip = false,
+                ambientColor = Deep, spotColor = Accent) else Modifier
+            Action("拍照识别", Modifier.weight(1f).fillMaxHeight().then(glow)
+                .semantics { onClick(label = "拍照或选图识别", action = null) }, ready, recognize)
         }
     }
     preview?.let { item ->
@@ -110,14 +129,5 @@ internal fun MealPrompt(
             Action("追加到提示", Modifier.fillMaxWidth(), ready) { append(item); preview = null }
         }
     }
-    Line(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        Box(Modifier.weight(1f).fillMaxHeight().glassFrame(CircleShape, Surface)
-            .clickable(enabled = enabled, role = Role.Button, onClick = cancel)
-            .heightIn(min = ButtonHeight).padding(horizontal = 8.dp, vertical = 10.dp),
-            contentAlignment = Alignment.Center) {
-            Label("取消", bold = true)
-        }
-        Action("拍照或选图识别", Modifier.weight(1f).fillMaxHeight(), ready, recognize)
-    }
-    Label("可估算饭菜或读取营养表。照片将发送给识别服务，结果需自行核对。", size = 12, color = Muted)
+    Label("可估算饭菜或读取营养表。照片将上传识别，结果需自行核对。", size = 12, color = Muted)
 }

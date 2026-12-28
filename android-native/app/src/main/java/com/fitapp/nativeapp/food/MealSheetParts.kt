@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -168,19 +169,23 @@ internal fun MealPlus(modifier: Modifier, color: Color, stroke: Dp) {
     }
 }
 
-// 提示和实际输入共用文字样式及中线；图标单独绘制，避免字体基线偏移。
+// 面板中的小按钮只需一层浅影，避免相邻胶囊之间叠出卡片级的深灰阴影。
+internal fun Modifier.mealCapsule(tint: Color = Surface) =
+    shadow(2.dp, CircleShape, clip = false, ambientColor = FrostShadow, spotColor = FrostShadow)
+        .clip(CircleShape).background(tint)
+
+// 提示、输入和放大镜共用同一条中线。
 @Composable
-internal fun MealSearch(query: String, change: (String) -> Unit) {
+internal fun MealSearch(query: String, counting: Boolean = false, change: (String) -> Unit) {
     val placeholder = Muted.copy(alpha = .78f)
     val style = FitType.body.copy(color = Ink)
     BasicTextField(query, change, Modifier.fillMaxWidth().librarySearchFocus()
-        .glassFrame(CircleShape, Surface).padding(horizontal = 15.dp).heightIn(min = 46.dp),
+        .mealCapsule().padding(horizontal = 15.dp).heightIn(min = 46.dp),
         singleLine = true, textStyle = style, cursorBrush = SolidColor(Accent),
         decorationBox = { input ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // 镜片偏左上，略降图形的视觉中心以对齐中文和输入字形。
-                Canvas(Modifier.offset(y = .75.dp).size(16.dp)) {
+                Canvas(Modifier.size(16.dp).testTag("meal-search-icon")) {
                     val u = size.minDimension / 24f
                     val stroke = 1.75f * u
                     drawCircle(placeholder, 6.5f * u, Offset(11f * u, 11f * u),
@@ -189,7 +194,8 @@ internal fun MealSearch(query: String, change: (String) -> Unit) {
                         Offset(20f * u, 20f * u), stroke, StrokeCap.Round)
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text("搜索食物库", style = style.copy(color = placeholder), maxLines = 1)
+                    if (query.isEmpty()) Text(if (counting) "搜索食物" else "搜索食物库",
+                        style = style.copy(color = placeholder), maxLines = 1)
                     input()
                 }
                 if (query.isNotEmpty()) {

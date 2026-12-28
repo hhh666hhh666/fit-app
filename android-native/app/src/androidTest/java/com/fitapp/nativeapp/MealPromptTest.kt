@@ -23,6 +23,21 @@ class MealPromptTest {
     @Test fun promptHistoryAndActionsAtStandardSize() = checkPrompt(1f)
     @Test fun promptHistoryAndActionsAtLargeFont() = checkPrompt(1.5f)
 
+    @Test fun pendingRecognitionStillAllowsCancelWithoutPickingAgain() {
+        var cancelled = false
+        ui.setContent {
+            FitTheme {
+                Column {
+                    MealPrompt("", {}, emptyList(), enabled = true, ready = false,
+                        cancel = { cancelled = true }, recognize = { fail("排队中不应重复识别") }, notify = {})
+                }
+            }
+        }
+        ui.onNodeWithText("拍照识别").assertIsNotEnabled()
+        ui.onNodeWithText("取消").assertIsEnabled().performClick()
+        ui.runOnIdle { assertTrue(cancelled) }
+    }
+
     private fun checkPrompt(scale: Float) {
         var hint by mutableStateOf("")
         var cancelled = false
@@ -41,12 +56,14 @@ class MealPromptTest {
         val field = ui.onNode(hasSetTextAction())
         val container = ui.onNodeWithTag("mealPrompt").getUnclippedBoundsInRoot()
         assertTrue(field.getUnclippedBoundsInRoot().width >= container.width - 30.dp)
+        ui.onNodeWithText("可估算饭菜或读取营养表。照片将上传识别，结果需自行核对。").assertExists()
+        ui.onNodeWithText("如：这是半份；用的橄榄油；米饭只吃了一半").assertExists()
         field.performTextInput("半份\n米饭")
         ui.onNodeWithText("给 AI 一点提示（选填）").assertExists()
         ui.onNodeWithText("橄榄油").performScrollTo().performClick()
         field.assertTextContains("半份\n米饭\n橄榄油")
         val cancel = ui.onNodeWithText("取消")
-        val submit = ui.onNodeWithText("拍照或选图识别")
+        val submit = ui.onNodeWithText("拍照识别")
         val left = cancel.getUnclippedBoundsInRoot()
         val right = submit.getUnclippedBoundsInRoot()
         assertEquals(left.width.value, right.width.value, 1f)

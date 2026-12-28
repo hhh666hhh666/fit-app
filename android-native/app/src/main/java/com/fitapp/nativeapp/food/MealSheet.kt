@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -310,7 +311,7 @@ internal fun MealSheetContent(
             } else adding?.let { food ->
                 FoodAmount(
                     food.optDouble("grams", food.optDouble("portionGrams", 100.0)),
-                    food, "加入这一餐", allowAdd, returnToSearch = { adding = null }, saving = working
+                    food, "添加", allowAdd, returnToSearch = { adding = null }, saving = working
                 ) { grams, byPortion ->
                     val path=if(food.optLong("id")>0) "/diet/meals" else "/diet/meals/custom"
                     commit(path,mealPayload(food,grams,date,meal,time,byPortion),food.str("name"))
@@ -326,12 +327,12 @@ internal fun MealSheetContent(
     Column(Modifier.fillMaxWidth().clip(FitRound).background(Surface)
         .padding(horizontal = 15.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Line(Modifier.fillMaxWidth()) {
-            Text("这一餐", Modifier.weight(1f), style = FitType.sectionTitle, color = Ink)
+            Text("这一餐", Modifier.weight(1f), style = FitType.sectionTitle, fontSize = 16.sp, color = Ink)
             val calories = items.sumOf { it.optDouble("kcal", 0.0) }.foodNumber(0)
             Num("合计 $calories 大卡", size = 14)
         }
         if (items.isEmpty()) {
-            Text("还没有记录", Modifier.padding(top = 8.dp), style = FitType.body, color = Muted)
+            Text("还没有记录", Modifier.padding(top = 8.dp), style = FitType.body, fontSize = 12.5.sp, color = Muted)
         } else {
             Line {
                 Num(if (retiming) "已选 ${selection.size} 项" else "已记 ${items.size} 项", Modifier.weight(1f))

@@ -138,7 +138,7 @@ class SheetInsetsTest {
         }
         val action = when (mode) {
             "搜索" -> ui.onNodeWithText("记一份")
-            "提示" -> ui.onNodeWithText("拍照或选图识别")
+            "提示" -> ui.onNodeWithText("拍照识别")
             else -> {
                 ui.onNodeWithText("末尾").performScrollTo().assertIsDisplayed()
                 ui.onNodeWithText("应用组数")

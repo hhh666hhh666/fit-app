@@ -3,10 +3,10 @@ package com.fitapp.nativeapp
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,18 +20,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -80,11 +82,11 @@ internal fun FoodLibraryRow(
             if (compact) FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) { FoodTags(food, temporary) }
             if (alias != null) Label("别名：$alias", size = 12, color = Muted)
             Text(portion, color = Muted, style = FitType.detailNumber)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.25.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((key, title, color) in nutrients) {
                     val value = food.optDouble(key) * scale
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.125.dp)) {
-                        Box(Modifier.offset(y = 1.5.dp).size(5.25.dp).background(color, CircleShape))
+                        Box(Modifier.size(5.25.dp).background(color, CircleShape).testTag("nutrient-dot-$key"))
                         Text("$title ${value.foodNumber(if (value >= 10) 0 else 1)}g",
                             color = Muted, style = FitType.detailNumber)
                     }
@@ -100,7 +102,9 @@ internal fun FoodLibraryRow(
                 .clickable(role = Role.Button, onClick = onAdd)
                 .semantics { contentDescription = "记一份$name" },
                 contentAlignment = Alignment.CenterEnd) {
-                MealPlus(Modifier.padding(end = 7.dp).size(12.5.dp), Accent, 1.8.dp)
+                // 只调整可见加号，保留整块点击区域与行内独立的快捷添加语义。
+                MealPlus(Modifier.padding(end = 7.dp).offset(y = 3.dp).size(13.5.dp)
+                    .testTag("meal-add-mark"), Accent, 1.8.dp)
             }
         }
     }
@@ -114,9 +118,20 @@ private val nutrients = listOf(
 private fun FoodTags(food: Obj, temporary: Boolean) {
     if (temporary) RowTag("临时")
     val cook = food.cookLabel()
-    if (cook.isNotEmpty()) RowTag(cook)
+    if (cook.isNotEmpty()) {
+        if (food.str("cookState") == "cooked") {
+            Text(cook, Modifier.background(cookedTint, CircleShape).padding(horizontal = 5.25.dp),
+                style = FitType.caption, fontSize = 11.5.sp, color = cookedInk, maxLines = 1, softWrap = false)
+        } else RowTag(cook)
+    }
     if (food.optBoolean("archived")) RowTag("已下架", warning = true)
 }
+
+private val bowlTone = Sun.copy(alpha = .4f).compositeOver(Muted)
+private val bowlTint = bowlTone.copy(alpha = .12f).compositeOver(Surface)
+private val bowlInk = bowlTone.copy(alpha = .54f).compositeOver(bowlTint)
+private val cookedTint = Sun.copy(alpha = .14f).compositeOver(Surface)
+private val cookedInk = Deep.copy(alpha = .35f).compositeOver(bowlTone)
 
 private fun Obj.matchingAlias(query: String): String? {
     if (query.isBlank()) return null
@@ -153,27 +168,27 @@ private fun FoodThumb(app: FitApp, food: Obj, temporary: Boolean) {
                 modifier = Modifier
                     .size(40.dp)
                     .clip(shape)
-                    .background(Sun.copy(alpha = .08f)),
+                    .background(bowlTint),
                 contentAlignment = Alignment.Center
             ) {
-                BowlIcon(Modifier.size(24.dp))
+                BowlIcon(Modifier.size(20.dp))
             }
         }
         if (!temporary && !food.optBoolean("preset")) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .offset(x = 2.dp, y = 2.dp)
-                    .size(16.dp)
-                    .background(Surface, CircleShape)
-                    .border(1.dp, LineColor, CircleShape),
+                    .offset(x = 3.dp, y = 3.dp)
+                    .size(20.dp)
+                    .background(Wash, CircleShape)
+                    .border(1.5.dp, Surface, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Edit,
+                    imageVector = Icons.Outlined.Edit,
                     contentDescription = "自定义",
                     modifier = Modifier.size(9.dp),
-                    tint = Sun
+                    tint = Deep
                 )
             }
         }
@@ -185,21 +200,20 @@ private fun BowlIcon(modifier: Modifier) {
     Canvas(modifier) {
         val sx = size.width / 24f
         val sy = size.height / 24f
-        val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         val path = Path().apply {
-            moveTo(4f * sx, 10.8f * sy)
-            lineTo(20f * sx, 10.8f * sy)
-            moveTo(4.6f * sx, 10.8f * sy)
-            cubicTo(4.6f * sx, 15.6f * sy, 7.8f * sx, 18.2f * sy, 12f * sx, 18.2f * sy)
-            cubicTo(16.2f * sx, 18.2f * sy, 19.4f * sx, 15.6f * sy, 19.4f * sx, 10.8f * sy)
-            moveTo(9.2f * sx, 19.2f * sy)
-            lineTo(14.8f * sx, 19.2f * sy)
-            moveTo(9.4f * sx, 7.8f * sy)
-            lineTo(9.4f * sx, 5.4f * sy)
-            moveTo(14.6f * sx, 7.8f * sy)
-            lineTo(14.6f * sx, 5.4f * sy)
+            moveTo(3.5f * sx, 11f * sy)
+            lineTo(20.5f * sx, 11f * sy)
+            cubicTo(20.5f * sx, 15.7f * sy, 16.7f * sx, 19.5f * sy, 12f * sx, 19.5f * sy)
+            cubicTo(7.3f * sx, 19.5f * sy, 3.5f * sx, 15.7f * sy, 3.5f * sx, 11f * sy)
+            moveTo(9f * sx, 20f * sy)
+            lineTo(15f * sx, 20f * sy)
+            moveTo(9f * sx, 7.5f * sy)
+            cubicTo(9f * sx, 6.5f * sy, 10f * sx, 6f * sy, 10f * sx, 5f * sy)
+            moveTo(13f * sx, 7.5f * sy)
+            cubicTo(13f * sx, 6.5f * sy, 14f * sx, 6f * sy, 14f * sx, 5f * sy)
         }
-        drawPath(path, color = Muted.copy(alpha = .58f), style = stroke)
+        drawPath(path, color = bowlInk, style = stroke)
     }
 }
 

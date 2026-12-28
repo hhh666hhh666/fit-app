@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -22,6 +23,20 @@ class MealPortionCardTest {
 
     @Test fun regularKeepsAmountAndAddSideBySide() = checkCard(390, 1f, stacked = false)
     @Test fun narrowLargeTextKeepsInputOnItsOwnLine() = checkCard(320, 1.5f, stacked = true)
+
+    @Test fun cancelPortionReturnsToSearchWithoutAdding() {
+        val food = json("id" to 7L, "name" to "米饭", "unit" to "g", "kcal" to 110)
+        var cancelled = false
+        ui.setContent {
+            FitTheme {
+                FoodAmount(100.0, food, "添加", returnToSearch = { cancelled = true }) { _, _ ->
+                    fail("取消不应提交份量")
+                }
+            }
+        }
+        ui.onNodeWithText("取消").performClick()
+        ui.runOnIdle { assertTrue(cancelled) }
+    }
 
     @Test fun switchingUnitsDoesNotRoundTripThroughTheDisplayedFraction() {
         val drink = json("unit" to "ml", "portionGrams" to 300, "portionUnit" to "瓶", "kcal" to 45,
@@ -63,7 +78,7 @@ class MealPortionCardTest {
             ) {
                 FitTheme {
                     Column(Modifier.width((width - 40).dp).verticalScroll(rememberScrollState())) {
-                        FoodAmount(250.0, drink, "加入这一餐", returnToSearch = { cancelled = true },
+                        FoodAmount(250.0, drink, "添加", returnToSearch = { cancelled = true },
                             saving = working) { amount, portions ->
                             saved.add(amount to portions)
                             working = true
@@ -73,8 +88,8 @@ class MealPortionCardTest {
             }
         }
         val field = ui.onNode(hasSetTextAction())
-        val back = ui.onNodeWithText("返回搜索")
-        val add = ui.onNodeWithText("加入这一餐")
+        val back = ui.onNodeWithText("取消")
+        val add = ui.onNodeWithText("添加")
         val input = field.getUnclippedBoundsInRoot()
         val button = add.getUnclippedBoundsInRoot()
         assertTrue(ui.onNodeWithText("豆乳").getUnclippedBoundsInRoot().right <= back.getUnclippedBoundsInRoot().left)
@@ -84,13 +99,23 @@ class MealPortionCardTest {
             assertTrue(input.bottom > button.top && input.top < button.bottom)
         }
         ui.onNodeWithText("每100ml · 42 大卡 · 蛋白 3.5g").assertExists()
-        ui.onNodeWithText("1瓶 250ml", substring = true).assertExists()
-        ui.onNodeWithText("共 250ml  ·  105 大卡").assertExists()
+        ui.onNodeWithText("一瓶 250ml", substring = true).assertExists()
+        // 份量行只展示换算。读屏仍能核对实际热量和营养，不影响已有记录的编辑。
+        fun checkSummary(total: String, calories: String) {
+            ui.onNodeWithText(total).assert(SemanticsMatcher("读屏保留热量和三项营养") {
+                val detail = it.config[SemanticsProperties.StateDescription]
+                detail.startsWith("$calories 大卡") && listOf("蛋白", "碳水", "脂肪").all { key -> key in detail }
+            })
+            ui.onNodeWithText("$calories 大卡", substring = true).assertDoesNotExist()
+            ui.onNodeWithText("碳水", substring = true).assertDoesNotExist()
+        }
+        checkSummary("共 250ml", "105")
         ui.onNodeWithText("瓶").assertIsSelected()
         field.performScrollTo().performClick().performTextReplacement("0.5")
-        ui.onNodeWithText("共 125ml  ·  52.5 大卡").assertExists()
+        checkSummary("共 125ml", "52.5")
         ui.onNodeWithText("ml").performScrollTo().performClick().assertIsSelected()
         field.assertTextContains("125")
+        checkSummary("约 0.5 瓶", "52.5")
         ui.onNodeWithText("瓶").performScrollTo().performClick().assertIsSelected()
         field.assertTextContains("0.5")
         field.performTextReplacement("0")
