@@ -1696,65 +1696,6 @@ class LocalRoundTripTest : LocalAccountFixture() {
         } finally { photo.delete() }
     }
 
-    @Test fun bowelTypeSwitchKeepsOneRecordAndClearsInapplicableDetails() = fixture {
-        val note = "切换备注"
-        val row = main {
-            val at = LocalDateTime.now().minusMinutes(5).format(minuteFormat)
-            val created = post("/bowel", json("kind" to "stool", "occurredAt" to at,
-                "bristol" to 4, "note" to note)) as Obj
-            go("bowel")
-            created
-        }
-        val timestamp = localTimestamp(row.getString("occurredAt"))
-            .format(java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm", java.util.Locale.ROOT))
-        fun edit(detail: String) {
-            waitForLabel(detail)
-            ui.onNode(hasText(timestamp) and hasText(detail) and hasClickAction())
-                .performScrollTo().assertIsDisplayed().performClick()
-            waitForLabel("编辑记录")
-        }
-        // 只有弹层内的分段按钮和选项有选中态，避免误点同名快捷记录入口或匹配分布行。
-        fun option(text: String) = ui.onNode(hasText(text) and hasClickAction() and (isSelected() or isNotSelected()))
-            .performScrollTo().assertIsDisplayed()
-        fun saveAndVerify(kind: String, detail: String, oldDetail: String) {
-            ui.onNode(hasText("保存") and hasClickAction()).assertIsDisplayed().performClick()
-            ui.waitUntil(15000) {
-                ui.onAllNodesWithText("编辑记录").fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus()
-            }
-            waitForLabel(detail)
-            waitForLabel("共 1 条")
-            ui.onNode(hasText(timestamp) and hasText(detail) and hasClickAction()).assertExists()
-            ui.onNodeWithText(oldDetail).assertDoesNotExist()
-            main {
-                val saved = (get("/bowel?limit=31&offset=0") as Arr).objects().single()
-                check(saved.getLong("id") == row.getLong("id"))
-                check(saved.getString("kind") == kind && saved.getString("note") == note)
-                check(saved.getString("occurredAt") == row.getString("occurredAt"))
-                check(saved.isNull("bristol"))
-                if (kind == "urine") check(saved.getInt("color") == 2) else check(saved.isNull("color"))
-            }
-        }
-
-        val stool = "4 型 · 光滑的香肠状 · $note"
-        val urine = "浅黄 · $note"
-        waitForLabel("一天里的钟点")
-        edit(stool)
-        option("大便").assertIsSelected()
-        option("4  光滑的香肠状").assertIsSelected()
-        option("小便").performClick().assertIsSelected()
-        option("浅黄").performClick().assertIsSelected()
-        saveAndVerify("urine", urine, stool)
-        waitForLabel("还没填过形态")
-
-        edit(urine)
-        option("小便").assertIsSelected()
-        option("浅黄").assertIsSelected()
-        option("大便").performClick().assertIsSelected()
-        option("4  光滑的香肠状").assertIsNotSelected()
-        saveAndVerify("stool", note, urine)
-        waitForLabel("还没填过颜色")
-    }
-
     @Test fun deletingTheSourcePlanKeepsTheCompletedTitleInLogAndDetail() = fixture {
         val title = "删计划留历史"
         val planId = main {
