@@ -89,7 +89,8 @@ internal fun Modifier.glassShadow(shape: Shape, floating: Boolean) = composed {
     then(remember(shape, floating) { Modifier.shadowMask(shape, floating) })
 }
 
-internal fun Modifier.actionShadow() = shadowMask(androidx.compose.foundation.shape.CircleShape, true, warm = true)
+internal fun Modifier.actionShadow(shape: Shape = androidx.compose.foundation.shape.CircleShape) =
+    shadowMask(shape, true, warm = true)
 
 private fun Modifier.shadowMask(shape: Shape, floating: Boolean, warm: Boolean = false) = drawWithCache {
     val scale = density.coerceAtLeast(1f)

@@ -62,8 +62,8 @@ import kotlinx.coroutines.delay
 @Composable fun Line(modifier:Modifier=Modifier,content:@Composable RowScope.()->Unit) =
     Row(modifier,Arrangement.spacedBy(8.dp),Alignment.CenterVertically,content)
 
-fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
-    glassShadow(shape, floating = tint == FloatFrost)
+fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost,floating:Boolean=tint==FloatFrost) =
+    glassShadow(shape, floating = floating)
         .drawWithCache {
             val edge = shape.createOutline(size, layoutDirection, this)
             val outline = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
@@ -113,14 +113,21 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost) =
     }
 }
 
-@Composable fun Action(text:String,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit) {
+@Composable fun Action(text:String,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit) =
+    Action(text, modifier, enabled, 15, FontWeight.Bold, onClick)
+
+@Composable internal fun Action(
+    text: String, modifier: Modifier = Modifier, enabled: Boolean = true,
+    labelSize: Int, labelWeight: FontWeight, onClick: () -> Unit
+) {
     val source = remember { MutableInteractionSource() }
     Box(modifier.pressFeedback(source, shrink = true).defaultMinSize(minHeight=ButtonHeight).alpha(if(enabled)1f else .48f)
         .actionShadow()
         .background(Ember,CircleShape).clip(CircleShape)
         .clickable(source, indication=null, enabled=enabled, role=androidx.compose.ui.semantics.Role.Button, onClick=onClick)
         .padding(horizontal=18.dp,vertical=10.dp),contentAlignment=Alignment.Center) {
-        Label(text,color=Surface,bold=true)
+        Text(text, color = Surface, style = FitType.body, fontSize = labelSize.sp,
+            lineHeight = (labelSize * 1.36f).sp, fontWeight = labelWeight)
     }
 }
 @Composable fun Chip(text:String,selected:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit) {
@@ -176,7 +183,12 @@ internal fun Modifier.librarySearchFocus(): Modifier {
 }
 
 @Composable
-internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit) {
+internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit) =
+    LibrarySearch(query, hint, softHint = false, change = change)
+
+@Composable
+internal fun LibrarySearch(query: String, hint: String, softHint: Boolean, change: (String) -> Unit) {
+    val hintColor = if (softHint) LoginHint else Muted
     BasicTextField(query, change, Modifier.fillMaxWidth()
         .librarySearchFocus()
         .glassFrame(CircleShape)
@@ -184,9 +196,9 @@ internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit
         textStyle = TextStyle(color = Ink, fontSize = 14.sp), cursorBrush = SolidColor(Accent),
         decorationBox = { input ->
             Line {
-                Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = Muted)
+                Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = hintColor)
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Label(hint, size = 14, color = Muted)
+                    if (query.isEmpty()) Label(hint, size = if (softHint) 15 else 14, color = hintColor)
                     input()
                 }
                 if (query.isNotEmpty()) Chip("清空") { change("") }
@@ -195,7 +207,7 @@ internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit
 }
 
 @Composable fun Field(value:String,onChange:(String)->Unit,hint:String="",modifier:Modifier=Modifier,
-                      numeric:Boolean=false,singleLine:Boolean=true,password:Boolean=false, enabled:Boolean=true) {
+                      numeric:Boolean=false,singleLine:Boolean=true,password:Boolean=false, enabled:Boolean=true, bold:Boolean=false) {
     val font=if(numeric) Digits else FontFamily.Default
     val inset=if (numeric && compactForm()) 7.dp else 14.dp
     BasicTextField(value,onChange,modifier.defaultMinSize(minHeight=46.dp)
@@ -203,7 +215,7 @@ internal fun LibrarySearch(query: String, hint: String, change: (String) -> Unit
         enabled=enabled, singleLine=singleLine, cursorBrush=SolidColor(Accent),
         visualTransformation=if(password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions=KeyboardOptions(keyboardType=when {password->KeyboardType.Password;numeric->KeyboardType.Decimal;else->KeyboardType.Text}),
-        textStyle=LocalTextStyle.current.copy(color=Ink,fontSize=16.sp,fontFamily=font,fontWeight=if(numeric) FontWeight.Bold else FontWeight.Normal),
+        textStyle=LocalTextStyle.current.copy(color=Ink,fontSize=16.sp,fontFamily=font,fontWeight=if(numeric || bold) FontWeight.Bold else FontWeight.Normal),
         decorationBox={ inner -> Box(contentAlignment=Alignment.CenterStart) {
             if(value.isEmpty()) Text(hint, fontSize=14.sp, color=Muted,
                 maxLines=if(singleLine) 1 else Int.MAX_VALUE,
@@ -271,6 +283,7 @@ internal fun SelectionControls(
 // Keep the title readable when date selectors or larger fonts need a second line.
 @Composable internal fun PageHeader(
     title: String, back: Boolean, onBack: () -> Unit, bottomGap: Dp = 10.dp,
+    titleWeight: FontWeight = FontWeight.Bold, insetBack: Boolean = false,
     actions: @Composable RowScope.() -> Unit
 ) {
     Layout(
@@ -281,11 +294,12 @@ internal fun SelectionControls(
         content = {
             Box {
                 if (back) IconButton(onClick = onBack) {
-                    Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink)
+                    Icon(Icons.Rounded.ChevronLeft, "返回",
+                        modifier = if (insetBack) Modifier.offset(x = 4.dp).size(27.dp) else Modifier, tint = Ink)
                 }
             }
             Text(title, color = Ink, fontSize = if (back && title.length >= 10) 21.sp else 31.sp,
-                fontWeight = FontWeight.Bold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                fontWeight = titleWeight, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Line(content = actions)
         }
     ) { children, constraints ->
@@ -380,10 +394,11 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
 @Composable fun Page(app:FitApp,title:String,back:Boolean=true,actions:@Composable RowScope.()->Unit={},
                      onBack:()->Unit=app::back,footer:(@Composable ()->Unit)?=null,
                      dock:(@Composable ()->Unit)?=null,showHeader:Boolean=true,headerGap:Dp=10.dp,restoreList:Boolean=false,
-                     contentBottom:Dp=36.dp, tabPage:Boolean=false, content:@Composable ColumnScope.()->Unit) {
+                     contentBottom:Dp=36.dp, tabPage:Boolean=false, titleWeight:FontWeight=FontWeight.Bold,
+                     insetBack:Boolean=false, content:@Composable ColumnScope.()->Unit) {
     val slot = remember { PageFooter() }
     Column(Modifier.fillMaxSize()) {
-        if (showHeader) PageHeader(title, back, onBack, headerGap, actions)
+        if (showHeader) PageHeader(title, back, onBack, headerGap, titleWeight, insetBack, actions)
         dock?.invoke()
         CompositionLocalProvider(LocalPageFooter provides if (footer == null) slot else null) {
             Box(Modifier.weight(1f)) { Refreshable(app) {
@@ -408,7 +423,8 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
     }
 }
 
-@Composable internal fun Segments(labels:List<String>,selected:Int,modifier:Modifier=Modifier,ripple:Boolean=true,change:(Int)->Unit) {
+@Composable internal fun Segments(labels:List<String>,selected:Int,modifier:Modifier=Modifier,
+                                  ripple:Boolean=true,contrastSelection:Boolean=false,change:(Int)->Unit) {
     Row(modifier.glassFrame(CircleShape).padding(4.dp)) {
         labels.forEachIndexed { index,label ->
             val active=selected==index
@@ -418,8 +434,9 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
                 .then(if (ripple) Modifier.clickable { change(index) }
                     else Modifier.clickable(remember { MutableInteractionSource() }, indication = null,
                         role = androidx.compose.ui.semantics.Role.Tab) { change(index) })
-                .padding(vertical=8.dp,horizontal=12.dp),contentAlignment=Alignment.Center) {
-                Label(label,size=13,bold=active)
+                .padding(vertical=8.dp,horizontal=if (contrastSelection && labels.size == 2) 16.dp else 12.dp),
+                contentAlignment=Alignment.Center) {
+                Label(label, size=13, bold=active, color=if (contrastSelection && !active) Muted else Ink)
             }
         }
     }
@@ -437,14 +454,16 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets) = layout { measurable
 
 @Composable fun Sheet(
     title: String, onDismiss: () -> Unit, footer: (@Composable () -> Unit)? = null,
-    header: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit
+    header: (@Composable RowScope.() -> Unit)? = null, compactClose: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
         modifier = Modifier.limitSheetHeight(WindowInsets.safeDrawing),
         windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
         shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=CanvasBottom,scrimColor=Ink.copy(alpha=.32f),
         dragHandle = {
-            Box(Modifier.padding(vertical = 9.dp).size(38.dp, 4.dp).background(Tint, CircleShape))
+            Box(Modifier.padding(vertical = 9.dp).size(38.dp, 4.dp)
+                .background(if (compactClose) SheetGrip else Tint, CircleShape))
         }) {
         SheetUploads()
         val limit = LocalConfiguration.current.screenHeightDp.dp * when {
@@ -456,7 +475,16 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets) = layout { measurable
             .padding(horizontal=PageGutter)) {
             Line(Modifier.fillMaxWidth()) {
                 if (header == null) Label(title, Modifier.weight(1f), 20, bold = true) else header()
-                IconButton(onClick = onDismiss) {
+                if (compactClose) {
+                    // Keep the full tap area inside the sheet. Only the visible disc follows the title line.
+                    Box(Modifier.size(48.dp).align(if (header == null) Alignment.CenterVertically else Alignment.Top)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onDismiss),
+                        contentAlignment = if (header == null) Alignment.CenterEnd else Alignment.TopEnd) {
+                        Box(Modifier.size(30.dp).background(Tint, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Close, "关闭", Modifier.size(18.dp), tint = Muted)
+                        }
+                    }
+                } else IconButton(onClick = onDismiss) {
                     Box(Modifier.size(34.dp).background(Tint, CircleShape), contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Close, "关闭", Modifier.size(19.dp), tint = Ink)
                     }
@@ -474,7 +502,7 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets) = layout { measurable
 @Composable fun Confirm(
     title: String, message: String, onDismiss: () -> Unit,
     confirmText: String = "确认", destructive: Boolean = false, dismissText: String = "取消",
-    onDismissAction: () -> Unit = onDismiss,
+    onDismissAction: () -> Unit = onDismiss, emphasizeDismiss: Boolean = false,
     onConfirm: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -495,7 +523,10 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets) = layout { measurable
             Spacer(Modifier.height(10.dp))
             Line(Modifier.fillMaxWidth()) {
                 val button = Modifier.weight(1f).heightIn(min = 48.dp).border(1.dp, LineColor, CircleShape)
-                TextButton(onClick = onDismissAction, modifier = button) { Label(dismissText) }
+                TextButton(onClick = onDismissAction, modifier = button) {
+                    Text(dismissText, color = Ink, style = FitType.body,
+                        fontWeight = if (emphasizeDismiss) FontWeight.SemiBold else FontWeight.Normal)
+                }
                 TextButton(onClick = onConfirm, modifier = button) {
                     Label(confirmText, color = if (destructive) Danger else Deep, bold = true)
                 }

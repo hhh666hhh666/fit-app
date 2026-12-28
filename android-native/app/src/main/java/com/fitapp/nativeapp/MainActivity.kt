@@ -245,15 +245,15 @@ private val tabs=listOf("home","log","stats","profile")
     val icons=listOf(Glyph.Home,Glyph.Log,Glyph.Stats,Glyph.Person)
     Box(modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=14.dp).height(96.dp)) {
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(62.dp)
-            .glassFrame(TabShape,FloatFrost),verticalAlignment=Alignment.CenterVertically) {
+            .glassFrame(TabShape, TabFrost, floating = true).padding(horizontal = 6.dp),verticalAlignment=Alignment.CenterVertically) {
             tabs.forEachIndexed { i,key ->
                 if(i==2) Spacer(Modifier.width(80.dp))
                 val selected=current==key
                 val color=if(selected) Ink else Muted
                 Box(Modifier.weight(1f).fillMaxHeight().semantics { this.selected=selected }.clickable(role=Role.Tab) {if(!selected) app.tab(key)},
                     contentAlignment=Alignment.Center) {
-                    Column(Modifier.size(56.dp,50.dp).background(if(selected) SelectedTab else Color.Transparent,CircleShape),
-                        Arrangement.Center,Alignment.CenterHorizontally) {
+                    Column(Modifier.size(58.dp,50.dp).background(if(selected) Tint else Color.Transparent,CircleShape),
+                        Arrangement.spacedBy(2.dp, Alignment.CenterVertically),Alignment.CenterHorizontally) {
                         FitIcon(icons[i],color,Modifier.size(22.dp),selected)
                         Label(labels[i],size=11,color=color,bold=selected)
                     }

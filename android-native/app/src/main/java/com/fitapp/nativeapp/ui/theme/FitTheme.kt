@@ -54,6 +54,11 @@ val BarScrim=Brush.verticalGradient(
     0f to CanvasBottom.copy(alpha=0f), .42f to CanvasBottom.copy(alpha=.94f), .7f to CanvasBottom
 )
 val Sky=Color(0xffeff4f9)
+val TabFrost=Sky.copy(alpha=.94f)
+val SheetGrip=Color(0xffdce2ea)
+val HomeRecordInk=Color(0xff87570a)
+val DietLinkInk=Color(0xff3a3a3c)
+val IntakeFill=Brush.horizontalGradient(listOf(Color(0xfff59a5b), Color(0xffe5602a)))
 val Viewer=Color(0xff0a0b0d)
 val ViewerControl=Color(0xff111214)
 val ViewerInk=Color.White

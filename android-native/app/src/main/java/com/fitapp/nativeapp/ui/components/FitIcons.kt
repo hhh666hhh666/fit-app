@@ -25,7 +25,8 @@ internal enum class Glyph(val path:String) {
     Weight("M8 4h8a4.5 4.5 0 0 1 4.5 4.5v7A4.5 4.5 0 0 1 16 20H8a4.5 4.5 0 0 1-4.5-4.5v-7A4.5 4.5 0 0 1 8 4z M7.05 11.05a7 7 0 0 1 9.9 0l-2.83 2.83a3 3 0 0 0-4.24 0z M12 16.5l1.6-3.6"),
     Adjust("M3 7h4M11 7h10M7 7a2 2 0 1 1 4 0 2 2 0 1 1-4 0 M3 17h10M17 17h4M13 17a2 2 0 1 1 4 0 2 2 0 1 1-4 0"),
     Tally("M5 5v14M10 5v14M15 5v14M20 5v14M3 17L22 7"),
-    Paper("M5 9a3 4 0 1 0 6 0 3 4 0 1 0-6 0z M8 5h8a3 4 0 0 1 3 4v11l-2-1.2-2 1.2-2-1.2-2 1.2V13H8 M8 9h.01")
+    Paper("M5 9a3 4 0 1 0 6 0 3 4 0 1 0-6 0z M8 5h8a3 4 0 0 1 3 4v11l-2-1.2-2 1.2-2-1.2-2 1.2V13H8 M8 9h.01"),
+    ChevronRight("M9.5 6l6 6-6 6")
 }
 
 @Composable internal fun FitIcon(icon:Glyph,color:Color,modifier:Modifier,selected:Boolean=false) {
