@@ -243,10 +243,10 @@ private fun MealsCard(app: FitApp, day: Obj, today: Boolean, open: (String) -> U
 internal fun RowScope.MealRecordText(name: String, hasPhoto: Boolean, summary: String) {
     val compact = compactForm()
     @Composable fun heading() {
-        Line {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(name, size = 14, bold = true)
             if (hasPhoto) Label("照片", Modifier.background(Tint, CircleShape)
-                .padding(horizontal = 6.dp, vertical = 1.dp), size = 11, color = Muted)
+                .padding(horizontal = 5.dp, vertical = 1.dp), size = 11, color = Muted)
         }
     }
     if (compact) {
