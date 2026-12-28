@@ -123,22 +123,22 @@ internal fun MealChoiceSheet(activeMeal: String, dismiss: () -> Unit, choose: (S
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.fillMaxWidth().clip(FitRound).background(Surface)) {
+            Column(Modifier.fillMaxWidth().clip(FitRound).background(CanvasBottom)) {
                 ordered.forEachIndexed { index, key ->
-                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = LineColor)
+                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = Dp.Hairline, color = LineColor)
                     Box(Modifier.fillMaxWidth().heightIn(min = 51.dp)
                         .clickable(role = Role.Button) { choose(key) }.padding(10.dp),
                         contentAlignment = Alignment.Center) {
                         val name = mealNames.getValue(key)
-                        Label(if (key == activeMeal) "$name（现在）" else name, size = 16)
+                        Label(if (key == activeMeal) "$name（现在）" else name, size = 17)
                     }
                 }
             }
             Box(Modifier.fillMaxWidth().heightIn(min = 51.dp)
-                .clip(FitRound).background(Surface)
+                .clip(FitRound).background(CanvasBottom)
                 .clickable(role = Role.Button, onClick = dismiss),
                 contentAlignment = Alignment.Center) {
-                Label("取消", size = 16, color = Muted)
+                Label("取消", size = 17, color = Muted, bold = true)
             }
         }
     }
@@ -418,8 +418,8 @@ internal fun CountingPage(app: FitApp, arg: String) {
             close()
         }
         "add" -> Sheet("数哪一种", close, header = {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Label("数哪一种", size = 19, bold = true)
+            Column(Modifier.weight(1f).padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Label("数哪一种", size = 21, bold = true)
                 Label("食物库的食物和吃过的临时条目都能数",
                     size = 12, color = Muted)
             }
