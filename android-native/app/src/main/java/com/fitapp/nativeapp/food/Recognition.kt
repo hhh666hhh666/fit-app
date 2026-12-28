@@ -445,7 +445,8 @@ private fun NameValueLayout(
     nameColor: androidx.compose.ui.graphics.Color = Ink,
     nameSize: Int = 14,
     valueSize: Int = 14,
-    valueNumeric: Boolean = false
+    valueNumeric: Boolean = false,
+    nameWeight: FontWeight = FontWeight.Normal
 ) {
     Layout(
         modifier = Modifier.fillMaxWidth(),
@@ -454,6 +455,7 @@ private fun NameValueLayout(
                 name,
                 color = nameColor,
                 fontSize = nameSize.sp,
+                fontWeight = nameWeight,
                 lineHeight = (nameSize * 1.38f).sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -528,6 +530,18 @@ internal fun RecognitionSummaryCard(stats: Obj, onClick: () -> Unit) {
     }
 }
 
+@Composable
+private fun LogStatus(success: Boolean, round: Long) {
+    if (!success) {
+        Text("失败", Modifier.background(Wash, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
+            color = Danger, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
+    }
+    if (round > 1L) {
+        Text("第 $round 轮", Modifier.padding(vertical = 2.dp),
+            color = Ink, fontSize = 11.sp, lineHeight = 14.sp)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RecognitionLogList(rows: List<Obj>, finished: Boolean, onOpen: (Long) -> Unit) {
@@ -568,7 +582,8 @@ internal fun RecognitionLogList(rows: List<Obj>, finished: Boolean, onOpen: (Lon
                             )
                             Text(
                                 duration,
-                                color = Muted,
+                                color = Ink,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                                 fontFamily = Digits,
                                 maxLines = 1,
@@ -579,8 +594,7 @@ internal fun RecognitionLogList(rows: List<Obj>, finished: Boolean, onOpen: (Lon
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (!success) StatusBadge("失败", fail = true)
-                            if (round > 1L) StatusBadge("第 $round 轮", neutral = true)
+                            LogStatus(success, round)
                         }
                     } else {
                         Row(
@@ -603,12 +617,12 @@ internal fun RecognitionLogList(rows: List<Obj>, finished: Boolean, onOpen: (Lon
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (!success) StatusBadge("失败", fail = true)
-                                if (round > 1L) StatusBadge("第 $round 轮", neutral = true)
+                                LogStatus(success, round)
                             }
                             Text(
                                 duration,
-                                color = Muted,
+                                color = Ink,
+                                fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                                 fontFamily = Digits,
                                 maxLines = 1,
@@ -622,7 +636,7 @@ internal fun RecognitionLogList(rows: List<Obj>, finished: Boolean, onOpen: (Lon
                             Text(
                                 if (fullModel.length > 24) fullModel else model,
                                 Modifier.fillMaxWidth(),
-                                color = Muted,
+                                color = LoginHint,
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp
                             )
@@ -630,6 +644,7 @@ internal fun RecognitionLogList(rows: List<Obj>, finished: Boolean, onOpen: (Lon
                         Text(
                             tokens,
                             color = Muted,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             fontFamily = Digits,
                             lineHeight = 17.sp
@@ -638,7 +653,8 @@ internal fun RecognitionLogList(rows: List<Obj>, finished: Boolean, onOpen: (Lon
                         NameValueLayout(
                             name = tokens,
                             value = model,
-                            valueColor = Muted,
+                            nameWeight = FontWeight.Bold,
+                            valueColor = LoginHint,
                             nameColor = Muted,
                             nameSize = 12,
                             valueSize = 11,
