@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -160,7 +161,8 @@ internal fun BodyPage(app: FitApp, arg: String) {
         else app.back()
     }
     BackHandler(selecting) { leave() }
-    Page(app, "身体档案",onBack=::leave,actions = {
+    FloatingListPage(app, "身体档案", selecting, "记录今天的数据", Icons.Rounded.Add,
+        onAction = { new = true }, onBack = ::leave, actions = {
         Chip(if (selecting) "取消" else "管理") {
             if (!deleting) {
                 selected = emptySet()
@@ -168,7 +170,6 @@ internal fun BodyPage(app: FitApp, arg: String) {
             }
         }
     }) {
-        if (!selecting) PageAction("＋  记录今天的数据") { new = true }
         LoadLife(app, "profile", { app.get("/profile") as Obj }) { person ->
             BodyProfileCard(person, onEdit = { profile = person }, onExplain = { energy = it })
         }

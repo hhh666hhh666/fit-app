@@ -5,6 +5,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
@@ -1206,6 +1207,13 @@ class LocalRoundTripTest : LocalAccountFixture() {
             go("body")
         }
         waitForLabel("合成测量-0")
+        ui.onNodeWithText("记录今天的数据").assertIsDisplayed().assertHasClickAction()
+        ui.onNodeWithText("合成测量-0").performScrollTo()
+        ui.onNodeWithContentDescription("记录今天的数据").assertIsDisplayed()
+            .assertWidthIsEqualTo(52.dp).assertHeightIsEqualTo(52.dp).performClick()
+        waitForLabel("记录身体数据")
+        ui.onNodeWithContentDescription("关闭").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("记录身体数据").fetchSemanticsNodes().isEmpty() }
         ui.onNodeWithText("合成测量-0").performScrollTo().performClick()
         waitForLabel("编辑记录")
         ui.onNode(hasSetTextAction() and hasText("70.00")).performTextReplacement("69")
@@ -1214,6 +1222,8 @@ class LocalRoundTripTest : LocalAccountFixture() {
         ui.onNodeWithContentDescription("切换至斤").performScrollTo().performClick()
         waitForLabel("138.0 斤")
         ui.onNodeWithText("管理").performClick()
+        ui.onNodeWithText("记录今天的数据").assertDoesNotExist()
+        ui.onNodeWithContentDescription("记录今天的数据").assertDoesNotExist()
         ui.onNodeWithText("全选本页").assertIsDisplayed().performClick()
         ui.onNodeWithText("删除 20 项").assertIsDisplayed().performClick()
         waitForLabel("删除 20 条测量记录？")
