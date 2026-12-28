@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -102,8 +103,9 @@ private fun Header(app:FitApp,day:LocalDate,hint:String) {
             Label(hint,size=14,color=Muted)
             DisplayNum(day.calendarLabel(),size=30)
         }
-        Label("日记",Modifier.glassFrame(CircleShape).clickable { app.go("diary") }
-            .padding(horizontal=15.dp,vertical=8.dp),14,Ink,true)
+        Label("日记", Modifier.glassShadow(CircleShape, floating = false).clip(CircleShape)
+            .background(Frost).border(.5.dp, FrostEdge.copy(alpha = .55f), CircleShape)
+            .clickable { app.go("diary") }.padding(horizontal = 15.dp, vertical = 10.dp), 14, Ink, true)
     }
 }
 
@@ -152,7 +154,7 @@ internal fun LastSession(
                             horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             Label(row.name,Modifier.weight(1f, fill=false),15)
                             if(overview && row.pr) Label("PR",Modifier.semantics { contentDescription="本次刷新个人纪录" }
-                            .background(Sun.copy(.14f),CircleShape).padding(horizontal=6.dp,vertical=1.dp),11,Sun,true)
+                                .background(MealTints[1],CircleShape).padding(horizontal=6.dp,vertical=1.dp),11,HomeRecordInk,true)
                         }
                         Num(row.value,size=15)
                     }

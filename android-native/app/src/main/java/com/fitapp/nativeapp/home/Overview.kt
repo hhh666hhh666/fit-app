@@ -3,8 +3,6 @@ package com.fitapp.nativeapp
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -50,8 +48,12 @@ internal fun Overview(
                     Column(Modifier.semantics { contentDescription="$date $hint" },
                         horizontalAlignment=Alignment.CenterHorizontally) {
                         val border=if(day==date) Modifier.border(1.dp,Accent,CircleShape) else Modifier
-                        Box(Modifier.size(14.dp).then(border).padding(3.dp)
-                            .background(if(active) Accent else LineColor,CircleShape))
+                        val dot = when {
+                            active -> Accent
+                            weeks == null -> LineColor
+                            else -> LineColor.copy(alpha = .18f)
+                        }
+                        Box(Modifier.size(14.dp).then(border).padding(3.dp).background(dot, CircleShape))
                         Label(WEEKDAYS[i].toString(),size=11,color=Muted)
                     }
                 }
@@ -72,7 +74,7 @@ internal fun Overview(
             }
         }
     }
-    if (open) Sheet("本周训练日历", { open = false }, header = {
+    if (open) Sheet("本周训练日历", { open = false }, compactClose = true, header = {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Label("本周训练日历", size = 20, bold = true)
             Label("本周 $weekCount 次 · 本月 $monthCount 次", size = 13, color = Muted)
@@ -99,8 +101,8 @@ internal fun Overview(
                                 app.go("detail", item.getLong("id"))
                             }.padding(vertical = 11.dp)) {
                                 Label("${item.str("createdAt").drop(11).take(5)} · ${item.str("title")}",
-                                    Modifier.weight(1f), 14)
-                                Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = Muted)
+                                    Modifier.weight(1f), 14, bold = true)
+                                FitIcon(Glyph.ChevronRight, Ink, Modifier.size(16.dp))
                             }
                         }
                     }
