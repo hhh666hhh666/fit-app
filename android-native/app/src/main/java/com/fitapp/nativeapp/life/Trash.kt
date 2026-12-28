@@ -2,13 +2,21 @@ package com.fitapp.nativeapp
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.time.*
+import androidx.compose.ui.unit.sp
 
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.CancellationException
@@ -113,7 +121,86 @@ private suspend fun resumeSnapshot(app:FitApp, raw:String) {
     }
 }
 
+@Composable
+internal fun TrashFilters(category: String, enabled: Boolean, change: (String) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // 常规屏幕首行显示到「计划」。大字时允许每项自然变宽，靠横滑查看后面的分类。
+        val width = (maxWidth / 6 - 6.dp).coerceIn(48.dp, 56.dp)
+        LifeOptions {
+            filters.keys.forEach { name ->
+                val active = name == category
+                Box(Modifier.widthIn(min = width).clip(CircleShape).background(if (active) Ink else Tint)
+                    .selectable(active, enabled = enabled, role = Role.Tab) {
+                        if (shouldResetTrashCategory(category, name)) change(name)
+                    }
+                    .padding(horizontal = 10.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                    Label(name, size = 13, color = if (active) Surface else Ink)
+                }
+            }
+        }
+    }
+}
+
+private fun Obj.trashTitle() = str("title").ifBlank { trashItemLabel(getLong("id"), getString("type"), "") }
+
+private fun Obj.trashSummary(): String {
+    val type = getString("type")
+    val summary = str("summary").trim()
+    return (labels[type] ?: type) + if (summary.isEmpty()) "" else " · $summary"
+}
+
 @OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun TrashRows(
+    rows: List<Obj>, selecting: Boolean, selected: Set<Long>,
+    open: (Obj) -> Unit, toggle: (Long, String) -> Unit, thumbnail: @Composable (Long, Modifier) -> Unit
+) {
+    val compact = compactForm()
+    Column(Modifier.fillMaxWidth().glassFrame().padding(vertical = 4.dp)) {
+        rows.forEachIndexed { index, row ->
+            val id = row.getLong("id")
+            val type = row.getString("type")
+            val checked = selecting && id in selected
+            if (index > 0) HorizontalDivider(thickness = .5.dp, color = LineColor)
+            key(id) {
+                val interaction = Modifier.combinedClickable(
+                    role = if (selecting) Role.Checkbox else Role.Button,
+                    onClick = { if (selecting) toggle(id, type) else open(row) },
+                    onLongClickLabel = if (selecting) "切换选择" else "进入多选",
+                    onLongClick = { toggle(id, type) }
+                ).semantics { if (selecting) toggleableState = ToggleableState(checked) }
+                Row(
+                    Modifier.fillMaxWidth().then(if (checked) Modifier.background(Wash) else Modifier)
+                        .then(interaction).heightIn(min = 70.dp)
+                        .padding(horizontal = if (compact) 10.dp else 17.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (selecting) Checkbox(checked, onCheckedChange = null)
+                    if (row.optBoolean("hasThumb")) thumbnail(id, Modifier.size(if (compact) 38.dp else 46.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(row.trashTitle(), style = FitType.body, fontSize = 14.sp, lineHeight = 20.sp, color = Ink,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(row.trashSummary(), style = FitType.caption, color = Muted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Num("剩 ${row.optInt("remainingDays")} 天", size = 13, color = Muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TrashItemSheet(row: Obj, dismiss: () -> Unit, choose: (String) -> Unit) {
+    Sheet(row.trashTitle(), dismiss) {
+        Label(row.trashSummary(), color = Muted)
+        val deleted = row.str("deletedAt").replace('T', ' ').take(16)
+        if (deleted.isNotBlank()) Label("删除时间 $deleted", size = 13, color = Muted)
+        for (name in listOf("恢复", "永久删除")) Chip(name) { choose(name) }
+    }
+}
+
 @Composable
 internal fun TrashPage(app:FitApp) {
     var category by rememberSaveable { mutableStateOf("全部") }
@@ -198,10 +285,15 @@ internal fun TrashPage(app:FitApp) {
     }
     BackHandler(enabled=busy || selecting || memory!=null) { leave() }
     Page(app,"回收站",restoreList = true,onBack=::leave,actions={
-        if(canClear && !selecting && !busy && !checking && memory==null)
-            Chip("清空") { action="清空" }
+        if (canClear && !selecting && !busy && !checking && memory == null) {
+            Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .clickable(role = Role.Button) { action = "清空" }, contentAlignment = Alignment.CenterEnd) {
+                Label("清空", size = 13, color = Danger)
+            }
+        }
     }) {
-        Label("删除的内容在这里保留 30 天，到期自动清除。长按可以多选。",color=Muted,size=13)
+        Label("删除的内容在这里保留 30 天，到期自动清除。长按可以多选。",
+            Modifier.padding(horizontal = 5.dp), color = Muted, size = 13)
         if(notice.isNotBlank()) Glass {
             Label(notice)
             Chip("知道了") { notice="" }
@@ -232,19 +324,10 @@ internal fun TrashPage(app:FitApp) {
             Label("训练恢复结果未确认。请先查当前训练和回收站。若两处都没有，可能无法找回。",color=Danger)
             Chip("已核对") { mutate { app.store(restoringKey,null) } }
         }
-        LifeOptions {
-            filters.keys.forEach { name ->
-                val active = category == name
-                Label(name, Modifier.background(if (active) Ink else Frost, androidx.compose.foundation.shape.CircleShape)
-                    .clickable(enabled = !busy) {
-                        if (shouldResetTrashCategory(category, name)) {
-                            category = name
-                            cancelSelection()
-                            canClear = false
-                        }
-                    }
-                    .padding(horizontal=14.dp,vertical=10.dp),size=14,color=if (active) Surface else Ink,bold=active)
-            }
+        TrashFilters(category, enabled = !busy) { name ->
+            category = name
+            cancelSelection()
+            canClear = false
         }
         if(!loaded || busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
         else PagedRecords(app, category to retry, 30, { offset ->
@@ -272,37 +355,19 @@ internal fun TrashPage(app:FitApp) {
             if (rows.isEmpty()) EmptyCard(
                 if (category == "全部") "回收站是空的" else "没有待处理的记录", "删除的内容会先到这里。"
             )
-            rows.forEach { row ->
-                val id=row.getLong("id")
-                val type=row.getString("type")
-                val pick={ selecting=true; selected=if(id in selected) selected-id else selected+(id to type) }
-                Glass {
-                    Line(Modifier.fillMaxWidth().combinedClickable(onClick={
-                        if(selecting) pick() else single=row
-                    },onLongClick=pick)) {
-                        if (selecting) Checkbox(id in selected,{pick()})
-                        if(row.optBoolean("hasThumb")) Photo(app,"/trash/$id/thumb",Modifier.size(50.dp))
-                        Column(Modifier.weight(1f)) {
-                            Label("${labels[type].orEmpty()} · ${row.str("title")}",bold=true)
-                            Label(row.str("summary"),color=Muted,size=13)
-                            Label("${row.str("deletedAt").replace('T',' ').take(16)}  删除",size=12,color=Muted)
-                        }
-                        Label("余 ${row.optInt("remainingDays")} 天",size=12,color=Accent)
-                    }
-                }
-            }
+            else TrashRows(rows, selecting, selected.keys, open = { single = it }, toggle = { id, type ->
+                selecting = true
+                selected = if (id in selected) selected - id else selected + (id to type)
+            }) { id, modifier -> Photo(app, "/trash/$id/thumb", modifier) }
         }
     }
     single?.let { row ->
-        Sheet(row.str("title"),{single=null}) {
-            Label(row.str("summary"),color=Muted)
-            for(name in listOf("恢复","永久删除")) Chip(name) {
-                val id = row.getLong("id")
-                single=null
-                rowTitles = rowTitles + (id to row.str("title"))
-                selected=mapOf(id to row.getString("type"))
-                action=name
-            }
+        TrashItemSheet(row, dismiss = { single = null }) { name ->
+            val id = row.getLong("id")
+            single = null
+            rowTitles = rowTitles + (id to row.str("title"))
+            selected = mapOf(id to row.getString("type"))
+            action = name
         }
     }
     if(action.isNotEmpty()) {
