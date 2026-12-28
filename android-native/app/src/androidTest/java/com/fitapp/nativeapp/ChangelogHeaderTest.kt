@@ -55,6 +55,7 @@ class ChangelogHeaderTest {
         val title = bounds("更新日志")
         assertTrue(version.bottom <= title.top)
         assertEquals(version.left, title.left)
+        assertEquals((title.top.value + title.bottom.value) / 2f, (back.top.value + back.bottom.value) / 2f, .6f)
         if (admin) {
             bounds("开发细节")
             val chip = ui.onNodeWithText("开发细节").assertHasClickAction().getUnclippedBoundsInRoot()

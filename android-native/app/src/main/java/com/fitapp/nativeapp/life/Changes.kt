@@ -1,8 +1,7 @@
 package com.fitapp.nativeapp
 
 import androidx.compose.foundation.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -106,14 +105,18 @@ internal fun AgentPage(app:FitApp) {
     Page(app,"外部 agent") {
         Label("向自己的工具开放训练、饮食和身体数据的只读访问。不能修改数据或读取日记。",size=13,color=Muted)
         @Composable fun statusCard(status: Obj) {
-            val exists=status.optBoolean("exists")
+            val exists = status.opt("exists") as? Boolean
             Glass(verticalInset = 12.dp) {
                 Line {
                     Label("令牌",Modifier.weight(1f),bold=true)
-                    if(!busy) AgentLink("刷新") {
+                    if (!busy && exists != false) AgentLink("刷新") {
                         discardPreview()
                         refresh++
                     }
+                }
+                if (exists == null) {
+                    Label("令牌状态未确认", color = Muted)
+                    return@Glass
                 }
                 Label(when {
                     !exists -> "还没有令牌"
@@ -122,12 +125,8 @@ internal fun AgentPage(app:FitApp) {
                 },size=14,bold=true)
                 if(exists) Label("生成于 "+status.str("createdAt").replace('T',' ').take(16),size=13,color=Muted)
                 Line {
-                    Box(Modifier.clip(CircleShape).background(Ember)
-                        .clickable(enabled = !busy, role = Role.Button) {
-                            action = if (exists) "重新生成" else "生成"
-                        }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)) {
-                        Label(if (exists) "重新生成" else "生成令牌", color = Surface, size = 13, bold = true)
+                    CompactAction(if (exists) "重新生成" else "生成令牌", enabled = !busy) {
+                        action = if (exists) "重新生成" else "生成"
                     }
                     if(exists && !busy) Chip("吊销") { action="吊销" }
                 }
@@ -139,7 +138,7 @@ internal fun AgentPage(app:FitApp) {
             statusCard(issued.status)
         } else {
             if (issued != null) SideEffect { if (preview === issued) discardPreview() }
-            LoadLife(app, refresh, { app.get("/agent/token") as Obj }) { statusCard(it) }
+            LoadLife(app, refresh, { app.get("/agent/token") as Obj }, retryLabel = "刷新") { statusCard(it) }
         }
         if (secret != null) Glass(verticalInset = 12.dp) {
             Label("仅本次生成时可查看。刷新或离开后无法再查看，请先妥善保管。", color = Danger)
@@ -330,16 +329,32 @@ private val historyVersion = BuildConfig.VERSION_NAME.substringBefore('-')
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChangelogHeader(admin: Boolean, dev: Boolean, onBack: () -> Unit, toggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 9.dp, end = PageGutter, top = 16.dp, bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink) }
-        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Column(Modifier.padding(end = 8.dp)) {
-                Label("当前 v$historyVersion", size = 14, color = Muted)
-                Label("更新日志", size = 31, bold = true)
-            }
-            if (admin) Chip("开发细节", dev, Modifier.align(Alignment.CenterVertically), onClick = toggle)
+    Layout(
+        modifier = Modifier.fillMaxWidth().padding(start = 9.dp, end = PageGutter, top = 16.dp, bottom = 10.dp),
+        content = {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink) }
+            Label("当前 v$historyVersion", size = 14, color = Muted)
+            Label("更新日志", size = 31, bold = true)
+            if (admin) Chip("开发细节", dev, onClick = toggle)
+        }
+    ) { children, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val back = children[0].measure(loose)
+        val gap = 8.dp.roundToPx()
+        val start = back.width + gap
+        val space = loose.copy(maxWidth = (loose.maxWidth - start).coerceAtLeast(0))
+        val version = children[1].measure(space)
+        val title = children[2].measure(space)
+        val action = children.getOrNull(3)?.measure(space)
+        val stacked = action != null && maxOf(title.width, version.width) + gap + action.width > space.maxWidth
+        val row = maxOf(back.height, title.height, if (stacked) 0 else action?.height ?: 0)
+        val height = version.height + row + if (stacked) gap + action!!.height else 0
+        layout(loose.maxWidth, height) {
+            version.placeRelative(start, 0)
+            back.placeRelative(0, version.height + (row - back.height) / 2)
+            title.placeRelative(start, version.height + (row - title.height) / 2)
+            action?.placeRelative(loose.maxWidth - action.width,
+                if (stacked) height - action.height else version.height + (row - action.height) / 2)
         }
     }
 }
@@ -374,7 +389,7 @@ internal fun ChangesPage(app:FitApp) {
                     }
                     Label(if(show)"收起" else "展开",size=13,color=Muted)
                 }
-                if(show) LifeMarkdown(app,release.body(dev))
+                if(show) LifeMarkdown(app, release.body(dev), changelog = true)
             }
         }
     }

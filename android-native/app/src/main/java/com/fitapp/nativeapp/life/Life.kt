@@ -69,7 +69,7 @@ internal fun LifeOptions(content: @Composable RowScope.() -> Unit) {
 /** Keep the last page visible during refresh but never after switching users or filters. */
 @Composable
 internal fun <T : Any> LoadLife(
-    app: FitApp, key: Any, request: suspend () -> T, show: @Composable (T) -> Unit
+    app: FitApp, key: Any, request: suspend () -> T, retryLabel: String = "重试", show: @Composable (T) -> Unit
 ) {
     var value by remember(app.userId, key) { mutableStateOf<T?>(null) }
     var error by remember(app.userId, key) { mutableStateOf<String?>(null) }
@@ -91,7 +91,7 @@ internal fun <T : Any> LoadLife(
     error?.let {
         Line {
             Label(it, Modifier.weight(1f), color = Danger)
-            Chip("重试") { retry++ }
+            Chip(retryLabel) { retry++ }
         }
     }
     value?.let { show(it) } ?: if (error == null) {
