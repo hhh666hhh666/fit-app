@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -150,11 +151,16 @@ internal fun DiaryPhoto(
     app: FitApp, load: suspend () -> File, ready: () -> Unit = {}, missing: () -> Unit = {}, open: () -> Unit
 ) {
     var retry by remember { mutableIntStateOf(0) }
-    key(retry) {
+    // 刷新仍需重新核对原图是否存在。仅保留预览比例，避免加载时整页文字先上移再跳回。
+    var ratio by remember(app.epoch) { mutableFloatStateOf(0f) }
+    // Coil may measure a cached drawable before delivering onSuccess. Keep the actual
+    // layout height as well, so revalidation never falls back to the spinner's height.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var measured by remember(app.epoch, density) { mutableStateOf(0.dp) }
+    key(app.epoch, app.revision, retry) {
         var file by remember { mutableStateOf<File?>(null) }
         var failed by remember { mutableStateOf(false) }
         var gone by remember { mutableStateOf(false) }
-        var ratio by remember { mutableFloatStateOf(0f) }
         LaunchedEffect(Unit) {
             try { file = load() }
             catch (e: CancellationException) { throw e }
@@ -167,16 +173,22 @@ internal fun DiaryPhoto(
         }
         BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Tint),
             contentAlignment = Alignment.Center) {
+            val preview = if (ratio > 0f) Modifier.height((maxWidth / ratio).coerceIn(48.dp, 1200.dp)) else Modifier
             when {
                 gone -> DeletedDiaryPhoto()
                 failed -> Chip("重试", modifier = Modifier.padding(12.dp)) { retry++ }
-                file == null -> CircularProgressIndicator(Modifier.padding(18.dp).size(18.dp), strokeWidth = 2.dp)
+                file == null -> Box(
+                    if (measured > 0.dp) Modifier.height(measured) else preview,
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(Modifier.padding(18.dp).size(18.dp), strokeWidth = 2.dp)
+                }
                 else -> AsyncImage(model = file, imageLoader = app.images, contentDescription = "照片",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth()
                         // 长截图和全景图保留完整内容，限制预览高度并为点按留出空间。
-                        .then(if (ratio > 0f) Modifier.height((maxWidth / ratio).coerceIn(48.dp, 1200.dp))
-                            else Modifier.heightIn(min = 64.dp, max = 1200.dp))
+                        .then(if (ratio > 0f) preview else Modifier.heightIn(min = 64.dp, max = 1200.dp))
+                        .onSizeChanged { measured = with(density) { it.height.toDp() } }
                         .fitClick(press = PressStyle.Text, role = Role.Button, onClick = open),
                     onSuccess = { state ->
                         ready()
@@ -274,7 +286,7 @@ internal fun LifeMarkdown(
                 Text(block.body, Modifier.fillMaxWidth().then(frame).padding(10.dp), color = Ink,
                     fontFamily = FontFamily.Monospace, fontSize = 13.sp)
             }
-            "photo" -> key(index, session) {
+            "photo" -> key(index, doc, app.epoch) {
                 val id = block.key.toLong()
                 if (id <= 0) DeletedDiaryPhoto()
                 else {

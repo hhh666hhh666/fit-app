@@ -18,6 +18,7 @@ import android.app.TimePickerDialog
 import androidx.compose.ui.platform.LocalContext
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 
 internal val minuteFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:00")
 internal fun String.toMinute(): LocalDateTime =
@@ -66,25 +67,36 @@ internal fun LifeOptions(content: @Composable RowScope.() -> Unit) {
         modifier = Modifier.horizontalScroll(rememberScrollState()), content = content)
 }
 
+@Composable
+internal fun LifeLoading() {
+    LoadingListSection()
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(Modifier.size(18.dp), color = Muted, strokeWidth = 2.dp)
+    }
+}
+
 /** Keep the last page visible during refresh but never after switching users or filters. */
 @Composable
 internal fun <T : Any> LoadLife(
     app: FitApp, key: Any, request: suspend () -> T, retryLabel: String = "重试", show: @Composable (T) -> Unit
 ) {
-    var value by remember(app.userId, key) { mutableStateOf<T?>(null) }
-    var error by remember(app.userId, key) { mutableStateOf<String?>(null) }
-    var retry by remember { mutableIntStateOf(0) }
-    val revision = app.revision
     val owner = app.userId
-    if (value == null && error == null) LoadingListSection()
-    LaunchedEffect(owner, key, revision, retry) {
+    val epoch = app.epoch
+    val revision = app.revision
+    var value by remember(owner, epoch, key) { mutableStateOf<T?>(null) }
+    var error by remember(owner, epoch, key) { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(owner, epoch, key, revision, retry) {
         error = null
         try {
             val response = request()
-            if (app.userId == owner && revision == app.revision) value = response
+            ensureActive()
+            if (app.userId == owner && app.epoch == epoch && revision == app.revision) value = response
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            ensureActive()
+            if (app.userId != owner || app.epoch != epoch || revision != app.revision) return@LaunchedEffect
             error = (e as? ApiError)?.message ?: "暂时无法读取，请重试"
         }
     }
@@ -94,9 +106,8 @@ internal fun <T : Any> LoadLife(
             Chip(retryLabel) { retry++ }
         }
     }
-    value?.let { show(it) } ?: if (error == null) {
-        LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Wash)
-    } else Unit
+    if (value == null && error == null) LifeLoading()
+    value?.let { show(it) }
 }
 
 /** Restore the loaded window after returning from details. Failed appends retain previous rows. */
@@ -104,19 +115,22 @@ internal fun <T : Any> LoadLife(
 internal fun PagedRecords(
     app: FitApp, filter: Any, size: Int, fetch: suspend (Int) -> List<Obj>,
     onRefreshFailure: () -> Unit = {},
+    onWindowLoaded: (hasMore: Boolean) -> Unit = {},
     content: @Composable (List<Obj>) -> Unit
 ) {
     val owner = app.userId
+    val epoch = app.epoch
     val revision = app.revision
-    var requested by rememberSaveable(owner, filter) { mutableIntStateOf(1) }
-    var rows by remember(owner, filter) { mutableStateOf<List<Obj>?>(null) }
-    var loaded by remember(owner, filter, revision) { mutableIntStateOf(0) }
-    var more by remember(owner, filter) { mutableStateOf(false) }
-    var error by remember(owner, filter, revision) { mutableStateOf(false) }
+    var requested by rememberSaveable(owner, epoch, filter) { mutableIntStateOf(1) }
+    var rows by remember(owner, epoch, filter) { mutableStateOf<List<Obj>?>(null) }
+    var loaded by remember(owner, epoch, filter, revision) { mutableIntStateOf(0) }
+    var more by remember(owner, epoch, filter) { mutableStateOf(false) }
+    var error by remember(owner, epoch, filter, revision) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     val loading = loaded < requested && !error
-    if (loading) LoadingListSection()
-    LaunchedEffect(owner, filter, revision, requested, retry) {
+    val refreshing = loading && loaded == 0 && rows != null
+    if (refreshing) LoadingListSection()
+    LaunchedEffect(owner, epoch, filter, revision, requested, retry) {
         error = false
         try {
             var result = if (loaded == 0) emptyList() else rows.orEmpty()
@@ -124,7 +138,8 @@ internal fun PagedRecords(
             var page = loaded
             while (page < requested && hasNext) {
                 val batch = fetch(page * size)
-                if (owner != app.userId || revision != app.revision) return@LaunchedEffect
+                ensureActive()
+                if (owner != app.userId || epoch != app.epoch || revision != app.revision) return@LaunchedEffect
                 result = (result + batch.take(size)).distinctBy { it.getLong("id") }
                 hasNext = batch.size > size
                 page++
@@ -132,11 +147,13 @@ internal fun PagedRecords(
             rows = result
             more = hasNext
             loaded = page
+            onWindowLoaded(hasNext)
             if (!hasNext && page < requested) requested = page
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (owner != app.userId || revision != app.revision) return@LaunchedEffect
+            ensureActive()
+            if (owner != app.userId || epoch != app.epoch || revision != app.revision) return@LaunchedEffect
             // A failed append leaves the current revision intact. A failed reload may
             // otherwise expose deleted records and keep their batch actions enabled.
             if (loaded == 0) {
@@ -150,7 +167,8 @@ internal fun PagedRecords(
     rows?.let { content(it) }
     when {
         error -> Chip("加载失败，点此重试") { retry++ }
-        loading -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Wash)
+        // A pull already has an indicator. Keep the current footer until the whole window arrives.
+        loading && !refreshing -> LifeLoading()
         more -> LoadMoreAtBottom { if (requested == loaded && more) requested++ }
     }
 }

@@ -122,16 +122,12 @@ internal fun BowelPage(app: FitApp, arg: String) {
 
 @Composable
 internal fun BowelRecords(app: FitApp, get: suspend (String) -> Any? = app::get, open: (Obj) -> Unit) {
-    val owner = app.userId
-    val revision = app.revision
-    var finished by remember(owner, revision) { mutableStateOf(false) }
+    var finished by remember(app.userId, app.epoch) { mutableStateOf(false) }
     Glass {
         Label("全部记录", bold = true)
         PagedRecords(app, "bowel", BowelPageSize, fetch = { offset ->
-            val batch = (get("/bowel?limit=${BowelPageSize + 1}&offset=$offset") as Arr).objects()
-            if (owner == app.userId && revision == app.revision) finished = batch.size <= BowelPageSize
-            batch
-        }) { rows ->
+            (get("/bowel?limit=${BowelPageSize + 1}&offset=$offset") as Arr).objects()
+        }, onWindowLoaded = { hasMore -> finished = !hasMore }) { rows ->
             if (rows.isEmpty()) Label("还没有记录，点上面的按钮记第一次。", color = Muted)
             else Column {
                 rows.forEach { row ->

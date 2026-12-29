@@ -25,6 +25,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.IOException
 import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.*
@@ -209,6 +210,8 @@ class DiaryPreviewTest {
     @Test fun veryTallPhotoKeepsBoundedPreviewWithAnOpenAction() {
         val file = File.createTempFile("long-preview", ".png", app.context.cacheDir)
         var opened = false
+        val validation = CompletableDeferred<Unit>()
+        lateinit var scope: CoroutineScope
         try {
             val bitmap = Bitmap.createBitmap(20, 320, Bitmap.Config.ARGB_8888)
             try {
@@ -217,8 +220,17 @@ class DiaryPreviewTest {
             } finally { bitmap.recycle() }
             ui.setContent {
                 FitTheme {
+                    val currentScope = rememberCoroutineScope()
+                    SideEffect { scope = currentScope }
                     Column(Modifier.width(270.dp).verticalScroll(rememberScrollState())) {
-                        DiaryPhoto(app, load = { file }) { opened = true }
+                        DiaryPhoto(app, load = {
+                            if (opened) {
+                                validation.await()
+                                throw ApiError(404, "不存在")
+                            }
+                            file
+                        }) { opened = true }
+                        Label("图片后面的内容")
                     }
                 }
             }
@@ -230,6 +242,14 @@ class DiaryPreviewTest {
             }
             photo.assertHeightIsEqualTo(1200.dp).assertHasClickAction().performSemanticsAction(SemanticsActions.OnClick)
             ui.runOnIdle { assertTrue(opened) }
+            val after = ui.onNodeWithText("图片后面的内容")
+            val before = after.getUnclippedBoundsInRoot()
+            ui.runOnIdle { scope.launch { app.refreshFromPull() } }
+            photo.assertDoesNotExist()
+            assertEquals(before, after.getUnclippedBoundsInRoot())
+            validation.complete(Unit)
+            ui.onNodeWithText("图片已删除").assertIsDisplayed()
+            photo.assertDoesNotExist()
         } finally { file.delete() }
     }
 }

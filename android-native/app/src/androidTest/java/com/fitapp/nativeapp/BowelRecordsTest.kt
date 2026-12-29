@@ -4,9 +4,12 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -15,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -24,6 +28,7 @@ class BowelRecordsTest {
     private val requests = mutableListOf<Uri>()
     private val opened = mutableListOf<Obj>()
     private val retry = "加载失败，点此重试"
+    private lateinit var refresh: () -> Unit
 
     private fun note(index: Int) = "样本${index.toString().padStart(2, '0')}"
     private fun time(index: Int) = "11月9日 10:${60 - index}"
@@ -54,6 +59,8 @@ class BowelRecordsTest {
         }
         ui.setContent {
             FitTheme {
+                val scope = rememberCoroutineScope()
+                SideEffect { refresh = { scope.launch { app.refreshFromPull() } } }
                 val scale = if (narrow) 1.5f else 1f
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
                     Box(Modifier.width(if (narrow) 320.dp else 390.dp)) {
@@ -80,6 +87,33 @@ class BowelRecordsTest {
         ui.onNodeWithText("共 0 条").assertDoesNotExist()
         ui.onNodeWithText("加载更多").assertDoesNotExist()
         checkRequests(0)
+    }
+
+    @Test fun refreshRetainsRowsAndFooterWithoutASecondIndicator() {
+        val initial = CompletableDeferred<Unit>()
+        val replacement = CompletableDeferred<Unit>()
+        val rows = samples(2).toMutableList()
+        render(rows) {
+            if (requests.size == 1) initial.await() else replacement.await()
+        }
+        val progress = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo) and
+            hasAnyAncestor(hasScrollAction())
+        val spinner = ui.onNode(progress).fetchSemanticsNode().size
+        assertEquals(spinner.height, spinner.width)
+        initial.complete(Unit)
+        val total = ui.onNodeWithText("共 2 条")
+        val position = total.assertIsDisplayed().getUnclippedBoundsInRoot()
+        ui.runOnIdle { refresh() }
+        checkRequests(0, 0)
+        ui.onAllNodes(progress).assertCountEquals(0)
+        assertEquals(position, total.getUnclippedBoundsInRoot())
+        row(2).assertExists()
+        ui.runOnIdle {
+            rows.removeAt(1)
+            replacement.complete(Unit)
+        }
+        row(2).assertDoesNotExist()
+        ui.onNodeWithText("共 1 条").assertIsDisplayed()
     }
 
     @Test fun exactThirtyStopsAtTheLastRecord() {

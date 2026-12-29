@@ -77,7 +77,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             if(error!=null) Glass {
                 Label(error.orEmpty(),color=Danger)
                 Chip("重试") { retry++ }
-            } else LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
+            } else LifeLoading()
         }
         return
     }

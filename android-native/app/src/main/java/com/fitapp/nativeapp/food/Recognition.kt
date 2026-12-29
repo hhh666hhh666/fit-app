@@ -690,13 +690,11 @@ internal fun RecognitionHistory(app: FitApp, get: suspend (String) -> Any? = app
             size = 13,
             color = Muted
         )
-        var finished by remember(app.userId, app.revision) { mutableStateOf(false) }
+        var finished by remember(app.userId, app.epoch) { mutableStateOf(false) }
         PagedRecords(app, "recognition-logs", LogPageSize, fetch = { offset ->
             // 多查一条供 PagedRecords 判断是否触底，末批才显示去重后的总数。
-            val batch = (get("/food-recognition/logs?offset=$offset&limit=${LogPageSize + 1}") as Arr).objects()
-            finished = batch.size <= LogPageSize
-            batch
-        }) { rows ->
+            (get("/food-recognition/logs?offset=$offset&limit=${LogPageSize + 1}") as Arr).objects()
+        }, onWindowLoaded = { hasMore -> finished = !hasMore }) { rows ->
             RecognitionLogList(rows, finished) { id ->
                 app.go("recognition-log/detail", id)
             }
@@ -1020,7 +1018,9 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
 @Composable
 internal fun RecognitionDetail(app: FitApp, id: Long, get: suspend (String) -> Any? = app::get) {
     val clipboard = LocalClipboardManager.current
-    var log by remember(app, app.userId, app.revision, id) { mutableStateOf<Obj?>(null) }
+    val epoch = app.epoch
+    val revision = app.revision
+    var log by remember(app, epoch, id) { mutableStateOf<Obj?>(null) }
     var failure by remember(app, app.userId, app.revision, id) { mutableStateOf<RecognitionLoadError?>(null) }
     var retry by remember(app, app.userId, id) { mutableIntStateOf(0) }
     Page(app, "识别详情") {
@@ -1032,14 +1032,17 @@ internal fun RecognitionDetail(app: FitApp, id: Long, get: suspend (String) -> A
             }
         } else {
             if (log == null && failure == null) LoadingListSection()
-            LaunchedEffect(app, app.revision, app.userId, id, retry) {
+            LaunchedEffect(app, revision, epoch, id, retry) {
                 failure = null
                 try {
                     val result = get("/food-recognition/logs/$id")
+                    if (app.epoch != epoch || app.revision != revision) return@LaunchedEffect
                     log = result as? Obj ?: throw ApiError(-2, "服务响应异常，请重新加载")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    if (app.epoch != epoch || app.revision != revision) return@LaunchedEffect
+                    log = null
                     failure = classifyRecognitionDetailError(e)
                 }
             }

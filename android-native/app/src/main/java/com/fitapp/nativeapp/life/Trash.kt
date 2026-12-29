@@ -329,7 +329,8 @@ internal fun TrashPage(app:FitApp) {
             cancelSelection()
             canClear = false
         }
-        if(!loaded || busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
+        else if (!loaded) LifeLoading()
         else PagedRecords(app, category to retry, 30, { offset ->
             (app.get("/trash?types=${filters.getValue(category)}&limit=31&offset=$offset") as Arr).objects()
         }, onRefreshFailure = {
