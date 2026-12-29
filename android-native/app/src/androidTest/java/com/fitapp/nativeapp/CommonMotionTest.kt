@@ -1,20 +1,42 @@
 package com.fitapp.nativeapp
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
 class CommonMotionTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun staticShadowsRespectGeometryAndEvictionDoesNotInvalidateVisibleCards() {
+        val cache = GlassBackdrop()
+        val key = ShadowKey(FitRound, Size(500f, 200f), 2f, 1f, LayoutDirection.Ltr, false, 16f)
+        fun mask(k: ShadowKey) = cache.mask(k) {
+            Bitmap.createBitmap(320, 240, Bitmap.Config.ALPHA_8).asImageBitmap()
+        }
+        val first = mask(key)
+        assertSame(first, mask(key.copy()))
+        for (other in listOf(key.copy(shape = FormRound), key.copy(size = Size(500f, 201f)),
+            key.copy(density = 1.5f), key.copy(fontScale = 1.3f), key.copy(direction = LayoutDirection.Rtl),
+            key.copy(floating = true), key.copy(spread = 8f))) assertNotSame(first, mask(other))
+        assertSame(first, mask(key))
+        repeat(20) { mask(key.copy(size = Size(400f + it, 250f))) }
+        assertNotSame(first, mask(key))
+        assertEquals(320, first.width)
+        assertEquals(240, first.height)
+    }
 
     @Test fun photoSourceCloseIsDeliveredOnceWithOrWithoutMotion() {
         var shown by mutableStateOf(true)
