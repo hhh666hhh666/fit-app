@@ -1511,12 +1511,23 @@ class LocalRoundTripTest : LocalAccountFixture() {
     @Test fun switchingStatsQuicklyKeepsTheLastSelectedPeriod() = fixture {
         main { go("stats") }
         waitForLabel("本周训练")
+        val chart = ui.onNodeWithText("近 4 周训练次数").fetchSemanticsNode().id
+        val records = ui.onNodeWithText("个人最好成绩").fetchSemanticsNode().id
+        fun checkCards() {
+            check(ui.onNodeWithText("近 4 周训练次数").fetchSemanticsNode().id == chart)
+            check(ui.onNodeWithText("个人最好成绩").fetchSemanticsNode().id == records)
+        }
         ui.onNodeWithText("本月").performClick()
+        checkCards()
         ui.onNodeWithText("全年").performClick()
         waitForLabel("全年训练")
+        waitForLabel("次")
+        checkCards()
         ui.onNodeWithText("本月训练").assertDoesNotExist()
         ui.onNodeWithText("本月").performClick()
         waitForLabel("本月训练")
+        waitForLabel("次")
+        checkCards()
         ui.onNodeWithText("全年训练").assertDoesNotExist()
     }
 

@@ -78,28 +78,67 @@ internal fun TrainingPair(label: String, value: String, suffix: String = "", mod
 internal fun TrainingStats(app: FitApp) {
     val periods = linkedMapOf("week" to "本周", "month" to "本月", "year" to "全年")
     var period by rememberSaveable { mutableStateOf("week") }
+    val selected = period
+    val epoch = app.epoch
+    val owner = app.userId
+    val day = app.day
+    val revision = app.revision
+    var last by remember(epoch, owner, day) { mutableStateOf<StatsPeriodFrame?>(null) }
+    val preview = last?.preview(revision, app.pullRevision)
+    val reads = key(epoch, owner, day, revision) {
+        val scope = rememberCoroutineScope()
+        remember(scope) {
+            StatsPeriodReads(scope, mutableStateMapOf()) { target -> readTrainingStats(app.get("/stats?period=$target")) }
+        }
+    }
+    var retry by remember(reads, selected) { mutableIntStateOf(0) }
+    var error by remember(reads, selected) { mutableStateOf<String?>(null) }
+    LaunchedEffect(reads, selected, retry) {
+        fun current() = epoch == app.epoch && owner == app.userId && day == app.day && revision == app.revision
+        if (!current()) return@LaunchedEffect
+        error = null
+        last = preview
+        try {
+            val data = reads.read(selected)
+            if (current() && selected == period) last = StatsPeriodFrame(selected, revision, data)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (current()) error = e.message ?: "加载失败"
+        }
+    }
+    val totals = reads[selected] ?: preview?.totals(selected)
+    val shared = totals ?: preview?.data
     Page(app, "统计", back = false, tabPage = true, actions = {
-        Segments(periods.values.toList(), periods.keys.indexOf(period), contrastSelection = true) {
+        Segments(periods.values.toList(), periods.keys.indexOf(selected), contrastSelection = true) {
             period = periods.keys.elementAt(it)
         }
     }) {
-        TrainingLoad(app, period, { readTrainingStats(app.get("/stats?period=$period")) }) { data ->
-            val minutes = workoutMinutes(data.durationSec)
+        if (error != null) {
+            Line {
+                Label(error.orEmpty(), Modifier.weight(1f), color = Muted)
+                Chip("重试") { retry++ }
+            }
+        } else if (shared == null) Label("加载中…", color = Muted)
+        shared?.let { data ->
+            val minutes = totals?.let { workoutMinutes(it.durationSec) }
+            val placeholder = if (error == null) "…" else "—"
             val compact = compactForm()
             val numberSize = if (compact) 24 else 31
             Glass(Modifier.padding(top = 5.dp), verticalInset = 18.dp) {
                 Line {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Label("${periods[period]}训练", size = 13, color = Muted)
+                        Label("${periods[selected]}训练", size = 13, color = Muted)
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            DisplayNum(data.count.toString(), Modifier.alignByBaseline(), numberSize)
-                            Label("次", Modifier.alignByBaseline(), size = 13, color = Muted)
+                            DisplayNum(totals?.count?.toString() ?: placeholder, Modifier.alignByBaseline(), numberSize)
+                            if (totals != null) Label("次", Modifier.alignByBaseline(), size = 13, color = Muted)
                         }
                     }
                     Column(Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Label("总训练时长", size = 13, color = Muted)
                         val digits = FitType.metric.toSpanStyle().copy(color = Ink, fontSize = numberSize.sp)
-                        Text(buildAnnotatedString {
+                        if (minutes == null) DisplayNum(placeholder, size = numberSize)
+                        else Text(buildAnnotatedString {
                             if (minutes >= 60) {
                                 withStyle(digits) { append((minutes / 60).toString()) }
                                 append(" 小时 ")
