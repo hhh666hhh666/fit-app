@@ -14,7 +14,6 @@ import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -102,7 +101,7 @@ fun Profile(app:FitApp) {
                     profileStatDetail(storage.failed, storage.data != null, photosText),
                     onRetry = if (storage.failed) storage.retry else null)
                 ProfileRow(app,"trash","回收站","")
-                ProfileRow(app,"settings","设置","首页样式 · 饮食目标 · 图片压缩",true)
+                ProfileRow(app,"settings","设置","",last = true)
             }
             ProfileStorage(used, quota, trash, if (storage.failed) storage.retry else null)
             ProfileInfo(app,"recognition-log","识别用量",
@@ -222,8 +221,7 @@ private fun ProfileRow(
     Line(Modifier.fillMaxWidth().fitClick { app.go(route) }.heightIn(min = 49.dp).padding(vertical = 14.dp)) {
         Label(label,bold=true)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            if (route == "settings") Text(detail, style = FitType.smallNumber, color = Muted, textAlign = TextAlign.End)
-            else Label(detail, size = 13, color = if (onRetry != null) Danger else Muted)
+            if (detail.isNotEmpty()) Label(detail, size = 13, color = if (onRetry != null) Danger else Muted)
         }
         if (onRetry != null) {
             Label("重试",
@@ -249,12 +247,9 @@ private fun ProfileInfo(
 ) {
     Glass(onClick={ app.go(route) }) {
         Line {
-            if (route == "agent") {
-                Text(label, style = FitType.sectionTitle, fontSize = 16.sp, color = Ink, fontWeight = FontWeight.ExtraBold)
-                Text(value, Modifier.weight(1f), style = FitType.smallNumber, color = Ink, textAlign = TextAlign.End)
-            } else {
-                Label(label,Modifier.weight(1f),bold=true)
-                Label(value,size=13)
+            Label(label, bold = true)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                Label(value, size = 13)
             }
             Icon(Icons.Rounded.ChevronRight,null,Modifier.size(17.dp),tint=Muted)
         }
