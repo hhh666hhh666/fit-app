@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 internal object FitMotion {
     const val PressIn = 75
     const val Release = 140
+    const val CardPressedScale = .98f
     const val Short = 120
     const val State = 180
     const val Tab = 220

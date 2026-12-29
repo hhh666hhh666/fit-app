@@ -76,8 +76,9 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost,floating:Boolean=t
     modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, verticalInset: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(modifier.fillMaxWidth().glassFrame()
-        .then(if(onClick==null) Modifier else Modifier.fitClick(press = PressStyle.Text, onClick=onClick))
+    Column(modifier.fillMaxWidth()
+        .then(if(onClick==null) Modifier else Modifier.fitClick(PressStyle.Card, onClick=onClick))
+        .glassFrame()
         .padding(horizontal=CardInset,vertical=verticalInset),Arrangement.spacedBy(8.dp),content=content)
 }
 

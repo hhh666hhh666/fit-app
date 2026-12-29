@@ -20,23 +20,29 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.semantics.Role
 
-internal enum class PressStyle { Row, Text, Scale }
+internal enum class PressStyle { Row, Text, Scale, Card }
 
 @Composable
 internal fun Modifier.pressFeedback(
     source: MutableInteractionSource, shrink: Boolean
-): Modifier {
+): Modifier = pressVisual(source, if (shrink) PressStyle.Scale else PressStyle.Text)
+
+@Composable
+private fun Modifier.pressVisual(source: MutableInteractionSource, style: PressStyle): Modifier {
     val pressed by source.collectIsPressedAsState()
     val motion = LocalMotionEnabled.current
+    val card = style == PressStyle.Card
+    if (card && !motion) return graphicsLayer { alpha = if (pressed) .94f else 1f }
     val fraction = animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
         animationSpec = pressTiming(pressed, motion), label = "按压"
     )
     return graphicsLayer {
-        if (shrink && motion) {
-            scaleX = 1f - .04f * fraction.value
+        if (motion && (card || style == PressStyle.Scale)) {
+            val target = if (card) FitMotion.CardPressedScale else .96f
+            scaleX = 1f + (target - 1f) * fraction.value
             scaleY = scaleX
-        } else alpha = 1f - (if (shrink) .15f else .3f) * fraction.value
+        } else alpha = 1f - (if (style == PressStyle.Scale) .15f else .3f) * fraction.value
     }
 }
 
@@ -66,12 +72,13 @@ internal fun Modifier.fitCombinedClick(
     role: Role? = null,
     onLongClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
+    press: PressStyle = PressStyle.Row,
     onClick: () -> Unit
 ): Modifier {
     val source = remember { MutableInteractionSource() }
     return combinedClickable(source, indication = null, enabled = enabled, onClickLabel = onClickLabel,
         role = role, onLongClickLabel = onLongClickLabel, onLongClick = onLongClick, onClick = onClick)
-        .withFeedback(source, PressStyle.Row)
+        .withFeedback(source, press)
 }
 
 @Composable
@@ -105,7 +112,7 @@ private fun Modifier.keyboardFocus(source: MutableInteractionSource): Modifier {
 @Composable
 private fun Modifier.withFeedback(source: MutableInteractionSource, press: PressStyle): Modifier {
     if (press != PressStyle.Row) {
-        return keyboardFocus(source).pressFeedback(source, shrink = press == PressStyle.Scale)
+        return keyboardFocus(source).pressVisual(source, press)
     }
     val pressed by source.collectIsPressedAsState()
     val focused by source.collectIsFocusedAsState()
