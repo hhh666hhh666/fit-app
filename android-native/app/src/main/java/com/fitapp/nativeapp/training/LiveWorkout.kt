@@ -19,9 +19,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -84,8 +81,7 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
     var writing by mutableStateOf(false)
     var submitting by mutableStateOf(false)
     var issue by mutableStateOf("")
-    var flash by mutableStateOf<Pair<Int, Int>?>(null)
-    var processing by mutableStateOf(false)
+    val setFeedback = SetFeedback()
     val dirty get() = writing || issue.isNotEmpty()
     private var confirming by mutableStateOf(false)
     private var failedTransition: (() -> Unit)? = null
@@ -94,6 +90,7 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
 
     fun edit(next: Workout) {
         if (locked) return
+        if (work.current != next.current || work.block.sets.size != next.block.sets.size) setFeedback.dismiss()
         work = next
         issue = ""
         if (writing) return
@@ -118,7 +115,8 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
 
     // 组完成、撤销和暂停在 Room 写入成功后才切换界面。失败保留原动作和原始时刻供重试。
     private fun transition(next: Workout, acknowledged: () -> Unit = {}) {
-        if (dirty || submitting || state.pending != null || processing) return
+        if (dirty || submitting || state.pending != null) return
+        setFeedback.dismiss()
         confirming = true
         writing = true
         app.run {
@@ -151,26 +149,17 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
     fun undo(index: Int) = transition(work.undo(index))
 
     fun complete(index: Int, pr: Boolean, feedback: () -> Unit) {
-        if (dirty || locked || processing) return
-        val prior = work.current
+        if (dirty || locked) return
+        val acknowledged = setFeedback.acknowledgement(work.current, index, pr, feedback) ?: return
         val row = work
         val next = runCatching { row.complete(index, System.currentTimeMillis()) }
             .getOrElse { app.toast(it.message ?: "请检查本组数据"); return }
         // 先持久化下一动作，再短暂展示刚完成的组。退到后台不会丢失进度。
-        transition(next) {
-            flash = prior to index
-            processing = true
-            feedback()
-            app.run {
-                delay(if (pr) 900 else 450)
-                flash = null
-                processing = false
-            }
-        }
+        transition(next, acknowledged)
     }
 
     fun close() {
-        if (dirty || locked || processing) return
+        if (dirty || locked) return
         submitting = true
         app.run {
             try {
@@ -273,23 +262,21 @@ private fun SessionClock(model: LiveDraft) {
         }
     }
     val w = model.work
-    SessionClockBar(w.paused, workoutClock(w.seconds(now)), !model.dirty && !model.processing) { model.togglePause() }
+    SessionClockBar(w.paused, workoutClock(w.seconds(now)), !model.dirty && !model.locked) { model.togglePause() }
 }
 
 @Composable
 internal fun SessionClockBar(paused: Boolean, elapsed: String, enabled: Boolean, toggle: () -> Unit) {
-    Line(Modifier.glassFrame(CircleShape)
-        .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = toggle)
+    val dim = workoutProgress(if (paused) 1f else 0f)
+    Line(Modifier.fitClick(PressStyle.Scale, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = toggle)
+        .glassFrame(CircleShape)
         .padding(horizontal = 17.dp, vertical = 10.dp)) {
         Canvas(Modifier.size(8.dp)) {
             val radius = size.minDimension / 2
-            if (paused) {
-                val stroke = 1.5.dp.toPx()
-                drawCircle(Muted, radius - stroke / 2, style = Stroke(stroke))
-            } else {
-                drawCircle(Wash, radius + 4.dp.toPx())
-                drawCircle(Accent, radius)
-            }
+            val stroke = 1.5.dp.toPx()
+            drawCircle(Wash, radius + 4.dp.toPx(), alpha = 1f - dim.value)
+            drawCircle(Accent, radius, alpha = 1f - dim.value)
+            drawCircle(Muted, radius - stroke / 2, alpha = dim.value, style = Stroke(stroke))
         }
         Label(if (paused) "已暂停" else "训练中", size = 13, bold = true)
         DisplayNum(elapsed, Modifier.weight(1f, fill = false), size = 19)
@@ -335,7 +322,8 @@ private fun SessionCalories(value: String, enabled: Boolean, opacity: Float, com
     val shape = RoundedCornerShape(10.dp)
     val hint = if (compact) "消耗 · 大卡" else "消耗大卡"
     val field = if (compact) Modifier.fillMaxWidth().heightIn(min = 46.dp) else Modifier.width(61.dp)
-    BasicTextField(value, change, field.graphicsLayer { alpha = opacity }
+    val fade = workoutProgress(opacity)
+    BasicTextField(value, change, field.graphicsLayer { alpha = fade.value }
         .background(FloatFrost, shape).border(.5.dp, FrostEdge, shape)
         .semantics { contentDescription = hint }
         .padding(horizontal = if (compact) 7.dp else 0.dp, vertical = if (compact) 12.dp else 8.dp),
@@ -357,9 +345,9 @@ internal fun SessionMoveChip(move: Move, active: Boolean, compact: Boolean, enab
     val frame = if (active) Modifier.actionShadow(FormRound).clip(FormRound)
         .background(Surface).border(1.dp, Accent, FormRound)
     else Modifier.glassFrame(FormRound)
-    Column(Modifier.widthIn(min = 104.dp, max = 172.dp).then(frame)
+    Column(Modifier.widthIn(min = 104.dp, max = 172.dp)
         .semantics { selected = active }
-        .clickable(enabled = enabled, onClick = select)
+        .fitClick(PressStyle.Scale, enabled = enabled, onClick = select).then(frame)
         .padding(horizontal = 16.dp).padding(top = 10.dp, bottom = if (compact) 10.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Label(move.name, size = 14, bold = true)
@@ -391,21 +379,21 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
             else -> app.back()
         }
     }
-    val index = model.flash?.first ?: w.current
+    val receipt = model.setFeedback.visible()
+    val index = receipt?.move ?: w.current
     val current = w.blocks[index]
     val removedSets = remember(model, w.blocks.size) {
         List(w.blocks.size) { mutableStateOf<RemovedSet?>(null) }
     }
     val next = w.next(index)
-    val chips = rememberLazyListState()
-    LaunchedEffect(index) { chips.animateScrollToItem(index) }
+    val chips = rememberLazyListState(initialFirstVisibleItemIndex = index)
+    FollowSessionMove(chips, index)
     val compact = compactForm()
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(Modifier.fillMaxSize().padding(horizontal = PageGutter).padding(top = 19.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 14.dp)) {
-        val canEdit = !w.paused && !model.locked && !model.processing
-        val pausedDim by animateFloatAsState(if (w.paused) 1f else 0f, tween(200), label = "暂停淡化")
-        val kcalAlpha = 1f - 0.28f * pausedDim
+        val canEdit = !w.paused && !model.locked
+        val kcalAlpha = if (w.paused) .72f else 1f
         fun calories(value: String) {
             if (canEdit) model.edit(model.work.copy(kcal = value.filter(Char::isDigit).take(5)))
         }
@@ -417,8 +405,9 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
         if (w.clockWarning) Label("设备时间发生变化，请核对时长", color = Danger, size = 13)
         LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(w.blocks) { i, move ->
-                SessionMoveChip(move, index == i, compact, enabled = !model.processing) {
-                    model.edit(model.work.copy(current = i))
+                SessionMoveChip(move, index == i, compact, enabled = !model.locked) {
+                    model.setFeedback.dismiss()
+                    if (model.work.current != i) model.edit(model.work.copy(current = i))
                 }
             }
         }
@@ -430,14 +419,16 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
             }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val arrival = Modifier.moveArrival(index)
             key(index) {
                 val pr = records?.let { current.records(it[current.id]) } ?: emptySet()
                 SessionMoveCard(app, current, if (next?.first == index) next.second else -1,
-                    pr, model.flash?.second, canEdit, !model.dirty,
+                    pr, receipt?.row, canEdit && index == w.current, !model.dirty,
                     onChange = { move ->
-                        // 切动作时，上一输入框迟到的 IME 事件不能覆盖当前动作。
-                        if (model.work.current == index && !model.work.paused && !model.processing)
-                            model.edit(model.work.replace(move))
+                        // 切动作或完成一组后，上一输入框迟到的 IME 事件不能覆盖新进度。
+                        val latest = model.work
+                        if (latest.current == index && !latest.paused && latest.block.completed == current.completed)
+                            model.edit(latest.replace(move))
                     },
                     onComplete = complete@{ n ->
                         if (model.work.current != index) return@complete
@@ -450,11 +441,13 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
                         }
                     }, onUndo = { n -> if (model.work.current == index) model.undo(n) },
                     editPlan = { if (!model.dirty) app.go("plan-edit", arg = "live") },
-                    paused = w.paused, removedSet = removedSets[index])
+                    paused = w.paused, removedSet = removedSets[index], modifier = arrival,
+                    coolingDown = model.setFeedback.coolingDown())
                 Label("长按组次可删除这一组，或取消完成", Modifier.align(Alignment.CenterHorizontally), size = 12, color = Muted)
             }
         }
-        if (!keyboard) SessionDock(w, compact, !model.dirty && !model.locked && !model.processing) {
+        if (!keyboard) SessionDock(w, compact, !model.dirty && !model.locked) {
+            model.setFeedback.dismiss()
             if (model.work.allSetsDone) model.close() else ending = true
         }
     }
@@ -497,8 +490,9 @@ private fun SessionDock(w: Workout, compact: Boolean, enabled: Boolean, finish: 
                 if (unit.isNotEmpty()) Label(unit, Modifier.alignByBaseline(), size = 13, color = Muted)
             }
         }
-        Box(Modifier.heightIn(min = ButtonHeight).clip(CircleShape).background(Tint)
-            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = finish)
+        Box(Modifier.heightIn(min = ButtonHeight)
+            .fitClick(PressStyle.Scale, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = finish)
+            .clip(CircleShape).background(Tint)
             .padding(horizontal = if (compact) 14.dp else 27.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center) {
             Label("结束训练", bold = true, color = if (enabled) Ink else Muted)
@@ -510,8 +504,10 @@ private fun SessionDock(w: Workout, compact: Boolean, enabled: Boolean, finish: 
 internal fun SessionMoveCard(
     app: FitApp, move: Move, active: Int, records: Set<Int>, flash: Int?, editable: Boolean, saved: Boolean,
     onChange: (Move) -> Unit, onComplete: (Int) -> Unit, onUndo: (Int) -> Unit,
+    modifier: Modifier = Modifier,
     editPlan: (() -> Unit)? = null, paused: Boolean = false,
-    removedSet: MutableState<RemovedSet?> = remember { mutableStateOf<RemovedSet?>(null) }
+    removedSet: MutableState<RemovedSet?> = remember { mutableStateOf<RemovedSet?>(null) },
+    coolingDown: Boolean = false
 ) {
     var action by remember { mutableIntStateOf(-1) }
     var undo by remember { mutableIntStateOf(-1) }
@@ -519,7 +515,7 @@ internal fun SessionMoveCard(
     var removed by removedSet
     var last by remember { mutableStateOf(move.last) }
     // 仅随暂停状态淡化，避免短暂保存或完成闪光时整卡抖动闪烁。
-    val dim by animateFloatAsState(if (paused) 1f else 0f, tween(200), label = "暂停淡化")
+    val dim by workoutProgress(if (paused) 1f else 0f)
     val cardAlpha = 1f - 0.38f * dim
     val fieldAlpha = 1f - 0.10f * dim
     val accentColor = lerp(Accent, Muted, dim * 0.75f)
@@ -529,14 +525,14 @@ internal fun SessionMoveCard(
     val inputBorder = lerp(Protein, Muted, dim * 0.7f)
     val inputBg = lerp(Surface, Surface.copy(alpha = 0.55f), dim)
     val completeShadow = if (active < 0) 0.dp else (7f * (1f - dim)).dp
-    val completeBrush = if (!paused && active >= 0) Ember else SolidColor(Muted)
+    val completeBrush = if (active >= 0) Ember else SolidColor(Muted)
     LaunchedEffect(move.id) {
         if (move.id != null) try {
             val prior = app.get("/workouts/last-record?exerciseId=${move.id}") as? Obj
             last = prior?.let { Lift.fromApi(it).display(move.stairs) } ?: "暂无记录"
         } catch (e: CancellationException) { throw e } catch (_: Exception) { last = "暂时不可用" }
     }
-    Box(Modifier.graphicsLayer { alpha = cardAlpha }) {
+    Box(modifier.graphicsLayer { alpha = cardAlpha }) {
         Glass {
             Line(Modifier.padding(start = 3.dp, top = 5.dp)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
@@ -547,7 +543,7 @@ internal fun SessionMoveCard(
                         size = 12, color = Muted)
                 }
                 if (move.id != null && saved) Row(
-                    Modifier.clip(FormRound).clickable { app.go("exercise-detail", move.id) }
+                    Modifier.clip(FormRound).fitClick(PressStyle.Text) { app.go("exercise-detail", move.id) }
                         .heightIn(min = 34.dp).padding(horizontal = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -586,16 +582,13 @@ internal fun SessionMoveCard(
             move.sets.forEachIndexed { i, lift ->
                 undoRemovalAt(i)
                 val selected = inputRow == i
-                val rowTint by animateColorAsState(if (selected || flash == i) Wash else Wash.copy(alpha = 0f),
-                    tween(300), label = "完成一组")
-                val tint = lerp(rowTint, Wash.copy(alpha = 0f), dim)
                 fun change(s: Lift) { if (editable) onChange(move.copy(sets = move.sets.changing(i, s))) }
                 val menu = if (editable) Modifier.pointerInput(i) {
                     detectTapGestures(onLongPress = { action = i })
                 }.semantics(mergeDescendants = true) {
                     onLongClick("第 ${i + 1} 组操作") { action = i; true }
                 } else Modifier.semantics(mergeDescendants = true) { }
-                Line(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tint)
+                Line(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).selectionTint(!paused && (selected || flash == i))
                     .then(menu)
                     .padding(start = 12.dp, end = 10.dp).padding(vertical = if (selected) 12.dp else 8.dp)) {
                     Num("${i + 1}", Modifier.widthIn(min = 19.dp), size = 14, color = if (selected) deepColor else Muted)
@@ -627,19 +620,26 @@ internal fun SessionMoveCard(
                             Label("次", size = 12, color = deepColor)
                             Spacer(Modifier.weight(.24f))
                         }
-                        Box(Modifier.size(54.dp).shadow(completeShadow, CircleShape, spotColor = accentColor)
-                            .clip(CircleShape).background(completeBrush)
+                        Box(Modifier.size(54.dp)
                             .semantics { contentDescription = "完成第 ${i + 1} 组" }
-                            .clickable(enabled = active == i && editable && saved) { onComplete(i) }, contentAlignment = Alignment.Center) {
+                            .fitClick(PressStyle.Scale, enabled = active == i && editable && saved && !coolingDown) {
+                                onComplete(i)
+                            }
+                            .graphicsLayer { alpha = if (coolingDown) .6f else 1f }
+                            .shadow(completeShadow, CircleShape, spotColor = accentColor)
+                            .clip(CircleShape).background(completeBrush).background(Muted.copy(alpha = dim)),
+                            contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Check, null, Modifier.size(24.dp), tint = Surface)
                         }
                     } else {
                         if (lift.done) Label(lift.display(move.stairs), Modifier.weight(1f), bold = true)
                         else Num(lift.display(move.stairs), Modifier.weight(1f), size = 17, color = Muted)
-                        if (i in records) Label("PR", size = 13, bold = true, color = accentColor)
+                        if (i in records) Label("PR", Modifier.setCheckIn(flash == i, record = true),
+                            size = 13, bold = true, color = accentColor)
                         lift.seconds?.let { Num(workoutClock(it), size = 14, color = Muted) }
                         if (lift.done) {
-                            Box(Modifier.size(32.dp).background(Wash, CircleShape), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(32.dp).setCheckIn(flash == i).background(Wash, CircleShape),
+                                contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Check, "已完成", Modifier.size(19.dp), tint = accentColor)
                             }
                         } else Canvas(Modifier.size(30.dp).semantics { contentDescription = "未完成" }) {
@@ -655,8 +655,9 @@ internal fun SessionMoveCard(
                 @Composable fun actionButton(text: String, edit: Boolean, click: () -> Unit) {
                     val showIcon = !compactForm()
                     val withPlus = showIcon && !edit
-                    Row(Modifier.weight(1f).heightIn(min = 46.dp).clip(FormRound).background(actionTint)
-                        .clickable(enabled = editable, role = androidx.compose.ui.semantics.Role.Button, onClick = click)
+                    Row(Modifier.weight(1f).heightIn(min = 46.dp)
+                        .fitClick(PressStyle.Scale, enabled = editable, role = androidx.compose.ui.semantics.Role.Button, onClick = click)
+                        .clip(FormRound).background(actionTint)
                         .padding(start = 4.dp, end = if (withPlus) 10.dp else 4.dp, top = 6.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(if (withPlus) 2.dp else 4.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically) {
