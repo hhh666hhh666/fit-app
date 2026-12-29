@@ -70,8 +70,8 @@ class LocalDiaryPickerTest {
                     }
                 }
             }
-            ui.waitUntil(15000) { ui.onAllNodesWithText("图片").fetchSemanticsNodes().isNotEmpty() }
-            ui.onNodeWithText("图片").performScrollTo().performClick()
+            ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("插入图片").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithContentDescription("插入图片").assertIsDisplayed().performClick()
             ui.onNodeWithText("上传新图").performClick()
             ui.onNodeWithText("从相册选择").performClick()
             ui.onNodeWithText("已离开编辑器").assertIsDisplayed()

@@ -26,6 +26,7 @@ internal enum class Glyph(val path:String) {
     Adjust("M3 7h4M11 7h10M7 7a2 2 0 1 1 4 0 2 2 0 1 1-4 0 M3 17h10M17 17h4M13 17a2 2 0 1 1 4 0 2 2 0 1 1-4 0"),
     Tally("M5 5v14M10 5v14M15 5v14M20 5v14M3 17L22 7"),
     Paper("M5 9a3 4 0 1 0 6 0 3 4 0 1 0-6 0z M8 5h8a3 4 0 0 1 3 4v11l-2-1.2-2 1.2-2-1.2-2 1.2V13H8 M8 9h.01"),
+    Picture("M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M5 20l9-9 7 7 M9.5 8.5a1 1 0 1 1-2 0 1 1 0 1 1 2 0z"),
     ChevronRight("M9.5 6l6 6-6 6")
 }
 

@@ -1,5 +1,17 @@
 package com.fitapp.nativeapp
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -110,16 +122,12 @@ internal fun DiaryEntryContent(d: Draft) {
             .glassShadow(FormRound, floating = false).clip(FormRound).background(Frost)
             .border(.5.dp, FrostEdge.copy(alpha = .55f), FormRound).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Line {
-                Box(Modifier.weight(1f).then(if (edit) Modifier.horizontalScroll(rememberScrollState()) else Modifier)) {
-                    if (edit) DateLine(d.at, arrows = !compactForm()) { d.at=it; d.changed() }
-                    else Label(timestamp, color=Muted, size=13)
-                }
-                if (!issue && d.dirty) Chip("保存", true) { d.save() }
-            }
             if (edit) {
-                EditorTools(app,d)
+                EditorTools(app, d, canSave = !issue && d.dirty)
                 DiaryLength(d.value.text.length)
+            } else Line {
+                Label(timestamp, Modifier.weight(1f), color=Muted, size=13)
+                if (!issue && d.dirty) Chip("保存", true) { d.save() }
             }
         } else if (!edit || busy) {
             Label(timestamp, Modifier.padding(horizontal = PageGutter + 8.dp).padding(bottom = 8.dp),
@@ -243,7 +251,31 @@ internal fun DiaryPreview(app: FitApp, title: String, content: String) {
 }
 
 @Composable
-private fun EditorTools(app:FitApp,d:Draft) {
+private fun InsertPictureButton(open: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val depth by animateFloatAsState(
+        if (pressed) 1f else 0f,
+        if (!LocalMotionEnabled.current) snap() else tween(if (pressed) FitMotion.PressIn else FitMotion.Release, easing = TabEase),
+        label = "日记插图按压"
+    )
+    Box(Modifier.size(32.dp).semantics { contentDescription = "插入图片" }
+        .clickable(source, indication = null, role = Role.Button, onClick = open)
+        .graphicsLayer {
+            shape = CircleShape
+            translationY = 1.dp.toPx() * depth
+            shadowElevation = (4.dp.toPx() - 3.dp.toPx() * depth)
+            ambientShadowColor = Accent.copy(alpha = .32f)
+            spotShadowColor = Deep.copy(alpha = .48f)
+        }
+        .background(lerp(Surface, Wash, depth), CircleShape)
+        .border(Dp.Hairline, Accent.copy(alpha = .38f), CircleShape), contentAlignment = Alignment.Center) {
+        FitIcon(Glyph.Picture, Accent, Modifier.size(17.dp))
+    }
+}
+
+@Composable
+private fun EditorTools(app:FitApp, d:Draft, canSave: Boolean) {
     var sheet by rememberSaveable { mutableStateOf("") }
     fun open(name:String) {
         d.picker?.let(d.positions::remove)
@@ -277,21 +309,28 @@ private fun EditorTools(app:FitApp,d:Draft) {
             }
         }
     }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        formats.forEach { op ->
-            Chip(op) {
-                if(op=="分割线") d.insert(d.positions.track(d.value.selection.min),"---")
-                else d.edit(formatSelection(d.value,op))
-            }
+    val compact = compactForm()
+    Line {
+        Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+            DateLine(d.at, arrows = !compact) { d.at=it; d.changed() }
         }
-        Chip("图片",true) { open("图片") }
-        Chip("引用记录") { open("引用记录") }
+        if (canSave && !compact) Chip("保存", true) { d.save() }
+        InsertPictureButton { open("图片") }
+    }
+    Line {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            formats.forEach { op ->
+                Chip(op) {
+                    if(op=="分割线") d.insert(d.positions.track(d.value.selection.min),"---")
+                    else d.edit(formatSelection(d.value,op))
+                }
+            }
+            Chip("引用记录") { open("引用记录") }
+        }
+        if (canSave && compact) Chip("保存", true) { d.save() }
     }
     when(sheet) {
-        "图片" -> Sheet("插入图片",::dismiss) {
-            Action("上传新图",Modifier.fillMaxWidth()) { sheet=""; pick() }
-            Chip("从相册选") { sheet="相册" }
-        }
+        "图片" -> DiaryPictureSheet(::dismiss, upload = { sheet=""; pick() }, album = { sheet="相册" })
         "相册" -> AlbumSheet(app,::dismiss,::insert)
         "引用记录" -> Sheet("引用记录",::dismiss) {
             var day by remember { mutableStateOf(d.at.toLocalDate()) }

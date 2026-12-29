@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -23,13 +24,26 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun PhotoSourceSheet(dismiss: () -> Unit, camera: () -> Unit, album: () -> Unit) {
-    Sheet("添加照片", dismiss, compactClose = true, slideClose = true) {
+    PhotoChoices("添加照片", dismiss, "拍照", Icons.Outlined.CameraAlt, camera, "从相册选择", album)
+}
+
+@Composable
+internal fun DiaryPictureSheet(dismiss: () -> Unit, upload: () -> Unit, album: () -> Unit) {
+    PhotoChoices("插入图片", dismiss, "上传新图", Icons.Outlined.FileUpload, upload, "从相册选", album)
+}
+
+@Composable
+private fun PhotoChoices(
+    title: String, dismiss: () -> Unit, first: String, icon: ImageVector, chooseFirst: () -> Unit,
+    second: String, chooseSecond: () -> Unit
+) {
+    Sheet(title, dismiss, compactClose = true, slideClose = true) {
         val shape = RoundedCornerShape(19.dp)
         Column(Modifier.fillMaxWidth().padding(top = 6.dp)
             .glassShadow(shape, floating = false).clip(shape).background(Surface)) {
-            PhotoSourceRow("拍照", Icons.Outlined.CameraAlt, Accent, Wash, camera)
+            PhotoSourceRow(first, icon, Accent, Wash, chooseFirst)
             HorizontalDivider(Modifier.padding(start = 66.dp, end = 16.dp), thickness = Dp.Hairline, color = LineColor)
-            PhotoSourceRow("从相册选择", Icons.Outlined.Image, CountIconInk, CountIconTint, album)
+            PhotoSourceRow(second, Icons.Outlined.Image, CountIconInk, CountIconTint, chooseSecond)
         }
     }
 }
