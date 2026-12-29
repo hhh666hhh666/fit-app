@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -87,11 +88,13 @@ internal fun MealPanel(
         }
     ) {
         SheetUploads()
+        // 旧端滚动区末尾 40rpx 加面板外侧 24rpx，系统导航栏由内容容器另行避让。
+        val panelWidth = minOf(LocalConfiguration.current.screenWidthDp.dp, BottomSheetDefaults.SheetMaxWidth)
         Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().testTag("meal-content")
             .padding(horizontal = PageGutter)) {
             MealHeading(date, meal, time, clearable, exit.close, changeTime)
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-                .padding(top = 6.dp, bottom = 24.dp), Arrangement.spacedBy(12.dp)) {
+                .padding(top = 6.dp, bottom = panelWidth * (64f / 750f)), Arrangement.spacedBy(12.dp)) {
                 content()
             }
         }
