@@ -57,7 +57,8 @@ fun Home(app:FitApp) {
             }
             val roomyOverview = overview && !tight && !compactForm() && !crowded
             val gap = when { !overview -> 14.dp; roomyOverview -> 10.dp; else -> 6.dp }
-            val top = when { !overview -> 20.dp; roomyOverview -> 12.dp; else -> 1.dp }
+            // 训练摘要收紧时只调整卡片间距，保持星期和日期的位置稳定。
+            val top = when { !overview -> 20.dp; tight -> 6.dp; else -> 12.dp }
             val padding=when { tight -> 8.dp; overview -> 12.dp; else -> 16.dp }
             val height=constraints.maxHeight
             var before by remember { mutableIntStateOf(0) }
