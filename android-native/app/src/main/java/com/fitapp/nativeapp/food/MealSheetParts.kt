@@ -61,8 +61,10 @@ internal fun MealPanel(
     val safe = WindowInsets.safeDrawing
     val bottom = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
     val ime = WindowInsets.ime
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val exit = rememberPanelExit(state, dismiss)
     ModalBottomSheet(
-        onDismissRequest = dismiss,
+        onDismissRequest = exit.dismissed,
         modifier = Modifier.limitSheetHeight(safe).layout { measurable, bounds ->
             // 约束来自弹窗本身，不依赖各 Android 版本 screenHeightDp 是否已扣除系统栏。
             // 仅为计算 vh 还原外层已让出的顶边；键盘打开时用足安全空间，不再扣输入法。
@@ -74,7 +76,7 @@ internal fun MealPanel(
             val sheet = measurable.measure(bounds.copy(maxHeight = height))
             layout(sheet.width, sheet.height) { sheet.placeRelative(0, 0) }
         },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = state,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = CanvasBottom,
         // 保留全屏遮罩和延伸至底边的面板背景。顶部由面板限高，底栏由内容避让。
@@ -88,7 +90,7 @@ internal fun MealPanel(
         SheetUploads()
         Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().testTag("meal-content")
             .padding(horizontal = PageGutter)) {
-            MealHeading(date, meal, time, clearable, dismiss, changeTime)
+            MealHeading(date, meal, time, clearable, exit.close, changeTime)
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                 .padding(top = 6.dp, bottom = 24.dp), Arrangement.spacedBy(12.dp)) {
                 content()
@@ -135,19 +137,20 @@ internal fun MealHeading(
         }
         if (clearable && time.isNotEmpty()) Chip("清除") { changeTime("") }
         if (!small && !clearable) Spacer(Modifier.weight(1f))
-        Icon(Icons.Rounded.Close, "关闭", Modifier.size(34.dp).clip(CircleShape).background(Tint)
-            .clickable(role = Role.Button, onClick = dismiss).padding(7.dp), tint = Ink)
+        Icon(Icons.Rounded.Close, "关闭", Modifier.size(34.dp).fitClick(PressStyle.Scale, role = Role.Button,
+            onClick = dismiss).clip(CircleShape).background(Tint).padding(7.dp), tint = Ink)
     }
 }
 
 @Composable
 internal fun MealPhotoButton(pick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).drawWithCache {
+    Box(Modifier.fillMaxWidth().fitClick(PressStyle.Text, role = Role.Button, onClick = pick)
+        .clip(RoundedCornerShape(24.dp)).drawWithCache {
         val radius = CornerRadius(24.dp.toPx())
         val stroke = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(
             floatArrayOf(2.dp.toPx(), 1.5.dp.toPx())))
         onDrawBehind { drawRoundRect(Muted.copy(alpha = .35f), cornerRadius = radius, style = stroke) }
-    }.clickable(role = Role.Button, onClick = pick).heightIn(min = 60.dp),
+    }.heightIn(min = 60.dp),
         contentAlignment = Alignment.Center) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MealPlus(Modifier.size(12.dp), Muted, 1.5.dp)

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun PhotoSourceSheet(dismiss: () -> Unit, camera: () -> Unit, album: () -> Unit) {
-    Sheet("添加照片", dismiss, compactClose = true) {
+    Sheet("添加照片", dismiss, compactClose = true, slideClose = true) {
         val shape = RoundedCornerShape(19.dp)
         Column(Modifier.fillMaxWidth().padding(top = 6.dp)
             .glassShadow(shape, floating = false).clip(shape).background(Surface)) {

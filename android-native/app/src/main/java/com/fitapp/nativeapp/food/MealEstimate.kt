@@ -12,6 +12,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 
 /** Store the basis of the image analysis. A guessed weight means the model supplied totals. */
 internal data class EstimateInput(
@@ -87,15 +89,21 @@ internal fun MealEstimate(
     var form by remember { mutableStateOf(EstimateInput.fromDraft(Obj())) }
     var changed by remember { mutableStateOf(emptySet<String>()) }
     val highlight = remember { Animatable(0f) }
-    LaunchedEffect(form.draft.optInt("round"), changed) {
+    val motion = LocalMotionEnabled.current
+    LaunchedEffect(form.draft.optInt("round"), changed, motion) {
         if (changed.isNotEmpty()) {
             highlight.snapTo(0.27f)
-            highlight.animateTo(0f, tween(1600))
+            if (motion) highlight.animateTo(0f, tween(FitMotion.Correction))
+            else {
+                kotlinx.coroutines.delay(FitMotion.Correction.toLong())
+                highlight.snapTo(0f)
+            }
         }
     }
     fun highlightField(key: String): Modifier =
-        if (key in changed && key !in form.edited) Modifier.background(Accent.copy(alpha = highlight.value),
-            RoundedCornerShape(10.dp)) else Modifier
+        if (key in changed && key !in form.edited) Modifier.drawBehind {
+            if (highlight.value > 0f) drawRoundRect(Accent, cornerRadius = CornerRadius(10.dp.toPx()), alpha = highlight.value)
+        } else Modifier
     val waiting=app.queued(group)
     DisposableEffect(group) { onDispose { app.cancelUploads(group) } }
     fun leave() {

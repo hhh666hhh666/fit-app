@@ -67,7 +67,7 @@ internal fun FoodLabelRecognition(app: FitApp, group: String, prompt: Boolean, d
     if (prompt) {
         var hint by rememberSaveable { mutableStateOf("") }
         val title = "拍营养成分表"
-        Sheet(title, dismiss, compactClose = true, horizontalPadding = 14.dp,
+        Sheet(title, dismiss, compactClose = true, slideClose = true, horizontalPadding = 14.dp,
             containerColor = NutritionSheetSurface, header = {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Label(title, size = 20, bold = true)
