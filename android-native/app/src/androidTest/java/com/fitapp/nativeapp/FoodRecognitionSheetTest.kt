@@ -44,7 +44,8 @@ class FoodRecognitionSheetTest : LocalAccountFixture() {
         val sub = ui.onNodeWithText("拍包装上的营养成分表，识别后在确认页核对")
             .assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue("标题与说明应紧邻且不重叠", sub.top - title.bottom in 0.dp..8.dp)
-        ui.onNodeWithText("给 AI 一点提示（选填）").assertExists()
+        val heading = ui.onNodeWithText("给 AI 一点提示（选填）").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertEquals("补充提示和说明之间保留分组间距", 12f, (heading.top - sub.bottom).value, 1f)
         ui.onNodeWithText("照片将发送给识别服务，结果需自行核对。").assertDoesNotExist()
         // 在输入和滚动前按外框测量，避免把文字的内边距算进控件间距。
         val field = ui.onNode(hasSetTextAction() and inSheet).assertIsDisplayed().assertIsEnabled().assertIsNotFocused()

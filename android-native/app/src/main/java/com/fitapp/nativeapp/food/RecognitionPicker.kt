@@ -146,7 +146,9 @@ private fun RecognitionPrompt(
             else -> change(merged)
         }
     }
-    Text("给 AI 一点提示（选填）", style = FitType.itemTitle, color = Ink)
+    Text("给 AI 一点提示（选填）",
+        modifier = if (nutritionLabel) Modifier.padding(top = 12.dp) else Modifier,
+        style = FitType.itemTitle, color = Ink)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val placeholder = if (nutritionLabel) "如：表是按每份印的，一份 30g；这是无糖版"
             else "如：这是半份；用的橄榄油；米饭只吃了一半"
@@ -197,8 +199,8 @@ private fun NutritionSheetActions(enabled: Boolean, ready: Boolean, cancel: () -
         val button = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
         val inset = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
         Box(button.fitClick(PressStyle.Scale, enabled, role = Role.Button, onClick = cancel)
-            .shadow(1.dp, CircleShape, ambientColor = FrostShadow, spotColor = FrostShadow)
-            .background(Surface, CircleShape).border(.7.dp, Tint, CircleShape).then(inset),
+            .shadow(.5.dp, CircleShape, ambientColor = FrostShadow, spotColor = FrostShadow)
+            .background(Surface, CircleShape).border(.7.dp, SheetGrip.copy(alpha = .8f), CircleShape).then(inset),
             contentAlignment = Alignment.Center) {
             Label("取消", size = 16)
         }
