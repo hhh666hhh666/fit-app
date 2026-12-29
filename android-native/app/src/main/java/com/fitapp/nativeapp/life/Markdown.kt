@@ -177,7 +177,7 @@ internal fun DiaryPhoto(
                         // 长截图和全景图保留完整内容，限制预览高度并为点按留出空间。
                         .then(if (ratio > 0f) Modifier.height((maxWidth / ratio).coerceIn(48.dp, 1200.dp))
                             else Modifier.heightIn(min = 64.dp, max = 1200.dp))
-                        .clickable(role = Role.Button, onClick = open),
+                        .fitClick(press = PressStyle.Text, role = Role.Button, onClick = open),
                     onSuccess = { state ->
                         ready()
                         val image = state.result.drawable
@@ -295,7 +295,7 @@ internal fun LifeMarkdown(
                 when {
                     item==null -> Label(block.body,color=Muted)
                     !item.optBoolean("exists") -> Label("${block.body} · 记录已删除",color=Muted)
-                    else -> Column(Modifier.fillMaxWidth().background(Wash).clickable {
+                    else -> Column(Modifier.fillMaxWidth().background(Wash).fitClick {
                         if(item.str("kind")=="workout") app.go("detail",item.optLong("workoutId"))
                         else app.go("diet",arg=item.str("date"))
                     }.padding(12.dp)) {

@@ -162,7 +162,7 @@ private fun BowelRecordRow(row: Obj, open: () -> Unit) {
         colors.getOrNull(row.optInt("color") - 1),
         row.str("note").takeIf { it.isNotBlank() }
     ).joinToString(" · ")
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
+    Row(Modifier.fillMaxWidth().fitClick(role = Role.Button, onClick = open)
         .padding(horizontal = 2.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Label(bowelKinds[kind].orEmpty(), Modifier.background(MealTints[type], CircleShape)
@@ -505,7 +505,7 @@ private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit)
 @Composable
 private fun BowelPickerRow(label: String, value: String, enabled: Boolean, open: () -> Unit) {
     HorizontalDivider(color = LineColor)
-    Line(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, onClick = open)) {
+    Line(Modifier.fillMaxWidth().heightIn(min = 48.dp).fitClick(enabled = enabled, onClick = open)) {
         Label(label, Modifier.weight(1f), color = Muted)
         Label(value, size = 16)
         Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp), tint = Muted)

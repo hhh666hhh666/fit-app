@@ -27,7 +27,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 
 @Composable
 private fun AgentLink(text: String, click: () -> Unit) {
-    Label(text, Modifier.clickable(role = Role.Button, onClick = click)
+    Label(text, Modifier.fitClick(press = PressStyle.Text, role = Role.Button, onClick = click)
         .padding(horizontal = 4.dp, vertical = 4.dp), size = 13, color = Muted, bold = true)
 }
 
@@ -378,7 +378,7 @@ internal fun ChangesPage(app:FitApp) {
                 Line(
                     Modifier.fillMaxWidth()
                         .heightIn(min = 44.dp)
-                        .clickable(role = Role.Button, onClickLabel = if (show) "收起" else "展开") {
+                        .fitClick(role = Role.Button, onClickLabel = if (show) "收起" else "展开") {
                             show = !show
                         }
                         .padding(vertical = 2.dp)

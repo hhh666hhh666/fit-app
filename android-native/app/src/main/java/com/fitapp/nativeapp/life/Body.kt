@@ -259,14 +259,14 @@ internal fun BodyPage(app: FitApp, arg: String) {
                     val weight = displayMass(row.str("weight"), jin)
                     val diff = displayMass(row.str("diff"), jin)
                     HorizontalDivider(color = LineColor)
-                    Column(Modifier.fillMaxWidth().combinedClickable(onLongClick = {
+                    Column(Modifier.fillMaxWidth().fitCombinedClick(onLongClick = {
                         if (!deleting) {
                             editor.dismiss()
                             selecting = true
                             selected = selected + id
                         }
                     }, onClick = {
-                        if (deleting) return@combinedClickable
+                        if (deleting) return@fitCombinedClick
                         if (selecting) selected = if (id in selected) selected - id else selected + id
                         else editor.edit(row)
                     }).padding(vertical = 8.dp)) {
@@ -462,7 +462,7 @@ private fun BodyWeightReading(mass: String, unit: String, toggle: () -> Unit) {
         } ?: 24
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(role = Role.Button, onClick = toggle)
+                .fitClick(press = PressStyle.Text, role = Role.Button, onClick = toggle)
                 .semantics {
                     contentDescription = action
                     stateDescription = if (mass.isEmpty()) "还没有体重记录，当前单位$unit" else "$mass $unit"

@@ -2,8 +2,6 @@ package com.fitapp.nativeapp
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -149,7 +147,7 @@ internal fun SettingsPage(app: FitApp) {
 internal fun OriginalUploadSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
     val knobOffset by animateDpAsState(if (checked) 18.dp else 0.dp, label = "小图片原图上传")
     Line(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .toggleable(checked, role = Role.Switch, onValueChange = onChange)) {
+        .fitToggleable(checked, role = Role.Switch, onValueChange = onChange)) {
         Label("小图片原图上传", Modifier.weight(1f), bold = true)
         Box(Modifier.size(44.dp, 26.dp)
             .background(if (checked) Ink else Muted.copy(alpha = .36f), CircleShape).padding(3.dp)) {
@@ -175,7 +173,7 @@ internal fun OriginalThreshold(value: String, onChange: (String) -> Unit) {
                         .semantics { contentDescription = "原图上限，单位 MB" },
                     numeric = true)
                 Label("MB", size = 14, color = Muted, bold = true)
-                Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onChange("2") }
+                Box(Modifier.heightIn(min = 48.dp).fitClick(press = PressStyle.Text, role = Role.Button) { onChange("2") }
                     .padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
                     Label("恢复默认", size = 14, color = Deep)
                 }
@@ -191,7 +189,7 @@ private fun PreferenceOption(
     verticalInset: androidx.compose.ui.unit.Dp = 11.dp, change: () -> Unit
 ) {
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
-        .selectable(selected, role = Role.RadioButton, onClick = change),
+        .fitSelectable(selected, role = Role.RadioButton, onClick = change),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).padding(vertical = verticalInset), Arrangement.spacedBy(3.dp)) {
             Label(name, bold = true)

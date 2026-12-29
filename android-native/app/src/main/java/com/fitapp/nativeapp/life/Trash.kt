@@ -163,7 +163,7 @@ internal fun TrashRows(
             val checked = selecting && id in selected
             if (index > 0) HorizontalDivider(thickness = .5.dp, color = LineColor)
             key(id) {
-                val interaction = Modifier.combinedClickable(
+                val interaction = Modifier.fitCombinedClick(
                     role = if (selecting) Role.Checkbox else Role.Button,
                     onClick = { if (selecting) toggle(id, type) else open(row) },
                     onLongClickLabel = if (selecting) "切换选择" else "进入多选",
@@ -287,7 +287,7 @@ internal fun TrashPage(app:FitApp) {
     Page(app,"回收站",restoreList = true,onBack=::leave,actions={
         if (canClear && !selecting && !busy && !checking && memory == null) {
             Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .clickable(role = Role.Button) { action = "清空" }, contentAlignment = Alignment.CenterEnd) {
+                .fitClick(press = PressStyle.Text, role = Role.Button) { action = "清空" }, contentAlignment = Alignment.CenterEnd) {
                 Label("清空", size = 13, color = Danger)
             }
         }

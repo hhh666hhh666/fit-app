@@ -292,7 +292,7 @@ internal fun AccountProfileCard(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { onOpen(key) }
+                        .fitClick { onOpen(key) }
                         .heightIn(min = 48.5.dp)
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

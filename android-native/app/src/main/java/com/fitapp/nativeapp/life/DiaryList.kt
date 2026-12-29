@@ -3,7 +3,6 @@ package com.fitapp.nativeapp
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
@@ -125,13 +124,13 @@ internal fun DiaryList(app:FitApp) {
                     Row(Modifier.glassFrame(CircleShape, FloatFrost),
                         verticalAlignment = Alignment.CenterVertically) {
                         FitIcon(Glyph.ChevronRight, Ink, Modifier.semantics { contentDescription = "上个月" }
-                            .clickable { date=month.minusMonths(1).toString() }
+                            .fitClick(press = PressStyle.Scale) { date=month.minusMonths(1).toString() }
                             .padding(10.dp).size(18.dp).scale(scaleX = -1f, scaleY = 1f))
                         Num("${month.year}年${month.monthValue}月",size=14)
                         val canAdvance = month < now
                         FitIcon(Glyph.ChevronRight, if (canAdvance) Ink else Muted.copy(alpha = .48f),
                             Modifier.semantics { contentDescription = "下个月" }
-                            .clickable(enabled = canAdvance) { date=month.plusMonths(1).toString() }
+                            .fitClick(press = PressStyle.Scale, enabled = canAdvance) { date=month.plusMonths(1).toString() }
                             .padding(10.dp).size(18.dp))
                     }
                 }
@@ -197,7 +196,7 @@ internal fun DiaryListBody(
 
 @Composable
 internal fun DiaryDeletePicturesOption(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Line(Modifier.fillMaxWidth().toggleable(
+    Line(Modifier.fillMaxWidth().fitToggleable(
         value = checked, role = Role.Checkbox, onValueChange = onChange
     ).heightIn(min = 48.dp)) {
         Checkbox(checked, onCheckedChange = null)
@@ -210,7 +209,7 @@ internal fun DiaryDeletePicturesOption(checked: Boolean, onChange: (Boolean) -> 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun DiaryListRow(row: Obj, selecting: Boolean, selected: Boolean, toggle: () -> Unit, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().combinedClickable(
+    Row(Modifier.fillMaxWidth().fitCombinedClick(
         onClick = if (selecting) toggle else open, onLongClick = toggle
     ).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (selecting) Checkbox(selected, { toggle() })

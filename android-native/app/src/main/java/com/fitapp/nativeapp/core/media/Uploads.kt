@@ -193,7 +193,7 @@ private fun Upload.detail():String = when {
         Column(Modifier.statusBarsPadding().padding(top=52.dp).width(if(open) 316.dp else 152.dp)
             .shadow(9.dp,FitRound).background(Surface,FitRound).padding(horizontal=16.dp,vertical=10.dp),
             Arrangement.spacedBy(6.dp)) {
-            Label(title,Modifier.fillMaxWidth().clickable { open=!open }.padding(vertical=3.dp),14,
+            Label(title,Modifier.fillMaxWidth().fitClick(press = PressStyle.Text) { open=!open }.padding(vertical=3.dp),14,
                 if(done || scanning) Teal else if(failed>0) Danger else Ink,true)
             if(failed==0 || tasks.any { !it.success && it.failure.isEmpty() }) Meter(scanning,percent)
             if(open) Column(Modifier.heightIn(max=330.dp).verticalScroll(rememberScrollState())) {
