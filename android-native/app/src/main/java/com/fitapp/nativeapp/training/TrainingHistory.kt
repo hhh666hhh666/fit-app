@@ -46,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
 
 import java.time.YearMonth
 import kotlin.math.abs
@@ -99,6 +100,28 @@ internal class WorkoutLogRows(
 
     fun canDelete(confirmed: Set<Long>, selection: Set<Long>) =
         confirmed.isNotEmpty() && confirmed == selection && ids.containsAll(confirmed)
+}
+
+private class LogFrame {
+    var revision = -1
+    var rows: WorkoutLogRows? = null
+}
+
+// 只在相邻的手动刷新中保留画面。换月、换账号或中间发生写入时不能沿用旧记录。
+@Composable
+internal fun rememberLogPreview(
+    owner: Long, month: YearMonth, revision: Int, pullRevision: Int, records: WorkoutLogRows, loading: Boolean
+): WorkoutLogRows? {
+    val last = remember(owner, month) { LogFrame() }
+    // 读完已浏览的所有页或失败后即释放预览。同一轮的重试和追加不能再次切回旧列表。
+    val preview = remember(last, revision, pullRevision, loading) {
+        if (loading && revision == pullRevision && last.revision == revision - 1) last.rows else null
+    }
+    SideEffect {
+        last.revision = revision
+        last.rows = preview ?: records.takeIf { it.ended || it.offset > 0 }
+    }
+    return preview
 }
 
 @Composable
@@ -172,8 +195,12 @@ internal fun TrainingLog(app: FitApp) {
     var confirm by remember(owner, month, revision) { mutableStateOf<Set<Long>?>(null) }
     var busy by remember(owner, month) { mutableStateOf(false) }
     val loading = !records.ended && records.offset < amount && error == null
+    val preview = rememberLogPreview(owner, month, revision, app.pullRevision, records, loading)
+    val shown = preview ?: records
     val loaded = records.ids
-    val visibleIds = ids.intersect(loaded)
+    val visibleIds = ids.intersect(shown.ids)
+    fun rowEnabled() = !busy && preview == null && !(loading && selecting) &&
+        owner == app.userId && revision == app.revision
     fun change(next: YearMonth) {
         if (busy || next > now || next == month) return
         ids = emptySet()
@@ -194,7 +221,7 @@ internal fun TrainingLog(app: FitApp) {
     Page(app, "训练日志", restoreList = true, back = false, tabPage = true, headerGap = 4.dp,
         contentBottom = 20.dp, showHeader = !selecting, dock = {
         if (selecting) LogSelectionHeader(
-            visibleIds.size, loaded.isNotEmpty() && visibleIds.containsAll(loaded), busy || loading,
+            visibleIds.size, shown.ids.isNotEmpty() && visibleIds.containsAll(shown.ids), busy || loading,
             onToggleAll = { if (!busy && !loading) ids = visibleIds.toggleScope(loaded) },
             onDelete = { if (!busy && !loading && visibleIds.isNotEmpty()) confirm = visibleIds },
             onCancel = ::cancelSelection
@@ -206,11 +233,11 @@ internal fun TrainingLog(app: FitApp) {
             LogMonthSummary(stats)
         }
         Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal = 14.dp, vertical = 2.dp)) {
-            records.rows.forEachIndexed { index, item ->
+            shown.rows.forEachIndexed { index, item ->
                 if (index > 0) androidx.compose.material3.HorizontalDivider(color = LineColor)
                 val id = item.getLong("id")
                 val toggle = {
-                    if (!busy && (!loading || !selecting)) {
+                    if (rowEnabled()) {
                         selecting = true
                         ids = ids.toggleScope(setOf(id))
                     }
@@ -220,8 +247,8 @@ internal fun TrainingLog(app: FitApp) {
                     .then(if (selecting) Modifier.semantics { selected = selectedRow }
                         .background(if (selectedRow) Wash else Color.Transparent, FormRound) else Modifier)
                     .fitCombinedClick(
-                        enabled = !busy && !(loading && selecting),
-                        onClick = { if (!selecting) app.go("detail", id) else toggle() },
+                        enabled = rowEnabled(),
+                        onClick = { if (selecting) toggle() else if (rowEnabled()) app.go("detail", id) },
                         onLongClick = toggle, onLongClickLabel = "多选训练记录"
                     ).padding(horizontal = if (selecting) 4.dp else 0.dp, vertical = 14.dp)) {
                     val compact = compactForm()
@@ -257,31 +284,33 @@ internal fun TrainingLog(app: FitApp) {
                     }
                 }
             }
-            when {
-                loading -> {
-                    LoadingListSection()
-                    Label("加载中…", Modifier.padding(vertical = 12.dp), color = Muted)
-                    LaunchedEffect(owner, month, revision, records.offset) {
-                        try {
-                            val path = "/workouts?limit=$LogPageSize&offset=${records.offset}&month=$month"
-                            val page = (app.get(path) as Arr).objects()
-                            if (owner == app.userId && revision == app.revision) records = records.append(page)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            error = e.message ?: "加载失败"
-                        }
+            if (loading) {
+                LoadingListSection()
+                val base = records
+                LaunchedEffect(owner, month, revision, base) {
+                    fun current() = isActive && owner == app.userId && revision == app.revision && records === base
+                    try {
+                        val path = "/workouts?limit=$LogPageSize&offset=${base.offset}&month=$month"
+                        val page = (app.get(path) as Arr).objects()
+                        if (current()) records = base.append(page)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (current()) error = e.message ?: "加载失败"
                     }
                 }
+            }
+            when {
+                loading && preview == null -> Label("加载中…", Modifier.padding(vertical = 12.dp), color = Muted)
                 error != null -> Line(Modifier.padding(vertical = 10.dp)) {
                     Label("训练记录 · $error", Modifier.weight(1f), color = Muted)
                     Chip("重试") { if (!busy) error = null }
                 }
-                records.rows.isEmpty() -> Line(Modifier.padding(vertical = 16.dp)) {
+                shown.rows.isEmpty() -> Line(Modifier.padding(vertical = 16.dp)) {
                     Label("${month.year}年${month.monthValue}月还没有训练记录", Modifier.weight(1f), color = Muted)
                     if (month != now) Chip("回本月") { change(now) }
                 }
-                !records.ended -> LoadMoreAtBottom {
+                !loading && !records.ended -> LoadMoreAtBottom {
                     if (records.offset == amount && !busy) amount += LogPageSize
                 }
             }
@@ -291,7 +320,7 @@ internal fun TrainingLog(app: FitApp) {
     if (pending != null) Confirm("删除训练记录", "删除选中的 ${pending.size} 条记录？会移到回收站，30 天内可恢复。",
         { confirm = null }, confirmText = "删除", destructive = true) {
         confirm = null
-        if (!busy && records.canDelete(pending, ids)) {
+        if (!busy && !loading && records.canDelete(pending, ids)) {
             busy = true
             app.run {
                 try {
