@@ -553,7 +553,8 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
                 if (compactClose) {
                     // Keep the full tap area inside the sheet. Only the visible disc follows the title line.
                     Box(Modifier.size(48.dp).align(if (header == null) Alignment.CenterVertically else Alignment.Top)
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onDismiss),
+                        .fitClick(press = PressStyle.Scale, role = androidx.compose.ui.semantics.Role.Button,
+                            onClick = onDismiss),
                         contentAlignment = if (header == null) Alignment.CenterEnd else Alignment.TopEnd) {
                         Box(Modifier.size(30.dp).background(Tint, CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Close, "关闭", Modifier.size(18.dp), tint = Muted)

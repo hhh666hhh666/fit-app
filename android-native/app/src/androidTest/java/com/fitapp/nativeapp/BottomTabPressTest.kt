@@ -19,7 +19,7 @@ class BottomTabPressTest {
     @get:Rule val ui = createComposeRule()
 
     @Test fun pressLeavesTheOutsideClearAndKeepsTheSelectedPill() {
-        var current by mutableStateOf("首页")
+        var current by mutableStateOf("")
         var changes = 0
         ui.setContent {
             FitTheme {
@@ -34,8 +34,13 @@ class BottomTabPressTest {
             }
         }
 
-        val home = ui.onNodeWithText("首页").assertIsSelected()
+        val home = ui.onNodeWithText("首页").assertIsNotSelected()
         val log = ui.onNodeWithText("日志").assertIsNotSelected()
+        // 半透明底栏透出渐变。先拍未选中状态，始终在同一个标签的同一坐标比较。
+        val unselectedHome = home.captureToImage().toPixelMap()
+        val unselectedLog = log.captureToImage().toPixelMap()
+        ui.runOnIdle { current = "首页" }
+        home.assertIsSelected()
         val isTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
         // 外列中心线的 5% 在胶囊外，20% 在胶囊内、图标与文字之外。
         for (tab in listOf(home, log)) {
@@ -44,8 +49,10 @@ class BottomTabPressTest {
             val outside = before.width / 20
             val inside = before.width / 5
             val mid = before.height / 2
-            if (tab === home) assertNotEquals(before[outside, mid], before[inside, mid])
-            else assertEquals(before[outside, mid], before[inside, mid])
+            val base = if (tab === home) unselectedHome else unselectedLog
+            assertEquals(base[outside, mid], before[outside, mid])
+            if (tab === home) assertNotEquals(base[inside, mid], before[inside, mid])
+            else assertEquals(base[inside, mid], before[inside, mid])
             tab.performTouchInput { down(center) }
             try {
                 ui.mainClock.advanceTimeBy(240)
