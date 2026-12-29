@@ -1,5 +1,6 @@
 package com.fitapp.nativeapp
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -15,21 +16,32 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 // 由一个连续的位移驱动拖动、驻留和收起。滚动容器始终按原尺寸测量。
-internal class PullMotion(private val scope: CoroutineScope, private val threshold: Float) {
+internal class PullMotion(
+    private val scope: CoroutineScope,
+    private val threshold: Float,
+    private val animated: () -> Boolean = { true },
+    private val thresholdFeedback: () -> Unit = {}
+) {
+    private enum class Phase { Idle, Drag, Return, Hold, Exit }
+    private var phase by mutableStateOf(Phase.Idle)
     private var distance by mutableFloatStateOf(0f)
     private var settling: Job? = null
-    var holding by mutableStateOf(false)
-        private set
+    private var signalled = false
+    val holding get() = phase == Phase.Hold
+    val spinning get() = holding || phase == Phase.Exit
     val progress: Float get() {
         val fraction = distance / threshold
         val excess = (fraction - 1f).coerceAtLeast(0f)
@@ -37,43 +49,83 @@ internal class PullMotion(private val scope: CoroutineScope, private val thresho
     }
 
     fun drag(delta: Float): Float {
-        if (holding || (distance == 0f && delta <= 0f)) return 0f
-        settling?.cancel()
+        if (holding || delta == 0f || (distance == 0f && delta < 0f)) return 0f
+        if (phase != Phase.Drag) {
+            settling?.cancel()
+            phase = Phase.Drag
+            signalled = false
+        }
         val previous = distance
         distance = (distance + delta).coerceIn(0f, threshold * 3f)
+        if (!signalled && previous < threshold && distance >= threshold) {
+            signalled = true
+            thresholdFeedback()
+        }
         // Once fully extended, keep the system overscroll from stretching the list underneath.
         return if (delta > 0f) delta else distance - previous
     }
 
-    private suspend fun settle(to: Float, duration: Int) {
-        animate(distance, to, animationSpec = tween(duration, easing = TabEase)) { value, _ ->
+    private suspend fun settle(to: Float, velocity: Float) {
+        if (!animated() || distance == to) {
+            distance = to
+            return
+        }
+        // 保留释放速度。短拉不能因惯性越过触发线，快甩也不会冲过零点。
+        val span = abs(distance - to)
+        val room = (if (to == 0f) threshold else 3 * threshold) - distance
+        val speed = velocity.coerceIn(-12f * span, 6f * minOf(span, room.coerceAtLeast(0f)))
+        animate(distance, to, initialVelocity = speed, animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy, stiffness = FitMotion.PullStiffness,
+            visibilityThreshold = .003f * threshold
+        )) { value, _ ->
             distance = value
         }
+        distance = to
     }
 
     fun release(velocity: Float, request: () -> Unit, busy: () -> Boolean): Float {
-        if (holding || distance <= 0f) return 0f
-        settling?.cancel()
+        if (phase != Phase.Drag) return 0f
+        if (distance <= 0f) {
+            phase = Phase.Idle
+            return 0f
+        }
         if (distance >= threshold) {
-            request()
-            hold(busy)
+            hold(velocity, busy)
+            if (!busy()) request()
         } else {
-            settling = scope.launch { settle(0f, 230) }
+            retract(velocity)
         }
         return velocity.coerceAtLeast(0f)
     }
 
-    fun hold(busy: () -> Boolean) {
+    private fun retract(velocity: Float) {
+        phase = Phase.Return
+        settling = scope.launch {
+            settle(0f, velocity)
+            phase = Phase.Idle
+        }
+    }
+
+    fun cancelDrag() {
+        if (phase == Phase.Drag) retract(0f)
+    }
+
+    fun dispose() { settling?.cancel() }
+
+    fun hold(velocity: Float = 0f, busy: () -> Boolean) {
         if (holding) return
         settling?.cancel()
-        holding = true
+        phase = Phase.Hold
         settling = scope.launch {
-            settle(threshold, 175)
-            // 极快响应也保留短暂的确认反馈，慢请求则等待页面真正加载完。
-            delay(145)
+            // 确认时间和回到驻留位同步计算，快请求无需再多等待一段动画。
+            coroutineScope {
+                launch { delay(FitMotion.Short.toLong()) }
+                settle(threshold, velocity)
+            }
             snapshotFlow { busy() }.first { !it }
-            holding = false
-            settle(0f, 260)
+            phase = Phase.Exit
+            settle(0f, 0f)
+            phase = Phase.Idle
         }
     }
 }
@@ -97,15 +149,25 @@ internal fun PullRefreshBox(
 ) {
     val scope = rememberCoroutineScope()
     val threshold = with(LocalDensity.current) { 160.dp.toPx() }
-    val motion = remember(scope, threshold) { PullMotion(scope, threshold) }
+    val view = LocalView.current
+    val animated = rememberUpdatedState(LocalMotionEnabled.current)
+    val motion = remember(scope, threshold, view) {
+        PullMotion(scope, threshold, { animated.value }) {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
+    DisposableEffect(motion) { onDispose { motion.dispose() } }
     val busy = rememberUpdatedState(refreshing)
     val request = rememberUpdatedState(onRefresh)
-    LaunchedEffect(refreshing, motion) {
+    LaunchedEffect(refreshing, enabled, motion) {
         if (refreshing) motion.hold { busy.value }
+        else if (!enabled) motion.cancelDrag()
     }
     Box(Modifier.fillMaxSize().pullRefresh(
         onPull = { motion.drag(it) },
-        onRelease = { velocity -> motion.release(velocity, { request.value() }, { busy.value }) },
+        onRelease = { velocity ->
+            if (enabled) motion.release(velocity, { request.value() }, { busy.value }) else 0f
+        },
         enabled = enabled && !refreshing
     )) {
         content()
@@ -117,9 +179,12 @@ internal fun PullRefreshBox(
 @Composable
 private fun RefreshDisc(motion: PullMotion, modifier: Modifier) {
     val holding = motion.holding
-    val spin = rememberInfiniteTransition(label = "刷新")
-    val rotation = spin.animateFloat(0f, 360f,
-        infiniteRepeatable(tween(840, easing = LinearEasing)), label = "进度")
+    val rotation = if (motion.spinning && LocalMotionEnabled.current) {
+        rememberInfiniteTransition(label = "刷新").animateFloat(0f, 360f,
+            infiniteRepeatable(tween(FitMotion.PullSpin, easing = LinearEasing)), label = "进度")
+    } else null
+    val density = LocalDensity.current
+    val style = remember(density) { Stroke(width = with(density) { 2.dp.toPx() }, cap = StrokeCap.Round) }
     Box(modifier.size(36.dp)
         .graphicsLayer {
             val progress = motion.progress
@@ -133,9 +198,8 @@ private fun RefreshDisc(motion: PullMotion, modifier: Modifier) {
     ) {
         Canvas(Modifier.size(18.dp)) {
             val ratio = motion.progress.coerceIn(0f, 1f)
-            val style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
             drawCircle(Tint, style = style)
-            drawArc(Muted, rotation.value - 90f,
+            drawArc(Muted, (rotation?.value ?: 0f) - 90f,
                 270f * ratio, false, style = style)
         }
     }
