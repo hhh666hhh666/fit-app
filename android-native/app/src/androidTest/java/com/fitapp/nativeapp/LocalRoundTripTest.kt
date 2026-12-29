@@ -888,7 +888,7 @@ class LocalRoundTripTest : LocalAccountFixture() {
         ui.onNode(saved).assert(hasText(title) and hasText("120 大卡")).performScrollTo().assertIsDisplayed()
         ui.waitUntil(15000) { ui.onAllNodes(add).fetchSemanticsNodes().isNotEmpty() }
         capture("meal-saved")
-        ui.onNodeWithText("清除").performClick()
+        ui.onNodeWithContentDescription("清除这一餐的时刻").performClick()
         waitForLabel("选择时刻")
         ui.onNodeWithContentDescription("关闭").performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("合计 120 大卡").fetchSemanticsNodes().isEmpty() }

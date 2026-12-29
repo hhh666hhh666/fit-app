@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import kotlin.coroutines.cancellation.CancellationException
@@ -380,18 +379,8 @@ private fun MealPhotos(app: FitApp,date: String,meal: String) {
     NutritionLoad(app,date to meal,request={
         (app.get("/diet/photos/of-meal?date=$date&meal=$meal") as Arr).objects()
     }) { photos ->
-        if (photos.isEmpty()) {
-            MealPhotoButton { pick() }
-        } else FoodStrip {
-            Chip("＋ 餐照") { pick() }
-            photos.forEach { photo ->
-                val id = photo.getLong("id")
-                Box(Modifier.fitClick(PressStyle.Card) { app.go("photo", id, "diet") },
-                    contentAlignment = Alignment.BottomStart) {
-                    Photo(app, "/diet/photos/$id/thumb", Modifier.size(58.dp).clip(RoundedCornerShape(13.dp)))
-                    if (photo.optBoolean("motion")) Label("实况",Modifier.background(Surface),size=10)
-                }
-            }
+        MealPhotoGrid(photos, onOpen = { app.go("photo", it, "diet") }, onAdd = { pick() }) { id ->
+            Photo(app, "/diet/photos/$id/thumb", Modifier.fillMaxSize())
         }
     }
 }

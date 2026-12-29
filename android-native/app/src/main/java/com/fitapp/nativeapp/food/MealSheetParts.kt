@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,7 +102,6 @@ internal fun MealPanel(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MealHeading(
     date: String, meal: String, time: String, clearable: Boolean,
@@ -109,7 +109,8 @@ internal fun MealHeading(
 ) {
     val context = LocalContext.current
     val index = mealNames.keys.indexOf(meal)
-    val small = compactForm()
+    val config = LocalConfiguration.current
+    val small = compactForm() || (clearable && config.screenWidthDp < 372 * config.fontScale)
     Row(Modifier.fillMaxWidth().heightIn(min = 46.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!small) FitIcon(Glyph.entries[index + 6], MealInks[index], Modifier.size(34.dp)
@@ -119,16 +120,11 @@ internal fun MealHeading(
                 Label(mealNames.getValue(meal), size = 18, bold = true)
                 Num(date, size = 12, color = Muted)
             }
-        } else if (!clearable) {
+        } else {
             Text(mealNames.getValue(meal), style = FitType.sheetTitle, color = Ink)
             Text(date, style = FitType.smallNumber, color = Muted)
-        } else FlowRow(Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(mealNames.getValue(meal), Modifier.align(Alignment.CenterVertically),
-                style = FitType.sheetTitle, color = Ink)
-            Text(date, Modifier.align(Alignment.CenterVertically), style = FitType.smallNumber, color = Muted)
         }
-        Row(Modifier.fitClick(PressStyle.Scale, role = Role.Button) {
+        Row(Modifier.padding(start = if (small) 0.dp else 6.dp).fitClick(PressStyle.Scale, role = Role.Button) {
             val start = runCatching { LocalTime.parse(time) }.getOrElse { LocalTime.now() }
             TimePickerDialog(context, { _, h, m -> changeTime(mealClock(LocalTime.of(h, m))) },
                 start.hour, start.minute, true).show()
@@ -137,22 +133,81 @@ internal fun MealHeading(
             if (!small) Icon(Icons.Rounded.Schedule, null, Modifier.size(14.dp), tint = Ink)
             Text(time.ifBlank { "选择时刻" }, style = FitType.smallNumber, color = Ink)
         }
-        if (clearable && time.isNotEmpty()) Chip("清除") { changeTime("") }
-        if (!small && !clearable) Spacer(Modifier.weight(1f))
+        if (clearable && time.isNotEmpty()) {
+            Box(Modifier.size(30.dp, 40.dp).fitClick(PressStyle.Scale, role = Role.Button) { changeTime("") },
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Close, "清除这一餐的时刻", Modifier.size(21.dp)
+                    .background(Tint, CircleShape).padding(4.5.dp), tint = Muted)
+            }
+        }
+        if (!small) Spacer(Modifier.weight(1f))
         Icon(Icons.Rounded.Close, "关闭", Modifier.size(34.dp).fitClick(PressStyle.Scale, role = Role.Button,
             onClick = dismiss).clip(CircleShape).background(Tint).padding(7.dp), tint = Ink)
     }
 }
 
 @Composable
+internal fun MealPhotoGrid(
+    photos: List<Obj>,
+    onOpen: (Long) -> Unit,
+    onAdd: () -> Unit,
+    thumbnail: @Composable (Long) -> Unit
+) {
+    if (photos.isEmpty()) {
+        MealPhotoButton(onAdd)
+        return
+    }
+    val gap = 6.dp
+    val radius = 17.dp
+    // 加号占最后一格。末行保留空列，让每一张照片和加号始终等宽。
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+        for (start in 0..photos.size step 4) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                repeat(4) { column ->
+                    val index = start + column
+                    val square = Modifier.weight(1f).aspectRatio(1f)
+                    when {
+                        index < photos.size -> {
+                            val photo = photos[index]
+                            val id = photo.getLong("id")
+                            key(id) {
+                                Box(square.fitClick(PressStyle.Card, role = Role.Button) { onOpen(id) }
+                                    .semantics { contentDescription = "查看餐照 ${index + 1}" }
+                                    .clip(RoundedCornerShape(radius)).background(Tint),
+                                    contentAlignment = Alignment.BottomStart) {
+                                    thumbnail(id)
+                                    if (photo.optBoolean("motion")) {
+                                        Label("实况", Modifier.padding(6.dp).background(Surface, CircleShape)
+                                            .padding(horizontal = 5.dp, vertical = 1.dp), size = 10)
+                                    }
+                                }
+                            }
+                        }
+                        index == photos.size -> Box(
+                            square.fitClick(PressStyle.Card, role = Role.Button, onClick = onAdd)
+                                .semantics { contentDescription = "再加几张照片" }.mealPhotoOutline(radius),
+                            contentAlignment = Alignment.Center
+                        ) { MealPlus(Modifier.size(12.dp), Muted, 1.5.dp) }
+                        else -> Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun Modifier.mealPhotoOutline(rounding: Dp) =
+    clip(RoundedCornerShape(rounding)).drawWithCache {
+        val radius = CornerRadius(rounding.toPx())
+        val stroke = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(
+            floatArrayOf(2.dp.toPx(), 1.5.dp.toPx())))
+        onDrawBehind { drawRoundRect(CountDash, cornerRadius = radius, style = stroke) }
+    }
+
+@Composable
 internal fun MealPhotoButton(pick: () -> Unit) {
     Box(Modifier.fillMaxWidth().fitClick(PressStyle.Card, role = Role.Button, onClick = pick)
-        .clip(RoundedCornerShape(24.dp)).drawWithCache {
-        val radius = CornerRadius(24.dp.toPx())
-        val stroke = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(
-            floatArrayOf(2.dp.toPx(), 1.5.dp.toPx())))
-        onDrawBehind { drawRoundRect(Muted.copy(alpha = .35f), cornerRadius = radius, style = stroke) }
-    }.heightIn(min = 60.dp),
+        .mealPhotoOutline(24.dp).heightIn(min = 60.dp),
         contentAlignment = Alignment.Center) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MealPlus(Modifier.size(12.dp), Muted, 1.5.dp)
