@@ -56,6 +56,45 @@ class HomeUiTest {
         ui.onNodeWithText("记体重").assertIsDisplayed().assertHasClickAction()
     }
 
+    @Test fun countCardKeepsTheActionSeparateFromLongSummariesAndFlagsPendingRecords() {
+        val food = CountFood(json("name" to "原味豆乳"), unit = "瓶", piece = 250.0)
+        var draft by mutableStateOf(Eating("2026-12-29", "08:00", "breakfast"))
+        var opened = 0
+        ui.setContent {
+            FitTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.35f)) {
+                    Column(Modifier.width(280.dp)) {
+                        CountResumeCard(draft) { opened++ }
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("继续数").assertDoesNotExist()
+        ui.runOnIdle { draft = draft.copy(foods = listOf(food)) }
+        textLayout("还没开始数")
+        ui.onNodeWithText("边吃边数 · 早餐").assertHasClickAction().performClick()
+        val second = CountFood(json("name" to "糙米燕麦香蕉酸奶杯"), count = 2, unit = "杯")
+        ui.runOnIdle {
+            assertEquals(1, opened)
+            draft = draft.copy(foods = listOf(food.copy(count = 3), second))
+        }
+        val summary = "原味豆乳 3 瓶 · 糙米燕麦香蕉酸奶杯 2 杯"
+        val node = ui.onNodeWithText(summary, useUnmergedTree = true).assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertTrue(layouts.single().isLineEllipsized(0))
+        assertEquals(1, textLayout("继续数").lineCount)
+        ui.onNodeWithText("继续数").performClick()
+        ui.runOnIdle {
+            assertEquals(2, opened)
+            draft = draft.copy(pending = true)
+        }
+        ui.onNodeWithText("继续数").assertDoesNotExist()
+        ui.onNodeWithText("记录待核对").assertIsDisplayed()
+        ui.onNodeWithText("去核对").assertHasClickAction()
+    }
+
     @Test fun startPlanListSeparatesDetailsAndKeepsLastChoiceReachable() {
         val plans = (1..6).map { json("name" to "力量训练 $it", "exerciseCount" to it) }
         val today = plans[2]

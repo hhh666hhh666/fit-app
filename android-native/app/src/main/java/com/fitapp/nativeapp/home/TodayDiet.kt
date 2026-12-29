@@ -1,6 +1,10 @@
 package com.fitapp.nativeapp
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -15,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -133,13 +136,16 @@ private fun Shortcuts(app: FitApp, roomyOverview: Boolean, onClick: (String) -> 
                     } else {
                         val (key,label)=choices[index]
                         val tint = if (key == "bowel") 6 else index
-                        val background = if (key == "count") Carb.copy(alpha = .21f).compositeOver(Surface) else MealTints[tint]
-                        val ink = if (key == "count") Carb.copy(alpha = .45f).compositeOver(FrostShadow) else MealInks[tint]
+                        val background = if (key == "count") CountIconTint else MealTints[tint]
+                        val ink = if (key == "count") CountIconInk else MealInks[tint]
+                        val source = remember { MutableInteractionSource() }
                         val press=if(key in mealNames) Modifier.combinedClickable(
+                            interactionSource = source, indication = null,
                             onLongClickLabel="边吃边数",onLongClick={ app.go("eat-count",arg=key) },onClick={ onClick(key) }
-                        ) else Modifier.clickable { onClick(key) }
+                        ) else Modifier.clickable(source, indication = null) { onClick(key) }
                         Column(Modifier.weight(1f).then(press),Arrangement.spacedBy(5.dp),Alignment.CenterHorizontally) {
-                            Box(Modifier.size(46.dp).background(background,RoundedCornerShape(14.dp)),
+                            Box(Modifier.size(46.dp).pressFeedback(source, shrink = true)
+                                .background(background, RoundedCornerShape(16.dp)),
                                 contentAlignment=Alignment.Center) {
                                 FitIcon(icons[index],ink,Modifier.size(22.dp))
                             }
@@ -154,12 +160,13 @@ private fun Shortcuts(app: FitApp, roomyOverview: Boolean, onClick: (String) -> 
     Row(Modifier.fillMaxWidth(),Arrangement.Center) {
         repeat(2) { i ->
             val active=state.currentPage==i
+            val width by animateDpAsState(if (active) 14.dp else 6.dp, tween(150, easing = TabEase), label = "入口指示宽度")
+            val color by animateColorAsState(if (active) Muted else LineColor, tween(150, easing = TabEase), label = "入口指示颜色")
             Box(Modifier.semantics { contentDescription="第 ${i+1} 页入口" }
                 .clickable { scope.launch { state.animateScrollToPage(i) } }
                 .padding(start = 4.dp, end = 4.dp, top = if (roomyOverview) 11.dp else 6.dp,
                     bottom = if (roomyOverview) 1.dp else 6.dp)) {
-                Box(Modifier.height(6.dp).width(if(active)14.dp else 6.dp)
-                    .background(if(active)Muted else LineColor,CircleShape))
+                Box(Modifier.height(6.dp).width(width).background(color, CircleShape))
             }
         }
     }
