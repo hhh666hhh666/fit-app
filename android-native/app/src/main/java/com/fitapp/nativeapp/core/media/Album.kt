@@ -3,8 +3,9 @@ package com.fitapp.nativeapp
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,8 +41,6 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -50,7 +49,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.exifinterface.media.ExifInterface
-import coil.compose.AsyncImage
 import kotlinx.coroutines.*
 import java.io.File
 import kotlin.math.abs
@@ -163,8 +161,9 @@ fun Album(app: FitApp, d: Destination) {
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 line.forEach { item ->
                                     key(item.path) {
-                                        Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(12.dp))
-                                            .background(Surface).clickable { selected = item }) {
+                                        Box(Modifier.weight(1f).aspectRatio(1f)
+                                            .fitClick(press = PressStyle.Scale) { selected = item }
+                                            .clip(RoundedCornerShape(12.dp)).background(Surface)) {
                                             Photo(app, item.path + "/thumb", Modifier.fillMaxSize())
                                             if (item.motion) PhotoBadge("◎ 实况", Modifier.align(Alignment.TopStart))
                                             AlbumMealBadge(item.meal, Modifier.align(Alignment.BottomStart))
@@ -275,8 +274,8 @@ internal fun ViewerAction(
     text: String, icon: ImageVector? = null, enabled: Boolean = true, action: () -> Unit
 ) {
     Box(Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+        .fitClick(press = PressStyle.Scale, enabled = enabled, role = Role.Button, onClick = action)
         .clip(CircleShape).background(ViewerControl)
-        .clickable(enabled = enabled, role = Role.Button, onClick = action)
         .padding(horizontal = if (icon == null) 13.dp else 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center) {
         val ink = if (enabled) ViewerInk else ViewerInk.copy(alpha = .72f)
@@ -317,7 +316,12 @@ internal fun AlbumViewport(
         content()
         // Media3 1.4 的进度条触控区高 48 dp，距底部 52 dp。留出整个触控区和 8 dp 间隔。
         val controlsInset = if (playback) 108.dp else 12.dp
-        Column(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = controlsInset),
+        // 开始播放时立刻让出时间轴。停止播放后，工具栏从当前高度滑回。
+        val enabled = LocalMotionEnabled.current
+        val lifted = animateFloatAsState(if (playback) 1f else 0f,
+            if (enabled && !playback) tween(FitMotion.State, easing = TabEase) else snap(), label = "相册工具栏")
+        Column(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = controlsInset)
+            .graphicsLayer { translationY = if (!playback && enabled) -(108.dp - controlsInset).toPx() * lifted.value else 0f },
             horizontalAlignment = Alignment.CenterHorizontally, content = controls)
     }
 }
@@ -482,7 +486,7 @@ internal fun AlbumViewer(
             playback && local != null && video != null ->
                 AlbumPlayer(app, epoch, local.file, video.clip, muted, ::stop, { playback },
                     index > 0, index < size - 1, move)
-            local != null -> Zoomable(app, local.file, move, close)
+            local != null -> Zoomable(app, local.file, move, close, index > 0, index < size - 1)
             failure -> {
                 RemoteImage(app, row.path + "/thumb", Modifier.fillMaxSize(), fit = true)
                 Box(Modifier.align(Alignment.Center)) {
@@ -536,75 +540,6 @@ internal fun photoCenterShift(width: Float, height: Float, image: Size, topInset
     if (image.width <= 0f || image.height <= 0f) return 0f
     val fittedHeight = minOf(height, width * image.height / image.width)
     return -minOf(topInset, (height - fittedHeight * scale).coerceAtLeast(0f)) / 2f
-}
-
-@Composable
-internal fun Zoomable(app: FitApp, file: File, move: (Int) -> Unit, close: () -> Unit) {
-    val status = WindowInsets.statusBars
-    val inViewer = LocalViewerVisible.current != null
-    var imageSize by remember(file) { mutableStateOf(Size.Zero) }
-    var scale by remember(file) { mutableFloatStateOf(1f) }
-    var offset by remember(file) { mutableStateOf(Offset.Zero) }
-    var drag by remember(file) { mutableFloatStateOf(0f) }
-    val displacement by animateFloatAsState(drag, label = "照片位移")
-    val navigate by rememberUpdatedState(move)
-    val dismiss by rememberUpdatedState(close)
-    var invalid by remember(file) { mutableStateOf(false) }
-    if (invalid) {
-        Label("图片无法解码，可尝试保存原件", color = Surface)
-        return
-    }
-    AsyncImage(model = file, contentDescription = "照片", imageLoader = app.images, contentScale = ContentScale.Fit,
-        onSuccess = { state ->
-            val drawable = state.result.drawable
-            imageSize = Size(drawable.intrinsicWidth.toFloat(), drawable.intrinsicHeight.toFloat())
-        },
-        onError = { invalid = true }, modifier = Modifier.fillMaxSize()
-            .pointerInput(file) {
-                detectTapGestures(onDoubleTap = {
-                    scale = if (scale == 1f) 2.5f else 1f
-                    offset = Offset.Zero
-                })
-            }
-            .pointerInput(file) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    var motion = Offset.Zero
-                    var zooming = scale > 1
-                    do {
-                        val event = awaitPointerEvent()
-                        val pan = event.calculatePan()
-                        motion += pan
-                        zooming = zooming || event.changes.size > 1
-                        if (zooming) {
-                            val next = (scale * event.calculateZoom()).coerceIn(1f, 4f)
-                            val center = Offset(size.width / 2f, size.height / 2f)
-                            val origin = event.calculateCentroid(useCurrent = false)
-                            if (origin != Offset.Unspecified) {
-                                val moved = (offset + center - origin) * (next / scale) + origin - center + pan
-                                val limit = photoPanLimit(size.width, size.height, imageSize, next)
-                                offset = Offset(moved.x.coerceIn(-limit.x, limit.x), moved.y.coerceIn(-limit.y, limit.y))
-                            }
-                            scale = next
-                        } else drag = if (abs(motion.x) > abs(motion.y)) motion.x * 0.6f else 0f
-                        if (motion.getDistance() > viewConfiguration.touchSlop || event.changes.size > 1)
-                            event.changes.forEach { it.consume() }
-                    } while (event.changes.any { it.pressed })
-                    drag = 0f
-                    if (!zooming && abs(motion.x) > 60.dp.toPx() && abs(motion.x) > abs(motion.y))
-                        navigate(if (motion.x > 0) -1 else 1)
-                    else if (!zooming && abs(motion.y) > 90.dp.toPx() && abs(motion.y) > abs(motion.x)) dismiss()
-                }
-            }
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                val limit = photoPanLimit(size.width.toInt(), size.height.toInt(), imageSize, scale)
-                translationX = offset.x.coerceIn(-limit.x, limit.x) + displacement
-                val top = if (inViewer) status.getTop(this).toFloat() else 0f
-                translationY = offset.y.coerceIn(-limit.y, limit.y) +
-                    photoCenterShift(size.width, size.height, imageSize, top, scale)
-            })
 }
 
 @Composable
@@ -665,7 +600,7 @@ internal val AlbumToolClearance = 86.dp
 
 @Composable
 internal fun AlbumDetailsPanel(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Sheet("照片详情", close, compactClose = true, topClearance = AlbumToolClearance, content = content)
+    Sheet("照片详情", close, compactClose = true, slideClose = true, topClearance = AlbumToolClearance, content = content)
 }
 
 private fun photoBytes(bytes: Long): String = when {
