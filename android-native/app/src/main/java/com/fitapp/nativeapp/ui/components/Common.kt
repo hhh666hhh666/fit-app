@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class,androidx.compose.material.ExperimentalMaterialApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package com.fitapp.nativeapp
 
@@ -33,7 +33,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.saveable.Saver
 
@@ -44,11 +43,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.pullrefresh.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import kotlinx.coroutines.delay
 
 @Composable fun Label(text:String,modifier:Modifier=Modifier,size:Int=15,color:Color=Ink,bold:Boolean=false) =
     Text(text, modifier, color, style = FitType.body, fontSize = size.sp,
@@ -284,19 +281,6 @@ internal fun LibrarySearch(query: String, hint: String, softHint: Boolean, iconG
                 overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             inner()
         }})
-}
-
-@Composable fun Refreshable(app:FitApp,content:@Composable ()->Unit) {
-    var refreshing by remember { mutableStateOf(false) }
-    val scope=rememberCoroutineScope()
-    val state=rememberPullRefreshState(refreshing,{
-        refreshing=true; app.refresh()
-        scope.launch { delay(650); refreshing=false }
-    })
-    Box(Modifier.fillMaxSize().pullRefresh(state)) {
-        content()
-        PullRefreshIndicator(refreshing,state,Modifier.align(Alignment.TopCenter),backgroundColor=Surface,contentColor=Accent)
-    }
 }
 
 // A form may be created only after its data loads. Register its primary action

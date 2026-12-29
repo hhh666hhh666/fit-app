@@ -10,10 +10,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.material.ExperimentalMaterialApi
-import androidx.compose.material.pullrefresh.PullRefreshIndicator
-import androidx.compose.material.pullrefresh.pullRefresh
-import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -213,20 +209,16 @@ fun Album(app: FitApp, d: Destination) {
 }
 
 // 沿用相册自己的首屏请求，避免刷新照片时清掉其他页面的缓存。读屏也可直接刷新。
-@OptIn(ExperimentalMaterialApi::class)
 @Composable
 internal fun AlbumGrid(
     grid: LazyListState, loading: Boolean, refreshing: Boolean, refresh: () -> Unit,
     content: LazyListScope.() -> Unit
 ) {
-    val pull = rememberPullRefreshState(refreshing, { if (!loading) refresh() })
-    Box(Modifier.fillMaxSize().pullRefresh(pull, enabled = !loading)) {
+    PullRefreshBox(refreshing, enabled = !loading, onRefresh = { if (!loading) refresh() }) {
         LazyColumn(state = grid, modifier = Modifier.fillMaxSize().semantics {
             if (!loading) customActions = listOf(CustomAccessibilityAction("刷新照片") { refresh(); true })
         }, contentPadding = PaddingValues(start = PageGutter, end = PageGutter, bottom = 30.dp),
             content = content)
-        PullRefreshIndicator(refreshing, pull, Modifier.align(Alignment.TopCenter),
-            backgroundColor = Surface, contentColor = Accent)
     }
 }
 

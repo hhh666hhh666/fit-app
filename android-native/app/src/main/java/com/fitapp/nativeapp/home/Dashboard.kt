@@ -1,7 +1,6 @@
 package com.fitapp.nativeapp
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import java.time.LocalDate
@@ -64,7 +63,7 @@ internal fun Dashboard.Feedback() {
     if(failures.isNotEmpty()) Line {
         Label("部分数据暂未更新",Modifier.weight(1f),13,Danger)
         Chip("重试") { attempt++ }
-    } else if(loading.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent,trackColor=Wash)
+    }
 }
 
 internal fun byteLabel(bytes:Long?):String {

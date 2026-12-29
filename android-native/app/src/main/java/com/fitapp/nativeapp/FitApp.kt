@@ -56,6 +56,9 @@ class FitApp(val context:Context) {
         private set
     var revision by mutableIntStateOf(0)
         private set
+    internal var pullRevision by mutableIntStateOf(-1)
+        private set
+    private var pullReads: MutableIntState? = null
     var day by mutableStateOf(LocalDate.now())
         private set
     var report by mutableStateOf<String?>(null)
@@ -125,6 +128,8 @@ class FitApp(val context:Context) {
     }
     private fun reset() {
         epoch++
+        pullRevision = -1
+        pullReads = null
         scope.cancel()
         scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         clearDiaryMemory()
@@ -162,6 +167,26 @@ class FitApp(val context:Context) {
         cache.clear(); inflight.clear(); revision++
         val account=owner
         scope.launch { writes.withLock { records.expire(account) } }
+    }
+    // Only user-initiated refreshes may retain the previous read-only snapshot.
+    // Writes and changes of account must never re-use it.
+    internal suspend fun refreshFromPull() {
+        val reads = mutableIntStateOf(0)
+        pullReads = reads
+        refresh()
+        val version = revision
+        pullRevision = version
+        try {
+            // Give the new composition and dependent loaders time to register.
+            withFrameNanos { }
+            do {
+                withFrameNanos { }
+                snapshotFlow { version != revision || reads.intValue == 0 }.first { it }
+                withFrameNanos { }
+            } while (version == revision && reads.intValue != 0)
+        } finally {
+            if (pullReads === reads) pullReads = null
+        }
     }
     fun pref(key:String,default:String="")=prefs["$owner/$key"] ?: default
     fun setPref(key:String,value:String) {
@@ -251,6 +276,12 @@ class FitApp(val context:Context) {
     internal suspend fun actionSettings() = request("GET","/settings") as Obj
 
     suspend fun get(path:String):Any? {
+        val reads = pullReads?.takeIf { revision == pullRevision } ?: return read(path)
+        reads.intValue++
+        return try { read(path) } finally { reads.intValue-- }
+    }
+
+    private suspend fun read(path:String):Any? {
         if(path !in cachedRoutes) return request("GET",path)
         val key="cache:${BuildConfig.VERSION_CODE}:$day:$path"
         if (cache.containsKey(key)) return cache[key]

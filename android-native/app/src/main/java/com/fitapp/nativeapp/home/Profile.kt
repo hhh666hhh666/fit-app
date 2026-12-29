@@ -29,7 +29,6 @@ internal fun profileStatDetail(failed: Boolean, hasData: Boolean, valueText: Str
 private class ProfileRead<T : Any>(
     val data: T?,
     val failed: Boolean,
-    val loading: Boolean,
     val retry: () -> Unit
 )
 
@@ -42,7 +41,7 @@ private fun <T : Any> rememberProfileRead(
     // Isolate the retry counter for this row while retaining dashboard cancellation and account guards.
     val state = dashboard(app)
     val data = state.read(app, key, loader)
-    return ProfileRead(data, key in state.failures, key in state.loading) { state.attempt++ }
+    return ProfileRead(data, key in state.failures) { state.attempt++ }
 }
 
 @Composable
@@ -59,8 +58,6 @@ fun Profile(app:FitApp) {
     val storage=rememberProfileRead(app,"storage") { app.get("/diet/storage") as Obj }
     val usage=rememberProfileRead(app,"usage") { app.get("/food-recognition/usage") as Obj }
     val token=rememberProfileRead(app,"token") { app.get("/agent/token") as Obj }
-    val anyLoading = listOf(account, totals, plans, slots, exercises, foods, body, storage, usage, token)
-        .any { it.loading }
     val jin=app.pref("weightUnit","jin")=="jin"
     val weight=displayMass(body.data.orEmpty(),jin)
     val used=storage.data?.optLong("photoBytes")
@@ -72,7 +69,6 @@ fun Profile(app:FitApp) {
             .padding(horizontal=PageGutter,vertical=24.dp),Arrangement.spacedBy(14.dp)) {
             ProfileHeader(app,account.data)
             if (account.failed) ProfileItemRetry(account.data != null, account.retry)
-            if (anyLoading) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent,trackColor=Wash)
             Glass {
                 ProfileTotals(totals.data.countLabel("count"), volumeLabel(totals.data?.optDouble("totalVolume")))
                 if (totals.failed) ProfileItemRetry(totals.data != null, totals.retry)

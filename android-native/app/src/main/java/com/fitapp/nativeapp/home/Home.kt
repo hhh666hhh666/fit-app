@@ -52,7 +52,7 @@ fun Home(app:FitApp) {
             val roomyClassic = !overview && maxHeight >= 675.dp && maxWidth >= 360.dp
             // 约束已扣除系统栏和底栏。宽裕的概览先按常规留白排版；长标题、进行中的计数等
             // 若挤到训练摘要的前两行，只在本次布局收紧一次，避免反复改变卡片高度。
-            var crowded by remember(constraints, LocalDensity.current.fontScale, overview, app.revision, detail) {
+            var crowded by remember(constraints, LocalDensity.current.fontScale, overview, day, latest?.optLong("id"), detail?.arr("blocks")?.length()) {
                 mutableStateOf(false)
             }
             val roomyOverview = overview && !tight && !compactForm() && !crowded
@@ -84,7 +84,7 @@ fun Home(app:FitApp) {
                         }
                         LastSession(latest,detail,room,overview,tight,padding,
                             onCrowded = if (roomyOverview && measuredTop > 0 && state.loading.isEmpty()) {
-                                // 加载条刚撤下时，先等上方卡片的高度同步再决定是否收紧。
+                                // 各卡片读完后再决定是否收紧。同一条记录刷新不应切回宽松布局。
                                 { if (before == measuredTop) crowded = true }
                             } else null)
                     }
