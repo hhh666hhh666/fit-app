@@ -513,13 +513,13 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
 @Composable fun Sheet(
     title: String, onDismiss: () -> Unit, footer: (@Composable () -> Unit)? = null,
     header: (@Composable RowScope.() -> Unit)? = null, compactClose: Boolean = false,
-    topClearance: Dp = 0.dp,
+    topClearance: Dp = 0.dp, horizontalPadding: Dp = PageGutter, containerColor: Color = CanvasBottom,
     content: @Composable ColumnScope.() -> Unit
 ) {
     ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
         modifier = Modifier.limitSheetHeight(WindowInsets.safeDrawing, topClearance),
         windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-        shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=CanvasBottom,scrimColor=Ink.copy(alpha=.32f),
+        shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=containerColor,scrimColor=Ink.copy(alpha=.32f),
         dragHandle = {
             Box(Modifier.padding(vertical = 9.dp).size(38.dp, 4.dp)
                 .background(if (compactClose) SheetGrip else Tint, CircleShape))
@@ -531,7 +531,7 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
             else -> .93f
         }
         Column(Modifier.fillMaxWidth().heightIn(max=limit).navigationBarsPadding().imePadding()
-            .padding(horizontal=PageGutter)) {
+            .padding(horizontal=horizontalPadding)) {
             Line(Modifier.fillMaxWidth()) {
                 if (header == null) Label(title, Modifier.weight(1f), 20, bold = true) else header()
                 if (compactClose) {

@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -65,8 +66,14 @@ internal fun FoodLabelRecognition(app: FitApp, group: String, prompt: Boolean, d
     }
     if (prompt) {
         var hint by rememberSaveable { mutableStateOf("") }
-        Sheet("拍营养成分表", dismiss, compactClose = true) {
-            Label("拍包装上的营养成分表，识别后在确认页核对", color = Muted, size = 13)
+        val title = "拍营养成分表"
+        Sheet(title, dismiss, compactClose = true, horizontalPadding = 14.dp,
+            containerColor = NutritionSheetSurface, header = {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Label(title, size = 20, bold = true)
+                    Label("拍包装上的营养成分表，识别后在确认页核对", color = Muted, size = 13)
+                }
+            }) {
             RecognitionPrompt(
                 hint, { hint = it }, previous, enabled = true, ready = !app.queued(group),
                 cancel = dismiss, recognize = {
@@ -74,7 +81,7 @@ internal fun FoodLabelRecognition(app: FitApp, group: String, prompt: Boolean, d
                     dismiss()
                     pick()
                 }, notify = app::toast,
-                placeholder = "如：表是按每份印的，一份 30g；这是无糖版"
+                nutritionLabel = true
             )
         }
     }
@@ -120,7 +127,7 @@ internal fun MealPrompt(
     notify: (String) -> Unit
 ) {
     RecognitionPrompt(hint, change, previous, enabled, ready, cancel, recognize, notify,
-        placeholder = "如：这是半份；用的橄榄油；米饭只吃了一半")
+        nutritionLabel = false)
     Label("可估算饭菜或读取营养表。照片将上传识别，结果需自行核对。", size = 12, color = Muted)
 }
 
@@ -128,7 +135,7 @@ internal fun MealPrompt(
 private fun RecognitionPrompt(
     hint: String, change: (String) -> Unit, previous: List<String>,
     enabled: Boolean, ready: Boolean, cancel: () -> Unit, recognize: () -> Unit,
-    notify: (String) -> Unit, placeholder: String
+    notify: (String) -> Unit, nutritionLabel: Boolean
 ) {
     var preview by remember { mutableStateOf<String?>(null) }
     fun append(item: String) {
@@ -141,18 +148,23 @@ private fun RecognitionPrompt(
     }
     Text("给 AI 一点提示（选填）", style = FitType.itemTitle, color = Ink)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val shape = RoundedCornerShape(10.dp)
-        val style = FitType.body.copy(fontSize = 14.5.sp, color = Ink)
+        val placeholder = if (nutritionLabel) "如：表是按每份印的，一份 30g；这是无糖版"
+            else "如：这是半份；用的橄榄油；米饭只吃了一半"
+        val shape = if (nutritionLabel) FormRound else RoundedCornerShape(10.dp)
+        // 营养表的留白放进 decorationBox，让点击框内边缘也能聚焦。
+        val field = if (nutritionLabel) Modifier.heightIn(min = 66.dp) else Modifier
+        val inset = Modifier.padding(horizontal = if (nutritionLabel) 14.dp else 13.dp, vertical = 11.dp)
+        val style = FitType.body.copy(fontSize = if (nutritionLabel) 14.sp else 14.5.sp, color = Ink)
         BasicTextField(
             hint, { if (it.length <= MealHintLimit) change(it) else notify("提示最多 500 字") },
-            Modifier.fillMaxWidth().background(Surface, shape).border(.5.dp, Tint, shape)
-                .padding(horizontal = 13.dp, vertical = 11.dp),
-            enabled = ready, minLines = 3, maxLines = 6, cursorBrush = SolidColor(Accent),
+            field.fillMaxWidth().background(Surface, shape).border(.5.dp, Tint, shape)
+                .then(if (nutritionLabel) Modifier else inset),
+            enabled = ready, minLines = if (nutritionLabel) 2 else 3, maxLines = 6, cursorBrush = SolidColor(Accent),
             textStyle = style,
             decorationBox = { input ->
-                Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().then(if (nutritionLabel) inset else Modifier)) {
                     if (hint.isEmpty()) Text(placeholder,
-                        style = style, color = Muted.copy(alpha = .78f))
+                        style = style, color = if (nutritionLabel) NutritionSheetHint else Muted.copy(alpha = .78f))
                     input()
                 }
             }
@@ -164,17 +176,10 @@ private fun RecognitionPrompt(
                 Chip(brief) { if (long) preview = item else append(item) }
             }
         }
-        val height = if (compactForm()) Modifier.height(IntrinsicSize.Min) else Modifier.height(48.dp)
-        Line(Modifier.fillMaxWidth().then(height)) {
-            Box(Modifier.weight(1f).fillMaxHeight().mealCapsule(FloatFrost)
-                .clickable(enabled = enabled, role = Role.Button, onClick = cancel)
-                .padding(horizontal = 8.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-                Label("取消", color = Ink.copy(alpha = .87f), bold = true)
-            }
-            val glow = if (ready) Modifier.shadow(4.dp, CircleShape, clip = false,
-                ambientColor = Deep, spotColor = Accent) else Modifier
-            Action("拍照识别", Modifier.weight(1f).fillMaxHeight().then(glow)
-                .semantics { onClick(label = "拍照或选图识别", action = null) }, ready, recognize)
+        if (nutritionLabel) {
+            NutritionSheetActions(enabled, ready, cancel, recognize)
+        } else {
+            MealRecognitionActions(enabled, ready, cancel, recognize)
         }
     }
     preview?.let { item ->
@@ -182,5 +187,43 @@ private fun RecognitionPrompt(
             Label(item)
             Action("追加到提示", Modifier.fillMaxWidth(), ready) { append(item); preview = null }
         }
+    }
+}
+
+@Composable
+private fun NutritionSheetActions(enabled: Boolean, ready: Boolean, cancel: () -> Unit, recognize: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp).height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val button = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
+        val inset = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+        Box(button.fitClick(PressStyle.Scale, enabled, role = Role.Button, onClick = cancel)
+            .shadow(1.dp, CircleShape, ambientColor = FrostShadow, spotColor = FrostShadow)
+            .background(Surface, CircleShape).border(.7.dp, Tint, CircleShape).then(inset),
+            contentAlignment = Alignment.Center) {
+            Label("取消", size = 16)
+        }
+        Box(button.fitClick(PressStyle.Scale, ready, "拍照或选图识别", Role.Button, recognize)
+            .alpha(if (ready) 1f else .48f)
+            .shadow(if (ready) 5.dp else 0.dp, CircleShape, ambientColor = Accent, spotColor = Accent)
+            .background(NutritionSheetAction, CircleShape).then(inset),
+            contentAlignment = Alignment.Center) {
+            Label("拍照识别", size = 16, color = Surface)
+        }
+    }
+}
+
+@Composable
+private fun MealRecognitionActions(enabled: Boolean, ready: Boolean, cancel: () -> Unit, recognize: () -> Unit) {
+    val height = if (compactForm()) Modifier.height(IntrinsicSize.Min) else Modifier.height(48.dp)
+    Line(Modifier.fillMaxWidth().then(height)) {
+        Box(Modifier.weight(1f).fillMaxHeight().mealCapsule(FloatFrost)
+            .clickable(enabled = enabled, role = Role.Button, onClick = cancel)
+            .padding(horizontal = 8.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+            Label("取消", color = Ink.copy(alpha = .87f), bold = true)
+        }
+        val glow = if (ready) Modifier.shadow(4.dp, CircleShape, clip = false,
+            ambientColor = Deep, spotColor = Accent) else Modifier
+        Action("拍照识别", Modifier.weight(1f).fillMaxHeight().then(glow)
+            .semantics { onClick(label = "拍照或选图识别", action = null) }, ready, recognize)
     }
 }

@@ -2,6 +2,7 @@ package com.fitapp.nativeapp
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,21 +33,40 @@ class FoodRecognitionSheetTest : LocalAccountFixture() {
     }
 
     @Test fun hintSheetAndPhotoSourceCancelKeepLibraryAndQuery() = fixture {
-        main { go("foods") }
+        main {
+            check(Arr(pref("recognitionHints", "[]")).length() == 0)
+            go("foods")
+        }
         waitForLabel("拍照识别")
         ui.onNode(hasSetTextAction()).performTextReplacement("豆乳")
         openPrompt()
-        ui.onNodeWithText("拍包装上的营养成分表，识别后在确认页核对").assertIsDisplayed()
+        val title = ui.onNodeWithText("拍营养成分表").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val sub = ui.onNodeWithText("拍包装上的营养成分表，识别后在确认页核对")
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("标题与说明应紧邻且不重叠", sub.top - title.bottom in 0.dp..8.dp)
         ui.onNodeWithText("给 AI 一点提示（选填）").assertExists()
         ui.onNodeWithText("照片将发送给识别服务，结果需自行核对。").assertDoesNotExist()
-        val field = ui.onNode(hasSetTextAction() and inSheet)
-        val cancel = ui.onNode(hasText("取消") and inSheet)
-        val submit = ui.onNode(hasText("拍照识别") and inSheet)
+        // 在输入和滚动前按外框测量，避免把文字的内边距算进控件间距。
+        val field = ui.onNode(hasSetTextAction() and inSheet).assertIsDisplayed().assertIsEnabled().assertIsNotFocused()
+        val cancel = ui.onNode(hasText("取消") and inSheet).assertIsDisplayed().assertIsEnabled()
+        val submit = ui.onNode(hasText("拍照识别") and inSheet).assertIsDisplayed().assertIsEnabled()
+        val box = field.getUnclippedBoundsInRoot()
         val left = cancel.getUnclippedBoundsInRoot()
         val right = submit.getUnclippedBoundsInRoot()
         assertEquals(left.width.value, right.width.value, 1f)
         assertTrue(left.right <= right.left)
         assertTrue(field.getUnclippedBoundsInRoot().width >= left.width + right.width - 30.dp)
+        with(ui.density) {
+            assertTrue(left.height.roundToPx() >= 48.dp.roundToPx() && right.height.roundToPx() >= 48.dp.roundToPx())
+        }
+        assertEquals(left.top.value, right.top.value, 1f)
+        assertEquals(left.height.value, right.height.value, 1f)
+        assertEquals(12f, (right.left - left.right).value, 1f)
+        assertEquals(box.left.value, left.left.value, 1f)
+        assertEquals(box.right.value, right.right.value, 1f)
+        assertEquals(20f, (left.top - box.bottom).value, 2f)
+        field.performTouchInput { click(centerLeft + androidx.compose.ui.geometry.Offset(5.dp.toPx(), 0f)) }
+        field.assertIsFocused()
         field.performTextReplacement("每份 30g\n无糖版")
         field.assertTextContains("每份 30g\n无糖版")
         cancel.performScrollTo().performClick()
