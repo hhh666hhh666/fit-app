@@ -22,13 +22,35 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private const val RecognizedFood = "recognize:"
+
+internal fun FitApp.openRecognizedFood(owner: Destination, result: Obj) {
+    // 从列表离开到旧页面真正释放之间还有过渡帧，迟到的结果不能盖住新页面。
+    if (owner.route != "foods" || stack.lastOrNull() != owner) return
+    val draft = result.optJSONObject("draft")
+    if (draft == null || draft.length() == 0) {
+        toast("未收到营养成分表草稿，请重新选图")
+        return
+    }
+    // 只随当前编辑页在内存中传递草稿和核对信息，不传图片地址、提示词或原始输出。
+    val data = json(
+        "draft" to draft, "missing" to result.arr("missing"), "uncertain" to result.arr("uncertain"),
+        "duplicateFoodId" to result.optLong("duplicateFoodId"), "duplicateFoodName" to result.str("duplicateFoodName")
+    )
+    go("food-edit", arg = RecognizedFood + data)
+}
+
 @Composable
 internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
     val copy = arg == "copy"
-    var hasDraft by rememberSaveable(id, arg) { mutableStateOf(false) }
-    val title = foodEditorTitle(id, arg, hasDraft)
+    val initialDraft = remember(id, arg) {
+        if (id <= 0 && arg.startsWith(RecognizedFood)) Obj(arg.removePrefix(RecognizedFood)) else null
+    }
+    var hasDraft by rememberSaveable(id, arg) { mutableStateOf(initialDraft != null) }
+    val title = foodEditorTitle(id, if (initialDraft != null) "recognize" else arg, hasDraft)
     Page(app, title) {
-        if (id <= 0) FoodForm(app, Obj(), false, recognizeFirst = arg == "recognize", onDraftLoaded = { hasDraft = true })
+        if (id <= 0) FoodForm(app, Obj(), false, recognizeFirst = arg == "recognize",
+            initialDraft = initialDraft, onDraftLoaded = { hasDraft = true })
         else NutritionLoad(app, id, request = { app.get("/foods/$id") as Obj }) { existing ->
             if (existing.optBoolean("preset") && !copy) Label("预置食物只能复制后修改")
             else FoodForm(app, existing, copy)
@@ -122,11 +144,15 @@ private fun FoodForm(
     existing: Obj,
     copy: Boolean,
     recognizeFirst: Boolean = false,
+    initialDraft: Obj? = null,
     onDraftLoaded: () -> Unit = {}
 ) {
     val existingId = existing.optLong("id")
     val creating = existingId == 0L || copy
-    var raw by rememberSaveable { mutableStateOf(Obj(existing.foodFields()).toString()) }
+    // 只在首次进入确认页时填入，返回此页或重建后优先恢复用户已经修改的内容。
+    var raw by rememberSaveable {
+        mutableStateOf(Obj((initialDraft?.obj("draft") ?: existing).foodFields()).toString())
+    }
     val fields = remember(raw) { Obj(raw).foodFieldsFromStrings() }
     var checkedFields by rememberSaveable { mutableStateOf(listOf<String>()) }
     fun edit(key: String, value: String) {
@@ -139,7 +165,7 @@ private fun FoodForm(
     var saving by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var review by rememberSaveable { mutableStateOf("") }
-    var draftRaw by rememberSaveable { mutableStateOf("") }
+    var draftRaw by rememberSaveable { mutableStateOf(initialDraft?.toString().orEmpty()) }
     var kj by rememberSaveable { mutableStateOf(false) }
     var kjValue by rememberSaveable { mutableStateOf("") }
     val draft = remember(draftRaw) { if (draftRaw.isBlank()) Obj() else Obj(draftRaw) }
@@ -217,7 +243,7 @@ private fun FoodForm(
                 if (recognizeFirst && !hasChanges && !hasHint && draftRaw.isEmpty() &&
                     suggest == null && !app.queued(aiGroup)) cancelRecognition()
             }) { _, _, response ->
-                if (!hasChanges && !copy) updateFromDraft(response) else suggest = response
+                if (!hasChanges && !copy && draftRaw.isEmpty()) updateFromDraft(response) else suggest = response
             }
             if (recognizeFirst && draftRaw.isEmpty() && !saving) {
                 Chip("取消并返回食物库") { if (hasChanges) discard = true else cancelRecognition() }

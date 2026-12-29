@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -19,7 +20,7 @@ import kotlinx.coroutines.ensureActive
 private const val FoodBatch = 100
 
 // 一个搜索条件、一次刷新对应一个独立的结果集。失败时保留已读行和请求偏移。
-private class FoodResults(val term: String) {
+private class FoodResults(val term: String, val revision: Int) {
     val rows = mutableStateListOf<Obj>()
     var total by mutableStateOf<Int?>(null)
     var error by mutableStateOf<String?>(null)
@@ -55,8 +56,21 @@ internal fun FoodCatalog(
     showCombos: () -> Unit, exchange: (String) -> Unit
 ) {
     val term = query.trim()
-    val result = remember(app, term, app.revision) { FoodResults(term) }
+    val revision = app.revision
+    val result = remember(app, app.epoch, term, revision) { FoodResults(term, revision) }
+    var previous by remember(app, app.epoch, term) { mutableStateOf<FoodResults?>(null) }
+    // Only a pull of this exact search can keep its previous frame while page zero loads.
+    val shown = previous?.takeIf {
+        app.pullRevision == revision && it.revision == revision - 1 &&
+            result.total == null && result.error == null
+    } ?: result
     val focus = LocalFocusManager.current
+    // 提示层和系统选图不依赖列表首行是否仍在可见区，刷新和滚动都不应销毁回调。
+    val group = remember { "food-label-${java.util.UUID.randomUUID()}" }
+    var prompt by rememberSaveable { mutableStateOf(false) }
+    val pending = app.uploads.firstOrNull { it.group == group && !it.success }
+    DisposableEffect(group) { onDispose { app.cancelUploads(group) } }
+    FoodLabelRecognition(app, group, prompt) { prompt = false }
     val dragging by list.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(dragging) { if (dragging) focus.clearFocus() }
     var retry by remember(result) { mutableIntStateOf(0) }
@@ -71,6 +85,8 @@ internal fun FoodCatalog(
             result.load(app)
             if (result.error != null) return@LaunchedEffect
         } while (restoring && result.more && result.rows.size < target + 20)
+        if (revision != app.revision) return@LaunchedEffect
+        previous = result
         firstLoad = false
         restoring = false
         // 串行观察真实可见的尾行。预取、滚回和重组均不能触发并发追加。
@@ -117,7 +133,19 @@ internal fun FoodCatalog(
                     }
                     LibrarySearch(query, "搜索食物", softHint = true, change = search)
                     Line {
-                        Chip("拍照识别", modifier = Modifier.weight(1f)) { app.go("food-edit", arg = "recognize") }
+                        val label = when {
+                            pending == null -> "拍照识别"
+                            pending.failure.isNotEmpty() -> "识别失败"
+                            else -> "识别中…"
+                        }
+                        Chip(label, modifier = Modifier.weight(1f)) {
+                            if (!app.queued(group)) {
+                                focus.clearFocus()
+                                prompt = true
+                            } else if (pending?.failure?.isNotEmpty() == true) {
+                                app.toast("请在上传队列中重试或移除任务")
+                            }
+                        }
                         Chip("导入 JSON", modifier = Modifier.weight(1f)) { exchange("导入") }
                         Chip("导出 JSON", modifier = Modifier.weight(1f)) { exchange("导出") }
                     }
@@ -126,7 +154,7 @@ internal fun FoodCatalog(
             item(key = "count") {
                 Column(card.background(Frost, RoundedCornerShape(topStart = 25.dp, topEnd = 25.dp))
                     .padding(horizontal = CardInset)) {
-                    val count = result.total
+                    val count = shown.total
                     Num(when {
                         count == null -> ""
                         term.isEmpty() -> "共 $count 种"
@@ -135,7 +163,7 @@ internal fun FoodCatalog(
                     HorizontalDivider(thickness = 0.dp, color = LineColor)
                 }
             }
-            itemsIndexed(result.rows, key = { _, food -> food.getLong("id") }, contentType = { _, _ -> "food" }) { i, food ->
+            itemsIndexed(shown.rows, key = { _, food -> food.getLong("id") }, contentType = { _, _ -> "food" }) { i, food ->
                 Column(card.background(Frost).padding(horizontal = CardInset)) {
                     if (i > 0) HorizontalDivider(thickness = 0.dp, color = LineColor)
                     FoodLibraryRow(app, food, term) { app.go("food-detail", food.getLong("id")) }

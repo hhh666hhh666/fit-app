@@ -19,19 +19,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun RecognitionPicker(
-    app: FitApp, group: String, meal: Boolean,
-    cancel: (() -> Unit)? = null, enabled: Boolean = true,
-    onPickCancelled: ((hasHint: Boolean) -> Unit)? = null,
-    recognized: (Uri, String, Obj) -> Unit
-) {
-    var hint by rememberSaveable { mutableStateOf("") }
+private fun recentHints(app: FitApp): List<String> {
     val stored = app.pref("recognitionHints", "[]")
-    val previous = remember(stored) {
+    return remember(stored) {
         runCatching { Arr(stored).texts().distinct().take(5) }.getOrDefault(emptyList())
     }
+}
+
+@Composable
+private fun rememberRecognitionLauncher(
+    app: FitApp, group: String, meal: Boolean, hint: String, previous: List<String>,
+    enabled: Boolean = true, onPickCancelled: ((hasHint: Boolean) -> Unit)? = null,
+    recognized: (Uri, String, Obj) -> Unit
+): () -> Unit {
     val freshCallback by rememberUpdatedState(recognized)
-    val pick = rememberPickImage(app) { uris ->
+    return rememberPickImage(app) { uris ->
         val source = uris.firstOrNull()
         if (source == null) {
             onPickCancelled?.invoke(hint.isNotBlank())
@@ -44,9 +46,50 @@ internal fun RecognitionPicker(
             app.upload(if (meal) "/food-recognition/meal" else "/food-recognition",
                 source, if (meal) "餐次识别" else "营养成分表", fields, group, true) {
                 if (it is Obj) freshCallback(source,message,it)
+                else app.toast("未收到识别结果，请重新选图")
             }
         }
     }
+}
+
+@Composable
+internal fun FoodLabelRecognition(app: FitApp, group: String, prompt: Boolean, dismiss: () -> Unit) {
+    val owner = remember(app) { app.stack.last() }
+    val previous = recentHints(app)
+    var submittedHint by rememberSaveable { mutableStateOf("") }
+    // 提示层在选图前收起。将启动器留在食物库，取消选图不产生空表单。
+    val pick = rememberRecognitionLauncher(app, group, false, submittedHint, previous,
+        onPickCancelled = { submittedHint = "" }) { _, _, result ->
+        submittedHint = ""
+        app.openRecognizedFood(owner, result)
+    }
+    if (prompt) {
+        var hint by rememberSaveable { mutableStateOf("") }
+        Sheet("拍营养成分表", dismiss, compactClose = true) {
+            Label("拍包装上的营养成分表，识别后在确认页核对", color = Muted, size = 13)
+            RecognitionPrompt(
+                hint, { hint = it }, previous, enabled = true, ready = !app.queued(group),
+                cancel = dismiss, recognize = {
+                    submittedHint = hint.trim()
+                    dismiss()
+                    pick()
+                }, notify = app::toast,
+                placeholder = "如：表是按每份印的，一份 30g；这是无糖版"
+            )
+        }
+    }
+}
+
+@Composable
+internal fun RecognitionPicker(
+    app: FitApp, group: String, meal: Boolean,
+    cancel: (() -> Unit)? = null, enabled: Boolean = true,
+    onPickCancelled: ((hasHint: Boolean) -> Unit)? = null,
+    recognized: (Uri, String, Obj) -> Unit
+) {
+    var hint by rememberSaveable { mutableStateOf("") }
+    val previous = recentHints(app)
+    val pick = rememberRecognitionLauncher(app, group, meal, hint, previous, enabled, onPickCancelled, recognized)
     val ready = enabled && !app.queued(group)
     if (meal && cancel != null) {
         MealPrompt(hint, { hint = it }, previous, enabled, ready, cancel, { pick() }, app::toast)
@@ -76,6 +119,17 @@ internal fun MealPrompt(
     enabled: Boolean, ready: Boolean, cancel: () -> Unit, recognize: () -> Unit,
     notify: (String) -> Unit
 ) {
+    RecognitionPrompt(hint, change, previous, enabled, ready, cancel, recognize, notify,
+        placeholder = "如：这是半份；用的橄榄油；米饭只吃了一半")
+    Label("可估算饭菜或读取营养表。照片将上传识别，结果需自行核对。", size = 12, color = Muted)
+}
+
+@Composable
+private fun RecognitionPrompt(
+    hint: String, change: (String) -> Unit, previous: List<String>,
+    enabled: Boolean, ready: Boolean, cancel: () -> Unit, recognize: () -> Unit,
+    notify: (String) -> Unit, placeholder: String
+) {
     var preview by remember { mutableStateOf<String?>(null) }
     fun append(item: String) {
         val merged = appendMealHint(hint, item)
@@ -97,7 +151,7 @@ internal fun MealPrompt(
             textStyle = style,
             decorationBox = { input ->
                 Box(Modifier.fillMaxWidth()) {
-                    if (hint.isEmpty()) Text("如：这是半份；用的橄榄油；米饭只吃了一半",
+                    if (hint.isEmpty()) Text(placeholder,
                         style = style, color = Muted.copy(alpha = .78f))
                     input()
                 }
@@ -129,5 +183,4 @@ internal fun MealPrompt(
             Action("追加到提示", Modifier.fillMaxWidth(), ready) { append(item); preview = null }
         }
     }
-    Label("可估算饭菜或读取营养表。照片将上传识别，结果需自行核对。", size = 12, color = Muted)
 }
