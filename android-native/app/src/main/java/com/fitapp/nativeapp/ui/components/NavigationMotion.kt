@@ -97,8 +97,7 @@ private data class BarWindow(val left: Float, val right: Float) : Shape {
 
 internal val LocalHomeActive = compositionLocalOf { true }
 
-// Keep only an already visited home while moving between primary tabs. Unplaced
-// content cannot draw, participate in hit tests or cover a destination.
+// 未放置的首页不绘制、不参与点击，也不会遮住当前页面。
 private fun Modifier.homePlacement(visible: Boolean) = layout { measurable, constraints ->
     val child = measurable.measure(constraints)
     layout(child.width, child.height) { if (visible) child.place(0, 0) }
@@ -109,6 +108,7 @@ internal fun NavigationPages(
     page: Destination,
     covered: Boolean,
     retainHome: Boolean = false,
+    parent: Destination? = null,
     bar: @Composable BoxScope.(String, Boolean) -> Unit,
     content: @Composable (Destination) -> Unit
 ) {
@@ -119,10 +119,13 @@ internal fun NavigationPages(
     SideEffect { previous = slide }
     LaunchedEffect(slide) { slide.run() }
     val pages = slide.pages
-    val home = if (retainHome && page.route in mainTabs) {
+    // 沿用底栏切页的保留机制，直接返回时首页首帧就有完整卡片。
+    // 身体档案还有其他入口，只认实际栈中的直接父页，不根据上一帧猜测。
+    val homeDetail = parent?.route == "home" && (page.route == "diary" || page.route == "body")
+    val home = if (retainHome && (page.route in mainTabs || homeDetail)) {
         var visited by remember { mutableStateOf<Destination?>(null) }
         if (page.route == "home") SideEffect { visited = page }
-        visited?.takeIf { page.route != "home" && it !in pages }
+        visited?.takeIf { page.route != "home" && it !in pages && (!homeDetail || it == parent) }
     } else null
     val mounted = if (home != null) pages + (home to 0) else pages
     val owner = checkNotNull(LocalOnBackPressedDispatcherOwner.current)

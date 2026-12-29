@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -16,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -88,6 +90,77 @@ class NavigationMotionTest {
         navigate(home)
         assertEquals(2, mounts)
         assertEquals(3, reads)
+    }
+
+    @Test fun returningFromDiaryAndBodyShowsTheSameHomeWhileItRefreshes() {
+        var active = false
+        var reads = 0
+        var shown = Color.Red
+        var refresh = CompletableDeferred(shown)
+        ui.setContent {
+            val app = (LocalContext.current.applicationContext as FitApplication).app
+            dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            CompositionLocalProvider(LocalMotionEnabled provides true) {
+                Box(Modifier.size(240.dp, 250.dp).background(Color.Black).testTag("frame")) {
+                    NavigationPages(page, covered, retainHome = true, parent = home.takeIf { page != home },
+                        bar = { _, _ -> }) { item ->
+                        val color = if (item == home) {
+                            val live = LocalHomeActive.current
+                            SideEffect { active = live }
+                            dashboard(app).read(app, "home-return") {
+                                reads++
+                                refresh.await()
+                            } ?: Color.Black
+                        } else Color.Cyan
+                        BackHandler {
+                            backs.add(item)
+                            if (item != home) page = home
+                        }
+                        Box(Modifier.fillMaxSize().background(color).testTag(item.route)
+                            .clickable(remember { MutableInteractionSource() }, indication = null) { clicks.add(item) })
+                    }
+                }
+            }
+        }
+        val expected = mutableListOf<Destination>()
+        fun checkInput(target: Destination) {
+            ui.onNodeWithTag("frame").performTouchInput { click() }
+            ui.mainClock.advanceTimeByFrame()
+            ui.runOnUiThread { dispatcher.onBackPressed() }
+            expected.add(target)
+            assertEquals(expected, clicks)
+            assertEquals(expected, backs)
+        }
+
+        val original = ui.onNodeWithTag("home").assertIsDisplayed().fetchSemanticsNode().id
+        val children = listOf(Destination("diary", instance = 1), Destination("body", instance = 2),
+            Destination("body", arg = "new", instance = 3))
+        ui.mainClock.autoAdvance = false
+        try {
+            for ((index, child) in children.withIndex()) {
+                move(child, 400)
+                ui.onNodeWithTag("home").assertDoesNotExist()
+                assertTrue(scan().all { it == Color.Cyan })
+                assertFalse(active)
+                assertEquals(index + 1, reads)
+                // 回来时故意延后刷新。左侧刚露出时就应有原内容，不能闪出空态。
+                ui.runOnUiThread { refresh = CompletableDeferred() }
+                checkInput(child)
+                ui.mainClock.advanceTimeBy(64)
+                val returning = scan()
+                assertEquals(shown, returning.first())
+                assertEquals(Color.Cyan, returning.last())
+                assertTrue(returning.all { it == shown || it == Color.Cyan })
+                assertTrue(active)
+                assertEquals(index + 2, reads)
+                shown = if (shown == Color.Red) Color.Green else Color.Red
+                refresh.complete(shown)
+                ui.mainClock.advanceTimeBy(320)
+                assertEquals(original, ui.onNodeWithTag("home").assertIsDisplayed().fetchSemanticsNode().id)
+                assertTrue(scan().all { it == shown })
+                checkInput(home)
+            }
+        } finally { ui.mainClock.autoAdvance = true }
     }
 
     private fun exercise(block: () -> Unit) {

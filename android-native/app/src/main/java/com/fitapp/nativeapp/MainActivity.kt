@@ -170,9 +170,8 @@ internal val mainTabs=listOf("home","log","stats","profile")
     val holder=rememberSaveableStateHolder()
     val current=app.stack.last()
     // 底栏中钮只叠加一个选择面板，整页过渡仍指向来源页，避免移除并重建其数据和滚动状态。
-    val source = if (current.route == "start")
-        app.stack.getOrNull(app.stack.lastIndex - 1)?.takeIf { it.route in mainTabs }
-    else null
+    val parent = app.stack.getOrNull(app.stack.lastIndex - 1)
+    val source = parent?.takeIf { current.route == "start" && it.route in mainTabs }
     val page = source ?: current
     BackHandler(app.stack.size>1 || current.route!="home") { app.back() }
     val activeIds=app.stack.map { it.instance }
@@ -186,7 +185,7 @@ internal val mainTabs=listOf("home","log","stats","profile")
         retained.filter { it !in activeIds && it>0 }.forEach { holder.removeState(it.toString()); retained.remove(it) }
     }
     Box(Modifier.fillMaxSize()) {
-        NavigationPages(page, covered = source != null, retainHome = true, bar = { route, active ->
+        NavigationPages(page, covered = source != null, retainHome = true, parent = parent, bar = { route, active ->
             Spacer(Modifier.fillMaxWidth().height(120.dp).background(BarScrim))
             BottomBar(app, route, Modifier.align(Alignment.BottomCenter), active)
         }) { d ->
