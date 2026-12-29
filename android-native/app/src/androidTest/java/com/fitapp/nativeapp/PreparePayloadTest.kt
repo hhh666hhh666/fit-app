@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlin.random.Random
@@ -15,6 +16,19 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+
+internal fun writeLargeJpeg(source: File) {
+    val width = 5472
+    val height = 3648
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+    try {
+        // 纯色图重编码可能不省空间而回传原件。只在一角加固定噪声，避免分配整图像素数组。
+        val random = Random(42)
+        val patch = IntArray(256 * 256) { random.nextInt() or Color.BLACK }
+        bitmap.setPixels(patch, 0, 256, 0, 0, 256, 256)
+        source.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it)) }
+    } finally { bitmap.recycle() }
+}
 
 class PreparePayloadTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -99,6 +113,43 @@ class PreparePayloadTest {
         assertEquals(2, ai.parts.size)
         assertEquals("午餐", ai.part("note").bytes().toString(Charsets.UTF_8))
         ai.image("image/jpeg", 1600, 800)
+    }
+
+    @Test fun highAndMediumReencodeTwentyMegapixelJpegAtFullResolutionWithoutGps() {
+        val width = 5472
+        val height = 3648
+        val source = temp.newFile()
+        writeLargeJpeg(source)
+        ExifInterface(source).apply {
+            setLatLong(0.0, 0.0)
+            saveAttributes()
+        }
+        assertNotNull(ExifInterface(source).latLong)
+
+        for ((tier, quality) in listOf("high" to 90, "medium" to 80)) {
+            val body = payload(source, json("photoQuality" to tier, "smallPhotoOriginal" to false))
+            val info = Obj(body.part("info").bytes().toString(Charsets.UTF_8))
+            // 合成原件只有定位标签，上传说明也不应带出坐标。
+            assertEquals(
+                setOf("quality", "fileName", "originalBytes", "action", "originalWidth", "originalHeight", "jpegQuality"),
+                info.keys().asSequence().toSet()
+            )
+            assertEquals(tier, info.getString("quality"))
+            assertEquals("jpeg", info.getString("action"))
+            assertEquals(quality, info.getInt("jpegQuality"))
+            assertEquals(width, info.getInt("originalWidth"))
+            assertEquals(height, info.getInt("originalHeight"))
+            val bytes = body.part("file").bytes()
+            assertTrue(bytes.size < source.length())
+            // 只读上传文件的尺寸，避免测试再次解码整张大图。
+            val output = dimensions { bytes.inputStream() }
+            assertEquals("image/jpeg", output.mime)
+            assertEquals(width, output.width)
+            assertEquals(height, output.height)
+            val exif = bytes.inputStream().use { ExifInterface(it) }
+            assertNull(exif.getAttribute(ExifInterface.TAG_GPS_LATITUDE))
+            assertNull(exif.getAttribute(ExifInterface.TAG_GPS_LONGITUDE))
+        }
     }
 
     // 2×2 GIF89a。注释中的逗号和分号与图像块和结束符同值。两帧分别为红色和蓝色。
