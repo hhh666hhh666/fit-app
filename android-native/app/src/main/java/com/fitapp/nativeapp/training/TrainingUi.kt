@@ -6,8 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -18,7 +16,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -82,7 +79,7 @@ internal fun TrainingStats(app: FitApp) {
     val periods = linkedMapOf("week" to "本周", "month" to "本月", "year" to "全年")
     var period by rememberSaveable { mutableStateOf("week") }
     Page(app, "统计", back = false, tabPage = true, actions = {
-        Segments(periods.values.toList(), periods.keys.indexOf(period), ripple = false, contrastSelection = true) {
+        Segments(periods.values.toList(), periods.keys.indexOf(period), contrastSelection = true) {
             period = periods.keys.elementAt(it)
         }
     }) {
@@ -276,8 +273,8 @@ internal fun MuscleFilters(counts: Map<String, Int>, selected: String, change: (
                 if (count > 0) withStyle(FitType.detailNumber.toSpanStyle().copy(color = LoginHint)) {
                     append(" $count")
                 }
-            }, Modifier.clip(CircleShape).background(if (active) Tint else Color.Transparent)
-                .selectable(active, role = Role.Tab) { if (!active) change(key) }
+            }, Modifier.clip(CircleShape).selectionTint(active, Tint)
+                .fitSelectable(active, role = Role.Tab) { if (!active) change(key) }
                 .padding(horizontal = 15.dp, vertical = 7.dp),
                 style = FitType.body, fontSize = 13.sp, lineHeight = 18.sp,
                 color = if (active) Ink else Muted, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
@@ -377,16 +374,18 @@ private fun ExerciseList(
                         selected = selected.toggleScope(setOf(id))
                     }
                 }
-                val interaction = if (selecting) Modifier.toggleable(
+                val interaction = if (selecting) Modifier.fitToggleable(
                     value = id in selected, enabled = editable && !busy, role = Role.Checkbox,
                     onValueChange = { toggle() }
-                ) else Modifier.combinedClickable(
+                ) else Modifier.fitCombinedClick(
                     onClick = { if (pick != null) pick(Move.exercise(e)) else app.go("exercise-detail", id) },
                     onLongClick = if (editable && pick == null) toggle else null,
                     onLongClickLabel = "选择删除"
                 )
                 Line(Modifier.clip(RoundedCornerShape(12.dp))
-                    .background(if (id in selected || order >= 0) Wash else Surface.copy(alpha = 0f))
+                    .then(if (selecting || ordered != null) key(id) {
+                        Modifier.selectionTint(id in selected || order >= 0)
+                    } else Modifier)
                     .then(interaction).padding(vertical = 5.5.dp)) {
                     if (selecting) Checkbox(checked = id in selected, onCheckedChange = null,
                         enabled = editable && !busy)

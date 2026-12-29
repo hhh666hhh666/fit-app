@@ -1,11 +1,15 @@
 package com.fitapp.nativeapp
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -15,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
@@ -145,13 +150,19 @@ internal fun SettingsPage(app: FitApp) {
 
 @Composable
 internal fun OriginalUploadSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    val knobOffset by animateDpAsState(if (checked) 18.dp else 0.dp, label = "小图片原图上传")
+    val target = if (checked) 1f else 0f
+    val progress = if (LocalMotionEnabled.current) {
+        animateFloatAsState(target, tween(FitMotion.State, easing = TabEase), label = "小图片原图上传")
+    } else rememberUpdatedState(target)
     Line(Modifier.fillMaxWidth().heightIn(min = 48.dp)
         .fitToggleable(checked, role = Role.Switch, onValueChange = onChange)) {
         Label("小图片原图上传", Modifier.weight(1f), bold = true)
-        Box(Modifier.size(44.dp, 26.dp)
-            .background(if (checked) Ink else Muted.copy(alpha = .36f), CircleShape).padding(3.dp)) {
-            Box(Modifier.offset(x = knobOffset).size(20.dp).background(Surface, CircleShape))
+        Canvas(Modifier.size(44.dp, 26.dp)) {
+            val amount = progress.value
+            val radius = size.height / 2f
+            val travel = if (layoutDirection == LayoutDirection.Rtl) 1f - amount else amount
+            drawRoundRect(lerp(Muted.copy(alpha = .36f), Ink, amount), cornerRadius = CornerRadius(radius))
+            drawCircle(Surface, 10.dp.toPx(), Offset(radius + (size.width - size.height) * travel, radius))
         }
     }
 }

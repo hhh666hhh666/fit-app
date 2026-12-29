@@ -131,7 +131,7 @@ internal fun LogSelectionHeader(
 ) {
     @Composable fun button(text: String, modifier: Modifier, color: Color, enabled: Boolean, click: () -> Unit) {
         Box(modifier.heightIn(min = 48.dp).clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button) { if (enabled) click() },
+            .fitClick(PressStyle.Text, enabled = enabled, role = Role.Button) { if (enabled) click() },
             contentAlignment = Alignment.Center
         ) {
             Label(text, size = 13, bold = true, color = if (enabled) color else color.copy(alpha = .4f))
@@ -165,13 +165,13 @@ private fun Modifier.historyPill() = glassShadow(CircleShape, floating = false)
 @Composable
 internal fun LogMonthPicker(month: YearMonth, now: YearMonth, change: (YearMonth) -> Unit) {
     Row(Modifier.historyPill().padding(2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(34.dp).clip(CircleShape).clickable(role = Role.Button) { change(month.minusMonths(1L)) },
+        Box(Modifier.size(34.dp).clip(CircleShape).fitClick(PressStyle.Scale, role = Role.Button) { change(month.minusMonths(1L)) },
             contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.ChevronLeft, "上个月", Modifier.size(22.dp), tint = Ink)
         }
         Num("${month.year}年${month.monthValue}月", Modifier.fitClick(press = PressStyle.Text, role = Role.Button) { change(now) }
             .padding(horizontal = 2.dp), size = 14)
-        Box(Modifier.size(34.dp).clip(CircleShape).clickable(enabled = month < now, role = Role.Button) {
+        Box(Modifier.size(34.dp).clip(CircleShape).fitClick(PressStyle.Scale, enabled = month < now, role = Role.Button) {
             change(month.plusMonths(1L))
         }, contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.ChevronRight, "下个月", Modifier.size(22.dp),
@@ -244,8 +244,9 @@ internal fun TrainingLog(app: FitApp) {
                 }
                 val selectedRow = id in visibleIds
                 Column(Modifier.fillMaxWidth()
-                    .then(if (selecting) Modifier.semantics { selected = selectedRow }
-                        .background(if (selectedRow) Wash else Color.Transparent, FormRound) else Modifier)
+                    .then(if (selecting) key(id) {
+                        Modifier.semantics { selected = selectedRow }.selectionTint(selectedRow, shape = FormRound)
+                    } else Modifier)
                     .fitCombinedClick(
                         enabled = rowEnabled(),
                         onClick = { if (selecting) toggle() else if (rowEnabled()) app.go("detail", id) },
@@ -489,7 +490,7 @@ internal fun SummaryClose(enabled: Boolean, onClose: () -> Unit) {
 
 @Composable
 internal fun HistoryEditButton(edit: () -> Unit) {
-    Box(Modifier.historyPill().clickable(role = Role.Button, onClick = edit)
+    Box(Modifier.fitClick(PressStyle.Scale, role = Role.Button, onClick = edit).historyPill()
         .padding(horizontal = 14.dp, vertical = 9.dp)) {
         Label("编辑", size = 14, bold = true)
     }
@@ -891,7 +892,7 @@ internal fun DetailForm(
                 }
             }
             Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(FormRound).border(1.dp, LineColor, FormRound)
-                .clickable { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) },
+                .fitClick(PressStyle.Scale) { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) },
                 contentAlignment = Alignment.Center) { Label("＋ 加一组", size = 14) }
         }
     }

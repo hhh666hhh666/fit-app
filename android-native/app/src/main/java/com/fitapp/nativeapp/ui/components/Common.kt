@@ -38,14 +38,8 @@ import androidx.compose.runtime.saveable.Saver
 
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.*
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
 
 @Composable fun Label(text:String,modifier:Modifier=Modifier,size:Int=15,color:Color=Ink,bold:Boolean=false) =
     Text(text, modifier, color, style = FitType.body, fontSize = size.sp,
@@ -83,7 +77,7 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost,floating:Boolean=t
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(modifier.fillMaxWidth().glassFrame()
-        .then(if(onClick==null) Modifier else Modifier.clickable(onClick=onClick))
+        .then(if(onClick==null) Modifier else Modifier.fitClick(press = PressStyle.Text, onClick=onClick))
         .padding(horizontal=CardInset,vertical=verticalInset),Arrangement.spacedBy(8.dp),content=content)
 }
 
@@ -97,20 +91,6 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost,floating:Boolean=t
     }
 }
 
-@Composable internal fun Modifier.pressFeedback(
-    source: MutableInteractionSource, shrink: Boolean
-): Modifier {
-    val pressed by source.collectIsPressedAsState()
-    val fraction = animateFloatAsState(if (pressed) 1f else 0f,
-        animationSpec = if (pressed) snap() else tween(150, easing = TabEase), label = "按压")
-    return graphicsLayer {
-        if (shrink) {
-            scaleX = 1f - .04f * fraction.value
-            scaleY = scaleX
-        } else alpha = 1f - .3f * fraction.value
-    }
-}
-
 @Composable fun Action(text:String,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit) =
     Action(text, modifier, enabled, 15, FontWeight.Bold, onClick)
 
@@ -119,47 +99,15 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost,floating:Boolean=t
     labelSize: Int, labelWeight: FontWeight, onClick: () -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
-    Box(modifier.pressFeedback(source, shrink = true).defaultMinSize(minHeight=ButtonHeight).alpha(if(enabled)1f else .48f)
+    Box(modifier.clickable(source, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+        .pressFeedback(source, shrink = true).defaultMinSize(minHeight=ButtonHeight).alpha(if(enabled)1f else .48f)
         .actionShadow()
         .background(Ember,CircleShape).clip(CircleShape)
-        .clickable(source, indication=null, enabled=enabled, role=androidx.compose.ui.semantics.Role.Button, onClick=onClick)
         .padding(horizontal=18.dp,vertical=10.dp),contentAlignment=Alignment.Center) {
         Text(text, color = Surface, style = FitType.body, fontSize = labelSize.sp,
             lineHeight = (labelSize * 1.36f).sp, fontWeight = labelWeight)
     }
 }
-/** Floating journal action. Keep the entire circle clickable and named while the label retracts. */
-@Composable
-internal fun FitFloatingAction(
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    expanded: Boolean = false
-) {
-    val source = remember { MutableInteractionSource() }
-    Row(
-        modifier.pressFeedback(source, shrink = true)
-            .heightIn(min = 52.dp)
-            .shadow(9.dp, CircleShape, clip = false, ambientColor = Deep, spotColor = Deep)
-            .background(Ember, CircleShape)
-            .clip(CircleShape)
-            .clickable(source, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, if (expanded) null else label, Modifier.size(24.dp), tint = Surface)
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandHorizontally(tween(200, easing = TabEase), expandFrom = Alignment.Start) + fadeIn(),
-            exit = shrinkHorizontally(tween(170, easing = TabEase), shrinkTowards = Alignment.Start) + fadeOut()
-        ) {
-            Label(label, Modifier.padding(start = 7.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
-                color = Surface, bold = true)
-        }
-    }
-}
-
 /** Keep a 48 dp touch target even when the visible pill is smaller. */
 @Composable
 internal fun CompactAction(
@@ -171,9 +119,10 @@ internal fun CompactAction(
 ) {
     val source = remember { MutableInteractionSource() }
     Box(
-        modifier.heightIn(min = 48.dp).pressFeedback(source, shrink = true)
+        modifier.heightIn(min = 48.dp)
             .clickable(source, indication = null, enabled = enabled,
-                role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+                role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .pressFeedback(source, shrink = true),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -473,27 +422,14 @@ internal fun Modifier.tabScroll(scroll: ScrollState): Modifier {
 }
 
 @Composable internal fun Segments(labels:List<String>,selected:Int,modifier:Modifier=Modifier,
-                                  ripple:Boolean=true,contrastSelection:Boolean=false,
+                                  contrastSelection:Boolean=false,
                                   slim: Boolean = false, change:(Int)->Unit) {
     val frame = if (slim) Modifier.padding(vertical = 5.dp)
         .shadow(3.dp, CircleShape, ambientColor = FrostShadow, spotColor = FrostShadow)
         .background(FloatFrost, CircleShape)
     else Modifier.glassFrame(CircleShape)
-    Row(modifier.then(frame).padding(4.dp)) {
-        labels.forEachIndexed { index,label ->
-            val active=selected==index
-            val item=if(modifier==Modifier) Modifier else Modifier.weight(1f)
-            Box(item.clip(CircleShape).background(if(active) Tint else Color.Transparent)
-                .semantics { this.selected = active }
-                .then(if (ripple) Modifier.clickable { change(index) }
-                    else Modifier.clickable(remember { MutableInteractionSource() }, indication = null,
-                        role = androidx.compose.ui.semantics.Role.Tab) { change(index) })
-                .padding(vertical = if (slim) 5.dp else 8.dp,
-                    horizontal = if (contrastSelection && labels.size == 2) 16.dp else 12.dp),
-                contentAlignment=Alignment.Center) {
-                Label(label, size=13, bold=active, color=if (contrastSelection && !active) Muted else Ink)
-            }
-        }
+    Box(modifier.then(frame).padding(4.dp)) {
+        SegmentItems(labels, selected, modifier != Modifier, contrastSelection, slim, change)
     }
 }
 
@@ -514,9 +450,13 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
     title: String, onDismiss: () -> Unit, footer: (@Composable () -> Unit)? = null,
     header: (@Composable RowScope.() -> Unit)? = null, compactClose: Boolean = false,
     topClearance: Dp = 0.dp, horizontalPadding: Dp = PageGutter, containerColor: Color = CanvasBottom,
+    slideClose: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val exit = if (slideClose) rememberPanelExit(state, onDismiss) else null
+    val close = exit?.close ?: onDismiss
+    ModalBottomSheet(onDismissRequest=exit?.dismissed ?: onDismiss, sheetState=state,
         modifier = Modifier.limitSheetHeight(WindowInsets.safeDrawing, topClearance),
         windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
         shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=containerColor,scrimColor=Ink.copy(alpha=.32f),
@@ -538,13 +478,15 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
                     // Keep the full tap area inside the sheet. Only the visible disc follows the title line.
                     Box(Modifier.size(48.dp).align(if (header == null) Alignment.CenterVertically else Alignment.Top)
                         .fitClick(press = PressStyle.Scale, role = androidx.compose.ui.semantics.Role.Button,
-                            onClick = onDismiss),
+                            onClick = close),
                         contentAlignment = if (header == null) Alignment.CenterEnd else Alignment.TopEnd) {
                         Box(Modifier.size(30.dp).background(Tint, CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Close, "关闭", Modifier.size(18.dp), tint = Muted)
                         }
                     }
-                } else IconButton(onClick = onDismiss) {
+                } else Box(Modifier.size(48.dp).fitClick(press = PressStyle.Scale,
+                    role = androidx.compose.ui.semantics.Role.Button, onClick = close),
+                    contentAlignment = Alignment.Center) {
                     Box(Modifier.size(34.dp).background(Tint, CircleShape), contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Close, "关闭", Modifier.size(19.dp), tint = Ink)
                     }

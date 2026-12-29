@@ -15,11 +15,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.semantics.Role
 
 internal enum class PressStyle { Row, Text, Scale }
+
+@Composable
+internal fun Modifier.pressFeedback(
+    source: MutableInteractionSource, shrink: Boolean
+): Modifier {
+    val pressed by source.collectIsPressedAsState()
+    val motion = LocalMotionEnabled.current
+    val fraction = animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = pressTiming(pressed, motion), label = "按压"
+    )
+    return graphicsLayer {
+        if (shrink && motion) {
+            scaleX = 1f - .04f * fraction.value
+            scaleY = scaleX
+        } else alpha = 1f - (if (shrink) .15f else .3f) * fraction.value
+    }
+}
+
+private fun pressTiming(pressed: Boolean, motion: Boolean): androidx.compose.animation.core.AnimationSpec<Float> =
+    if (!motion) snap() else tween(if (pressed) FitMotion.PressIn else FitMotion.Release, easing = TabEase)
 
 // Keep the hit target outside the animated layer. Compose still handles scroll cancellation,
 // disabled controls, accessibility actions and long clicks.
@@ -93,7 +115,7 @@ private fun Modifier.withFeedback(source: MutableInteractionSource, press: Press
             pressed -> .55f
             else -> 0f
         },
-        animationSpec = if (pressed) snap() else tween(150, easing = TabEase),
+        animationSpec = pressTiming(pressed, LocalMotionEnabled.current),
         label = "列表按压"
     )
     return drawBehind {
