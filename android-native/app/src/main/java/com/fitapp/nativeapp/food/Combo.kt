@@ -211,39 +211,63 @@ internal fun ComboEditor(
     val initialSnapshot = remember(existing) {
         comboDraftSnapshot(existing.str("name"), existing.arr("items").objects())
     }
-    val dirty = remember(title, items, initialSnapshot) {
-        comboDraftSnapshot(title, items) != initialSnapshot
-    }
     fun requestClose() {
         if (saving) {
             sheetVersion++
             return
         }
-        if (dirty) confirmDiscard = true else close()
+        // 弹层可能保留首次绑定的关闭回调。此时读取实际输入，避免沿用刚打开时的未修改状态。
+        if (comboDraftSnapshot(title, items) != initialSnapshot) confirmDiscard = true else close()
+    }
+    val conflicts = comboUnitConflicts(items, sourceUnits)
+    val ready = conflicts.isEmpty() && items.isNotEmpty() && items.all {
+        it.optLong("foodId") > 0 && portionWeight(it.str("grams"), false, 0.0) != null
     }
     key(sheetVersion) {
-        Sheet(if (id > 0) "编辑组合" else "新组合", ::requestClose) {
-            Field(title, { title = it.take(64) }, "组合名，例如「工作日早餐」", enabled = !saving)
-            val conflicts = comboUnitConflicts(items, sourceUnits)
-            items.forEachIndexed { index, it ->
-                FoodRule()
-                Line {
-                    Label(it.str("foodName"), Modifier.weight(1f))
-                    if (!saving) Chip("移除") { items = items.filterIndexed { i, _ -> i != index } }
+        Sheet(if (id > 0) "编辑组合" else "新建组合", ::requestClose, compactClose = true, footer = {
+            Action(
+                "保存", Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp).heightIn(min = 48.dp),
+                enabled = !saving && title.isNotBlank() && ready, labelSize = 14, labelWeight = FontWeight.Bold
+            ) {
+                if (saving || pendingMerge != null) return@Action
+                if (comboUnitConflicts(items, sourceUnits).isNotEmpty()) {
+                    app.toast("食物单位发生变化，请核对后再保存")
+                    return@Action
                 }
-                if (it.isNull("foodId")) Label("已下架，请先移除", color = Danger)
-                else Line {
-                    Field(it.str("grams"), { n ->
-                        items = items.mapIndexed { i, row -> if (i == index) Obj(row.toString()).put("grams", n) else row }
-                    }, "份量", Modifier.weight(1f), numeric = true, enabled = !saving)
-                    if (it.optLong("foodId") in conflicts) Label("单位冲突", color = Danger)
-                    else Label(it.comboUnit(sourceUnits) ?: "单位未记录")
+                val payloadItems = items.map { row ->
+                    val weight = portionWeight(row.str("grams"), false, 0.0) ?: run {
+                        app.toast("请核对「${row.str("foodName")}」的份量")
+                        return@Action
+                    }
+                    json("foodId" to row.getLong("foodId"), "grams" to weight)
                 }
-                if (it.optLong("foodId") in conflicts) Label("请移除后重新选择该食物", size = 12, color = Danger)
+                saving = true
+                val body = json("name" to title.trim(), "items" to Arr(payloadItems))
+                app.run {
+                    try {
+                        if (id > 0) app.put("/combos/$id", body) else app.post("/combos", body)
+                        close()
+                    } finally { saving = false }
+                }
             }
-            if (!saving) Chip(if (pick) "收起" else "＋ 添加食物") { pick = !pick }
+        }) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ComboEditName(title, !saving) { title = it.take(64) }
+                ComboEditItems(
+                    items, sourceUnits, conflicts, enabled = !saving,
+                    changeAmount = { index, value ->
+                        items = items.mapIndexed { i, row ->
+                            if (i == index) Obj(row.toString()).put("grams", value) else row
+                        }
+                    },
+                    remove = { index -> items = items.filterIndexed { i, _ -> i != index } }
+                )
+                if (!saving) {
+                    if (pick) ComboEditSearch(query, { query = it }) { pick = false }
+                    else ComboAddFood { pick = true }
+                }
+            }
             if (pick && !saving) {
-                Field(query, { query = it }, "搜索食物")
                 FoodSearch(app, query) { food ->
                     val fid = food.optLong("id")
                     val unit = food.comboCandidateUnit(sourceUnits) ?: run {
@@ -268,31 +292,6 @@ internal fun ComboEditor(
                         pick = false
                         query = ""
                     }
-                }
-            }
-            val ready = conflicts.isEmpty() && items.isNotEmpty() && items.all {
-                it.optLong("foodId") > 0 && portionWeight(it.str("grams"), false, 0.0) != null
-            }
-            Action("保存组合", Modifier.fillMaxWidth(), !saving && title.isNotBlank() && ready) {
-                if (saving || pendingMerge != null) return@Action
-                if (comboUnitConflicts(items, sourceUnits).isNotEmpty()) {
-                    app.toast("食物单位发生变化，请核对后再保存")
-                    return@Action
-                }
-                val payloadItems = items.map { row ->
-                    val weight = portionWeight(row.str("grams"), false, 0.0) ?: run {
-                        app.toast("请核对「${row.str("foodName")}」的份量")
-                        return@Action
-                    }
-                    json("foodId" to row.getLong("foodId"), "grams" to weight)
-                }
-                saving = true
-                val body = json("name" to title.trim(), "items" to Arr(payloadItems))
-                app.run {
-                    try {
-                        if (id > 0) app.put("/combos/$id", body) else app.post("/combos", body)
-                        close()
-                    } finally { saving = false }
                 }
             }
         }

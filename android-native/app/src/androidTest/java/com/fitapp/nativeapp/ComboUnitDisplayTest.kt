@@ -124,7 +124,7 @@ class ComboUnitDisplayTest {
             val app = (LocalContext.current.applicationContext as FitApplication).app
             FitTheme { ComboEditor(app, draft, units) {} }
         }
-        val save = ui.onNodeWithText("保存组合")
+        val save = ui.onNodeWithText("保存")
         ui.onNode(hasSetTextAction() and hasText("250")).performTextReplacement("175.5")
         save.assertIsEnabled()
         ui.runOnIdle { units[7L] = "g" }

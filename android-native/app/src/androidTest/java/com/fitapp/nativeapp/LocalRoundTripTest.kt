@@ -24,7 +24,9 @@ class LocalRoundTripTest : LocalAccountFixture() {
         Thread.sleep(800)
         val screen=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         try {
-            val file=File(app.context.cacheDir,"sample-"+route.replace('/','-')+".png")
+            val run = InstrumentationRegistry.getArguments().getString("sampleRun").orEmpty()
+            val prefix = if (run.matches(Regex("T[0-9]+[a-z]?"))) "$run-" else ""
+            val file=File(app.context.cacheDir,"sample-"+prefix+route.replace('/','-')+".png")
             file.outputStream().use { screen.compress(Bitmap.CompressFormat.PNG,100,it) }
         } finally { screen.recycle() }
     }
@@ -1038,6 +1040,43 @@ class LocalRoundTripTest : LocalAccountFixture() {
         ui.onNodeWithText("关闭").performClick()
         ui.onNodeWithText("目标 1850 大卡").assertIsDisplayed()
         main { check((get("/diet/trend") as Obj).arr("days").objects().all { it.optDouble("kcal") == 0.0 }) }
+    }
+
+    @Test fun comboMenuPreservesUnitsAndCancelLeavesTheSavedCombination() = fixture {
+        main {
+            val food = mapOf("name" to "蓝莓全麦吐司", "unit" to "g", "kcal" to "250",
+                "protein" to "8", "fat" to "3", "carb" to "42", "sodium" to "20")
+            val drink = food + mapOf("name" to "原味豆乳", "unit" to "ml", "kcal" to "42")
+            val toast = (post("/foods", foodWritePayload(food)) as Obj).getLong("id")
+            val milk = (post("/foods", foodWritePayload(drink)) as Obj).getLong("id")
+            post("/combos", json("name" to "下午加餐", "items" to listOf(
+                json("foodId" to toast, "grams" to 40), json("foodId" to milk, "grams" to 250))))
+            go("foods")
+        }
+        waitForLabel("组合")
+        ui.onNodeWithText("组合").performClick()
+        waitForLabel("下午加餐")
+        ui.onNodeWithText("下午加餐").performClick()
+        waitForLabel("编辑")
+        ui.onNodeWithText("蓝莓全麦吐司").assertDoesNotExist()
+        capture("combo-menu")
+        ui.onNodeWithText("编辑").performClick()
+        waitForLabel("编辑组合")
+        ui.onNodeWithText("g").assertExists()
+        ui.onNodeWithText("ml").assertExists()
+        capture("combo-edit")
+        ui.onNodeWithContentDescription("原味豆乳份量").performTextReplacement("225.5")
+        ui.onNodeWithText("保存").assertIsDisplayed().performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("编辑组合").fetchSemanticsNodes().isEmpty() }
+        waitForLabel("下午加餐")
+        ui.onNodeWithText("下午加餐").performClick()
+        ui.onNodeWithText("删除").performClick()
+        waitForLabel("删除组合")
+        ui.onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
+        main {
+            val rows = (get("/combos") as Arr).objects().single().arr("items").objects()
+            check(rows.map { it.str("unit") to it.getDouble("grams") } == listOf("g" to 40.0, "ml" to 225.5))
+        }
     }
 
     @Test fun savedComboMealStaysFrozenAndUndoingWaterAffectsOnlyItsDay() = fixture {
