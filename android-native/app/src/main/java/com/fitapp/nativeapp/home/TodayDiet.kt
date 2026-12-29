@@ -1,12 +1,11 @@
 package com.fitapp.nativeapp
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,16 +17,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import kotlin.math.roundToLong
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -54,20 +63,30 @@ internal fun TodayDiet(
                 }
             }
             Row(Modifier.padding(top = rowGap), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                DisplayNum(kcal?.countLabel() ?: "—",Modifier.alignByBaseline(),when { tight -> 36; classic -> 42; else -> 41 })
+                HomeMetric(kcal?.countLabel() ?: "—",Modifier.alignByBaseline(),when { tight -> 36; classic -> 42; else -> 41 })
                 Num("/ ${target?.countLabel() ?: "--"} 大卡",Modifier.alignByBaseline(),15,Muted)
             }
             val barSpacing = when { classic -> 6.dp; roomyOverview -> 4.dp; else -> rowGap }
             Box(Modifier.fillMaxWidth().padding(top = barSpacing).height(10.dp).clip(CircleShape).background(Tint)) {
-                if(target!=null && kcal!=null) Box(Modifier.fillMaxHeight()
-                    .fillMaxWidth((kcal.toFloat()/target).coerceIn(0f,1f))
-                    .background(Brush.horizontalGradient(listOf(Protein,Accent)),CircleShape))
-            }
-            if (data != null) {
-                val nutrientGap = when { classic -> 10.dp; roomyOverview -> 14.dp; else -> rowGap }
-                Box(Modifier.padding(top = nutrientGap)) {
-                    NutrientRows(data, valueTopPadding = if (roomyOverview) 2.dp else 0.dp)
+                if (target != null && kcal != null) {
+                    val fill = rememberFillFraction((kcal.toFloat() / target).coerceIn(0f, 1f))
+                    val gradient = remember { Brush.horizontalGradient(listOf(Protein, Accent)) }
+                    Canvas(Modifier.fillMaxSize()) {
+                        val remaining = size.width * (1f - fill.value.coerceIn(0f, 1f))
+                        if (remaining < size.width) {
+                            val rtl = layoutDirection == LayoutDirection.Rtl
+                            inset(left = if (rtl) remaining else 0f, top = 0f,
+                                right = if (rtl) 0f else remaining, bottom = 0f) {
+                                drawRoundRect(gradient, cornerRadius = CornerRadius(size.minDimension / 2f))
+                            }
+                        }
+                    }
                 }
+            }
+            // Loading and loaded rows use identical typography, wrapping and spacing.
+            val nutrientGap = when { classic -> 10.dp; roomyOverview -> 14.dp; else -> rowGap }
+            Box(Modifier.padding(top = nutrientGap)) {
+                NutrientRows(data, valueTopPadding = if (roomyOverview) 2.dp else 0.dp)
             }
         }
         val margin=when { tight -> 3.dp; classic -> 16.5.dp; else -> 6.dp }
@@ -117,7 +136,6 @@ private fun Shortcuts(app: FitApp, roomyOverview: Boolean, onClick: (String) -> 
         Glyph.Water,Glyph.Weight,Glyph.Tally,Glyph.Paper)
     val choices=mealNames.toList()+listOf("water" to "饮水","weight" to "记体重","count" to "边吃边数","bowel" to "排便")
     val state=rememberPagerState(pageCount={2})
-    val scope=rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // 第二页只有两项。给四字标题留整行宽度，不改第一页六个入口的位置。
         // 大字号下 sp 非线性缩放，直接按实际字形算列宽。
@@ -157,17 +175,37 @@ private fun Shortcuts(app: FitApp, roomyOverview: Boolean, onClick: (String) -> 
             }
         }
     }
-    Row(Modifier.fillMaxWidth(),Arrangement.Center) {
+    ShortcutIndicator(state, roomyOverview)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ShortcutIndicator(state: PagerState, roomyOverview: Boolean) {
+    val motion = LocalMotionEnabled.current
+    val scope = rememberCoroutineScope()
+    var request by remember(state) { mutableStateOf<Job?>(null) }
+    Row(Modifier.fillMaxWidth(), Arrangement.Center) {
         repeat(2) { i ->
-            val active=state.currentPage==i
-            val width by animateDpAsState(if (active) 14.dp else 6.dp, tween(150, easing = TabEase), label = "入口指示宽度")
-            val color by animateColorAsState(if (active) Muted else LineColor, tween(150, easing = TabEase), label = "入口指示颜色")
-            Box(Modifier.semantics { contentDescription="第 ${i+1} 页入口" }
-                .fitClick(press = PressStyle.Scale) { scope.launch { state.animateScrollToPage(i) } }
-                .padding(start = 4.dp, end = 4.dp, top = if (roomyOverview) 11.dp else 6.dp,
-                    bottom = if (roomyOverview) 1.dp else 6.dp)) {
-                Box(Modifier.height(6.dp).width(width).background(color, CircleShape))
-            }
+            Box(Modifier.width(18.dp)
+                .semantics { contentDescription = "第 ${i+1} 页入口"; selected = state.currentPage == i }
+                .fitClick(press = PressStyle.Scale, role = Role.Tab) {
+                    request?.cancel()
+                    request = scope.launch {
+                        if (motion) state.animateScrollToPage(i, animationSpec = tween(FitMotion.Tab, easing = TabEase))
+                        else state.scrollToPage(i)
+                    }
+                }
+                .padding(top = if (roomyOverview) 11.dp else 6.dp, bottom = if (roomyOverview) 1.dp else 6.dp)
+                .height(6.dp).drawBehind {
+                    // The two outer edges stay fixed. Reading offset only during draw keeps taps and layout stable.
+                    val page = (state.currentPage + state.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    val amount = if (i == 0) 1f - page else page
+                    val width = 6.dp.toPx() + 8.dp.toPx() * amount
+                    val start = (i == 0) == (layoutDirection == LayoutDirection.Ltr)
+                    val x = if (start) 4.dp.toPx() else size.width - 4.dp.toPx() - width
+                    drawRoundRect(lerp(LineColor, Muted, amount), Offset(x, 0f), Size(width, size.height),
+                        CornerRadius(size.height / 2f))
+                })
         }
     }
 }

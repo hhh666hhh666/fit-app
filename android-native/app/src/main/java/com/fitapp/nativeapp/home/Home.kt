@@ -1,6 +1,7 @@
 package com.fitapp.nativeapp
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -11,13 +12,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Composable
 fun Home(app:FitApp) {
@@ -120,7 +124,7 @@ private fun ClassicCounts(stats:Obj?,modifier:Modifier) {
             Row(Modifier.weight(1f).glassFrame().padding(horizontal = if (small) 8.dp else 17.dp, vertical = 17.dp),
                 Arrangement.spacedBy(if (small) 4.dp else 6.dp)) {
                 Label(label, Modifier.alignByBaseline(), size = 13, color = Muted)
-                DisplayNum(count, Modifier.alignByBaseline(), size = if (small) 20 else 27)
+                HomeMetric(count, Modifier.alignByBaseline(), size = if (small) 20 else 27)
                 Label("次", Modifier.alignByBaseline(), size = 13, color = Muted)
             }
         }
@@ -139,7 +143,13 @@ internal fun LastSession(
         expanded=!expanded
     } else Modifier
     val date=last.str("createdAt").toMinute().toLocalDate()
-    Layout(modifier=Modifier.fillMaxWidth().glassFrame().then(change).animateContentSize()
+    val target = if (expanded) 1f else 0f
+    val progress = key(last.optLong("id")) {
+        if (LocalMotionEnabled.current) animateFloatAsState(target,
+            tween(if (expanded) FitMotion.Tab else FitMotion.State, easing = TabEase), label = "展开训练摘要")
+        else rememberUpdatedState(target)
+    }
+    Layout(modifier=Modifier.fillMaxWidth().glassFrame().then(change)
         .padding(horizontal=if (overview) 18.dp else 20.dp, vertical=padding),
         content={
             Line(Modifier.fillMaxWidth().padding(top = if (overview) 0.dp else 2.dp, bottom = if (overview) 5.dp else 6.dp)) {
@@ -161,11 +171,12 @@ internal fun LastSession(
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().height(22.dp).then(
-                if(expanded)Modifier else Modifier.background(Brush.verticalGradient(
-                    listOf(Sky.copy(0f),Sky.copy(.95f))))),contentAlignment=Alignment.Center) {
-                Icon(if(expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                    if(expanded)"收起" else "展开",Modifier.size(18.dp),tint=Muted)
+            val veil = remember { Brush.verticalGradient(listOf(Sky.copy(0f), Sky.copy(.95f))) }
+            Box(Modifier.fillMaxWidth().height(22.dp).drawBehind {
+                drawRect(veil, alpha = 1f - progress.value)
+            }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.KeyboardArrowDown, if (expanded) "收起" else "展开",
+                    Modifier.size(18.dp).graphicsLayer { rotationZ = progress.value * 180f }, tint = Muted)
             }
         }
     ) { elements,constraints ->
@@ -181,15 +192,27 @@ internal fun LastSession(
         val cut=rowsThatFit(movementRoom,moves.map { it.height })
         val more=cut<moves.size
         if(collapsible!=more) collapsible=more
-        val shown=if(expanded) moves else moves.take(cut)
-        val extra=if(more && expanded) arrow.height else 0
-        val height=title.height+shown.sumOf { it.height }+foot.height+extra
-        layout(constraints.maxWidth,height) {
+        // Reserve space only for the visible portion. Keep the footer and grip attached to its bottom
+        // even during a reversal. A data refresh or a change in available room never replays the reveal.
+        val folded = title.height + moves.take(cut).sumOf { it.height }
+        val full = title.height + moves.sumOf { it.height }
+        val bottom = if (more) folded + ((full + arrow.height - folded) * progress.value).roundToInt() else full
+        val visibleEnd = if (more) maxOf(folded, bottom - arrow.height) else full
+        layout(constraints.maxWidth, bottom + foot.height) {
             title.placeRelative(0,0)
             var y=title.height
-            shown.forEach { it.placeRelative(0,y); y+=it.height }
-            if(more) arrow.placeRelative(0,y+extra-arrow.height)
-            foot.placeRelative(0,y+extra)
+            for (move in moves) {
+                val visible = visibleEnd - y
+                if (visible <= 0) break
+                if (move.height <= visible) move.placeRelative(0, y)
+                else move.placeRelativeWithLayer(0, y) {
+                    clip = true
+                    shape = VisibleMovement(visible)
+                }
+                y += move.height
+            }
+            if (more) arrow.placeRelative(0, bottom - arrow.height)
+            foot.placeRelative(0, bottom)
         }
     }
 }

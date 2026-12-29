@@ -74,7 +74,7 @@ internal fun Overview(
             }
         }
     }
-    if (open) Sheet("本周训练日历", { open = false }, compactClose = true, header = {
+    if (open) Sheet("本周训练日历", { open = false }, compactClose = true, slideClose = true, header = {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Label("本周训练日历", size = 20, bold = true)
             Label("本周 $weekCount 次 · 本月 $monthCount 次", size = 13, color = Muted)
@@ -116,7 +116,7 @@ internal fun Overview(
 @Composable
 private fun Metric(value:String,unit:String,verticalPadding:androidx.compose.ui.unit.Dp) {
     Row(Modifier.padding(vertical = verticalPadding),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-        DisplayNum(value,Modifier.alignByBaseline(),24)
+        HomeMetric(value,Modifier.alignByBaseline(),24)
         Label(unit,Modifier.alignByBaseline(),13,Muted)
     }
 }

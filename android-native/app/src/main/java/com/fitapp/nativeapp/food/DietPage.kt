@@ -22,6 +22,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.font.FontWeight
@@ -123,15 +128,24 @@ fun DietEntry(app: FitApp, date: String, meal: String, onDismiss: () -> Unit) {
 
 @Composable
 private fun IntakeBar(fraction: Double, modifier: Modifier) {
-    Box(modifier.height(10.dp).clip(CircleShape).background(Tint)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0.0, 1.0).toFloat()).clip(CircleShape).background(IntakeFill))
+    Spacer(modifier.height(10.dp).clip(CircleShape).background(Tint).progressFill(fraction, IntakeFill))
+}
+
+@Composable
+private fun Modifier.progressFill(fraction: Double, brush: Brush): Modifier {
+    val progress = rememberFillFraction(fraction.toFloat())
+    return drawBehind {
+        val w = size.width * progress.value
+        if (w > 0f) drawRoundRect(brush,
+            topLeft = Offset(if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f, 0f),
+            size = Size(w, size.height), cornerRadius = CornerRadius(minOf(w, size.height) / 2f))
     }
 }
 
 @Composable
-fun NutrientRows(day: Obj, valueTopPadding: Dp = 0.dp) {
-    val totals = day.obj("totals")
-    val targets = day.obj("targets")
+fun NutrientRows(day: Obj?, valueTopPadding: Dp = 0.dp) {
+    val totals = day?.obj("totals")
+    val targets = day?.obj("targets")
     val nutrients = listOf(Triple("protein","蛋白",Protein), Triple("carb","碳水",Carb),
         Triple("fat","脂肪",Fat), Triple("water","饮水",Water))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -139,16 +153,16 @@ fun NutrientRows(day: Obj, valueTopPadding: Dp = 0.dp) {
             Line(Modifier.fillMaxWidth()) {
                 row.forEach { (key, label, tone) ->
                     val water = key == "water"
-                    val value = if (water) day.obj("water").optDouble("ml", 0.0) / 1000 else totals.optDouble(key, 0.0)
-                    val target = if (water) day.obj("water").optDouble("target") / 1000 else targets.optDouble(key)
+                    val value = if (water) (day?.obj("water")?.optDouble("ml", 0.0) ?: 0.0) / 1000
+                        else totals?.optDouble(key, 0.0) ?: 0.0
+                    val target = if (water) (day?.obj("water")?.optDouble("target") ?: 0.0) / 1000
+                        else targets?.optDouble(key) ?: 0.0
                     val decimals = if (water) 1 else 0
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Label(label, size = 12, color = Muted)
-                        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(tone.copy(alpha = .2f))) {
-                            if (target > 0) Box(Modifier.fillMaxHeight()
-                                .fillMaxWidth((value / target).toFloat().coerceIn(0f,1f)).clip(CircleShape).background(tone))
-                        }
-                        Num("${value.foodNumber(decimals)}/${if (target > 0) target.foodNumber(decimals) else "--"}${if (water) "L" else "g"}",
+                        val track = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(tone.copy(alpha = .2f))
+                        Spacer(if (target > 0) track.progressFill(value / target, SolidColor(tone)) else track)
+                        Num(if (day == null) "—" else "${value.foodNumber(decimals)}/${if (target > 0) target.foodNumber(decimals) else "--"}${if (water) "L" else "g"}",
                             Modifier.padding(top = valueTopPadding), size = 13)
                     }
                 }
