@@ -596,40 +596,17 @@ private fun BodyForm(app: FitApp, row: Obj, jin: Boolean, dismiss: () -> Unit, s
 
 @Composable
 private fun ProfileForm(app: FitApp, profile: Obj, dismiss: () -> Unit) {
-    var sex by remember { mutableStateOf(profile.str("sex")) }
-    var birth by remember { mutableStateOf(profile.str("birthDate")) }
-    var height by remember { mutableStateOf(profile.str("heightCm")) }
-    var level by remember { mutableStateOf(profile.str("activityLevel")) }
-    Sheet("个人档案", dismiss) {
-        Line {
-            Label("性别", Modifier.weight(1f))
-            Chip("男", sex == "male") { sex = "male" }
-            Chip("女", sex == "female") { sex = "female" }
-        }
-        Line {
-            Label("出生日期", Modifier.weight(1f))
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            Chip(birth.ifBlank { "选择日期" }) {
-                val date = birth.takeIf { it.isNotBlank() }?.let(LocalDate::parse) ?: app.day.minusYears(25)
-                android.app.DatePickerDialog(ctx, { _, y, m, d -> birth = LocalDate.of(y, m+1, d).toString() },
-                    date.year,date.monthValue-1,date.dayOfMonth).show()
+    val draft = remember(profile) { BodyProfileDraft(profile, activity) }
+    BodyFormSheet(
+        "个人档案", dismiss, hint = "填一次就行，体重始终取「身体档案」里最新的一条",
+        footer = {
+            val payload = draft.payloadOrNull()
+            SaveAction(app, enabled = payload != null) {
+                app.put("/profile", requireNotNull(payload))
+                dismiss()
             }
         }
-        Field(height, { height = it }, "身高（cm）", numeric = true)
-        Label("生活活动量 · 不含专门训练", size = 14, color = Muted)
-        activity.forEach { (key,name) ->
-            val hint = when (key) {
-                "sedentary" -> "办公室、很少走动 ×1.2"
-                "light" -> "通勤走路、时常起身 ×1.35"
-                else -> "整天站立或搬运 ×1.5"
-            }
-            Chip("$name  ·  $hint", key == level) { level = key }
-        }
-        val h = height.toDoubleOrNull()
-        SaveAction(app, enabled = sex.isNotBlank() && birth.isNotBlank() && level in activity &&
-            h != null && h in 100.0..250.0) {
-            app.put("/profile", json("sex" to sex, "birthDate" to birth, "heightCm" to h, "activityLevel" to level))
-            dismiss()
-        }
+    ) {
+        BodyProfileFields(draft, app.day)
     }
 }
