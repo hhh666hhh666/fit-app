@@ -21,7 +21,9 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import kotlinx.coroutines.launch
@@ -164,6 +166,8 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
 }
 
 private val tabs=listOf("home","log","stats","profile")
+private const val TabSlideMillis = 260
+
 @Composable private fun Root(app:FitApp) {
     val holder=rememberSaveableStateHolder()
     val current=app.stack.last()
@@ -184,7 +188,10 @@ private val tabs=listOf("home","log","stats","profile")
     BackHandler(app.stack.size>1 || current.route!="home") { app.back() }
     val activeIds=app.stack.map { it.instance }
     val retained=remember { mutableSetOf<Long>() }
+    val focus = LocalFocusManager.current
     LaunchedEffect(current) {
+        // 在退场页的输入框仍挂载时释放焦点，避免输入法在过渡结束后查询旧光标坐标。
+        focus.clearFocus(force = true)
         retained.add(current.instance)
         delay(450)
         retained.filter { it !in activeIds && it>0 }.forEach { holder.removeState(it.toString()); retained.remove(it) }
@@ -196,7 +203,7 @@ private val tabs=listOf("home","log","stats","profile")
             val sign=if((from>=0 && to>=0 && to<from) || (from<0 && targetState.instance<initialState.instance)) -1 else 1
             val mainTab = from >= 0 && to >= 0
             val slide = tween<androidx.compose.ui.unit.IntOffset>(
-                if (mainTab) 260 else 275, easing = if (mainTab) TabEase else FitEase
+                if (mainTab) TabSlideMillis else 275, easing = if (mainTab) TabEase else FitEase
             )
             slideInHorizontally(slide) { sign * it } togetherWith
                 slideOutHorizontally(slide) { -sign * it }
@@ -232,8 +239,40 @@ private val tabs=listOf("home","log","stats","profile")
     }
 }
 
+// 正文按四个页面滑动，底栏按五列滑动。用列坐标保持换向时的当前位置，宽度变化时直接重新对齐。
 @Composable
-internal fun BottomTab(label: String, icon: Glyph, selected: Boolean, modifier: Modifier, onSelect: () -> Unit) {
+internal fun Modifier.bottomTabIndicator(current: String): Modifier {
+    val index = tabs.indexOf(current)
+    val column by animateFloatAsState(
+        targetValue = if (index < 2) index.toFloat() else index + 1f,
+        animationSpec = tween(TabSlideMillis, easing = TabEase),
+        label = "底栏选中胶囊"
+    )
+    return drawBehind {
+        val slot = size.width / 5
+        val center = slot * (column + .5f)
+        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - center else center
+        val width = minOf(58.dp.toPx(), slot)
+        val height = 50.dp.toPx()
+        drawRoundRect(Tint, Offset(x - width / 2, (size.height - height) / 2),
+            Size(width, height), CornerRadius(minOf(width, height) / 2))
+    }
+}
+
+@Composable
+internal fun BottomTabRow(current: String, modifier: Modifier, onSelect: (String) -> Unit) {
+    val labels = listOf("首页", "日志", "统计", "我的")
+    val icons = listOf(Glyph.Home, Glyph.Log, Glyph.Stats, Glyph.Person)
+    Row(modifier.bottomTabIndicator(current), verticalAlignment = Alignment.CenterVertically) {
+        tabs.forEachIndexed { i, key ->
+            if (i == 2) Spacer(Modifier.weight(1f))
+            BottomTab(labels[i], icons[i], current == key, Modifier.weight(1f)) { onSelect(key) }
+        }
+    }
+}
+
+@Composable
+private fun BottomTab(label: String, icon: Glyph, selected: Boolean, modifier: Modifier, onSelect: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val color = if (selected) Ink else Muted
     // 点击区占满整列。按压时只收缩图标和文字，选中底色留在原位。
@@ -245,9 +284,7 @@ internal fun BottomTab(label: String, icon: Glyph, selected: Boolean, modifier: 
         contentAlignment = Alignment.Center
     ) {
         Column(
-            Modifier.size(58.dp, 50.dp)
-                .background(if (selected) Tint else Color.Transparent, CircleShape)
-                .pressFeedback(source, shrink = true),
+            Modifier.size(58.dp, 50.dp).pressFeedback(source, shrink = true),
             Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             Alignment.CenterHorizontally
         ) {
@@ -268,16 +305,9 @@ internal fun BottomTab(label: String, icon: Glyph, selected: Boolean, modifier: 
     }
     val fx=app.pref("resumeFx","meteor")
     val animate=active && fx!="off" && android.animation.ValueAnimator.areAnimatorsEnabled()
-    val labels=listOf("首页","日志","统计","我的")
-    val icons=listOf(Glyph.Home,Glyph.Log,Glyph.Stats,Glyph.Person)
     Box(modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=14.dp).height(96.dp)) {
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(62.dp)
-            .glassFrame(TabShape, TabFrost, floating = true).padding(horizontal = 6.dp),verticalAlignment=Alignment.CenterVertically) {
-            tabs.forEachIndexed { i,key ->
-                if(i==2) Spacer(Modifier.width(80.dp))
-                BottomTab(labels[i], icons[i], current == key, Modifier.weight(1f)) { app.tab(key) }
-            }
-        }
+        BottomTabRow(current, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(62.dp)
+            .glassFrame(TabShape, TabFrost, floating = true).padding(horizontal = 6.dp), app::tab)
         val glow = fx == "glow"
         val angle = if (animate) rememberInfiniteTransition(label="训练")
             .animateFloat(0f, 360f, infiniteRepeatable(tween(if (glow) 4000 else 5000, easing=LinearEasing)),
