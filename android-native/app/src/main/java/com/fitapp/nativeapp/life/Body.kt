@@ -560,17 +560,15 @@ private fun SeriesCard(overview: Obj, fields: Map<String,String>, jin: Boolean) 
                 color = Muted, size = 13)
         } else key(picked) {
             val tips = remember(values, labels, unit) { android.util.LruCache<Int, String>(365) }
-            // 图表和按钮右侧都对齐卡片外沿。留出圆钮加 6 dp 间距，滚动时不改变查值坐标。
-            val actionSpace = 52.dp + 6.dp - CardInset
-            Trend(values, Modifier.fillMaxWidth().padding(top = if (girth) 0.dp else 7.dp, end = actionSpace).height(180.dp),
-                color = Ink, labels = labels, unit = unit, lineOnly = true, dottedGrid = !girth, tooltip = { i ->
+            Trend(values, Modifier.fillMaxWidth().padding(top = 3.dp).height(180.dp),
+                color = Ink, labels = labels, unit = unit, lineOnly = true, bodyAxes = true, tooltip = { i ->
                 tips[i] ?: run {
                     val date = LocalDate.parse(labels[i])
                     "${date.monthValue}/${date.dayOfMonth} · ${shown(i)}".also { tips.put(i, it) }
                 }
             })
             Label("同一天${if (girth) "量" else "记"}多次取最小值 · 单指按住看数值 · 双指捏合缩放",
-                Modifier.padding(end = actionSpace), color = Muted, size = 12)
+                color = Muted.copy(alpha = .78f), size = 11)
         }
     }
 }

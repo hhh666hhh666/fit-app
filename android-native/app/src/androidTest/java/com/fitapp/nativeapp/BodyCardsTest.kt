@@ -43,7 +43,8 @@ class BodyCardsTest {
         val range = ui.onNodeWithText("72.00 → 69.00 kg").performScrollTo().assertIsDisplayed()
         val headerBottom = maxOf(range.getUnclippedBoundsInRoot().bottom,
             ui.onNodeWithText("体重").getUnclippedBoundsInRoot().bottom)
-        val axis = ui.onNodeWithText("72kg").getUnclippedBoundsInRoot()
+        // 69 至 72 kg 上下各留 20%，顶部刻度为 72.6 取整后的 73。
+        val axis = ui.onNodeWithText("73").getUnclippedBoundsInRoot()
         assertTrue("首条刻度与体重切换栏或换行的区间读数之间应留空", axis.top - headerBottom >= 18.dp)
         ui.onNodeWithText("还没有围度记录，「记录今天的数据」里可以一起量").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("—").assertDoesNotExist()
@@ -67,6 +68,7 @@ class BodyCardsTest {
         ui.setContent {
             FitTheme {
                 Trend(listOf(70f, 71f, 72f), Modifier.height(180.dp).testTag("bodyTrend"),
+                    labels = listOf("2026-12-17", "2026-12-18", "2026-12-19"), bodyAxes = true,
                     tooltip = { "测量点$it" })
             }
         }

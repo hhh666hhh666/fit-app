@@ -118,11 +118,14 @@ fun Trend(
     values: List<Float>, modifier: Modifier = Modifier, color: Color = Accent,
     labels: List<String> = emptyList(), unit: String = "", target: Float? = null, zeroBased: Boolean = false,
     inlineHint: Boolean = true, lineOnly: Boolean = false, breakOnMissing: Boolean = false,
-    fractional: Boolean = false, dottedGrid: Boolean = false, tooltip: ((Int) -> String)? = null
+    fractional: Boolean = false, dottedGrid: Boolean = false, bodyAxes: Boolean = false,
+    tooltip: ((Int) -> String)? = null
 ) {
     if(values.none { it.isFinite() }){ Label("暂无记录",modifier,color=Muted); return }
     val readouts = remember(values, unit) { TrendReadouts(values, unit) }
-    var span by remember(values){mutableFloatStateOf(values.size.coerceAtMost(30).toFloat())}
+    var span by remember(values, bodyAxes) {
+        mutableFloatStateOf(values.size.coerceAtMost(if (bodyAxes) BodyTrendInitialDays else 30).toFloat())
+    }
     var end by remember(values){mutableFloatStateOf(values.size.toFloat())}
     var inspecting by remember(values) { mutableStateOf(false) }
     val density = LocalDensity.current
@@ -142,37 +145,20 @@ fun Trend(
     val points=window.indices.filter { window[it].isFinite() }
     val segments = if (breakOnMissing && points.size < window.size) trendSegments(points) else emptyList()
     val goal = target?.takeIf { it.isFinite() && it > 0 }
-    val low = if (zeroBased) 0f else points.minOfOrNull { window[it] } ?: 0f
-    val peak = points.maxOfOrNull { window[it] } ?: low
-    val high = if (zeroBased) zeroBasedTrendCeiling(maxOf(peak, goal ?: 0f), fractional) else peak
+    val minimum = if (zeroBased) 0f else points.minOfOrNull { window[it] } ?: 0f
+    val peak = points.maxOfOrNull { window[it] } ?: minimum
+    val scale = if (bodyAxes && points.isNotEmpty()) bodyTrendScale(minimum, peak) else null
+    val low = scale?.start ?: minimum
+    val high = scale?.endInclusive ?: if (zeroBased) zeroBasedTrendCeiling(maxOf(peak, goal ?: 0f), fractional) else peak
     val range=high-low
     fun selected() = cursor.coerceIn(left,right-1)
     fun point(i: Int, width: Float, height: Float) = Offset(
         if (count == 1) width / 2 else i * width / (count - 1),
         if (range <= 0f) height / 2 else height * (1 - (window[i] - low) / range)
     )
-    Column(modifier.fillMaxWidth().heightIn(min=125.dp)) {
-        if (tooltip == null) Line(Modifier.graphicsLayer()) {
-            val at = selected()
-            Label(labels.getOrNull(at) ?: "第 ${at+1} 项",size=12,color=Muted)
-            Num(readouts[at],size=17)
-            if (inlineHint) {
-                Spacer(Modifier.weight(1f))
-                Label("双指缩放 · 拖动查看",size=11,color=Muted)
-            }
-        }
-        Row(Modifier.fillMaxWidth().weight(1f)) {
-            if(points.isNotEmpty()) {
-                // 短刻度保留稳定的横轴起点，避免字体或数位变化使同一触点落在相邻日期。
-                // 长刻度和大字模式仍按实际内容扩展，手势与折线继续共用画布坐标系。
-                Column(Modifier.widthIn(min = 32.dp).fillMaxHeight().padding(vertical=4.dp),
-                    verticalArrangement=if(high==low) Arrangement.Center else Arrangement.SpaceBetween,
-                    horizontalAlignment=Alignment.End) {
-                    Label(trendLabel(high,unit),size=11,color=Muted)
-                    if(high!=low) Label(trendLabel(low,unit),size=11,color=Muted)
-                }
-            }
-            Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical=12.dp,horizontal=5.dp)
+    @Composable
+    fun plot(area: Modifier) {
+            Canvas(area
                 .semantics {
                     if (tooltip != null && inspecting) stateDescription = tooltip(selected())
                 }
@@ -233,12 +219,16 @@ fun Trend(
                     }
                 )
                 .graphicsLayer()) {
-                val lines=if(range>0f) 4 else 1
-                val grid = if (dottedGrid)
-                    PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 2.dp.toPx())) else null
+                val lines = if (bodyAxes) 3 else if (range > 0f) 4 else 1
+                val grid = when {
+                    bodyAxes -> PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx()))
+                    dottedGrid -> PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 2.dp.toPx()))
+                    else -> null
+                }
+                val gridColor = if (bodyAxes) LineColor.copy(alpha = .14f) else LineColor
                 repeat(lines) {
                     val y=if(lines==1) size.height/2 else size.height*it/(lines-1)
-                    drawLine(LineColor, Offset(0f,y), Offset(size.width,y), 1.dp.toPx(), pathEffect = grid)
+                    drawLine(gridColor, Offset(0f,y), Offset(size.width,y), 1.dp.toPx(), pathEffect = grid)
                 }
                 if (goal != null && goal > low && goal < high) {
                     val y = size.height * (1f - (goal - low) / range)
@@ -273,6 +263,33 @@ fun Trend(
                 if (segments.isEmpty()) drawSeries(points, points.first(), points.last())
                 else for (segment in segments) drawSeries(segment, segment.first, segment.last)
             }
+    }
+    if (bodyAxes) {
+        BodyTrendAxes(modifier, labels.subList(left, right), scale) { plot(it) }
+        return
+    }
+    Column(modifier.fillMaxWidth().heightIn(min=125.dp)) {
+        if (tooltip == null) Line(Modifier.graphicsLayer()) {
+            val at = selected()
+            Label(labels.getOrNull(at) ?: "第 ${at+1} 项",size=12,color=Muted)
+            Num(readouts[at],size=17)
+            if (inlineHint) {
+                Spacer(Modifier.weight(1f))
+                Label("双指缩放 · 拖动查看",size=11,color=Muted)
+            }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            if(points.isNotEmpty()) {
+                // 短刻度保留稳定的横轴起点，避免字体或数位变化使同一触点落在相邻日期。
+                // 长刻度和大字模式仍按实际内容扩展，手势与折线继续共用画布坐标系。
+                Column(Modifier.widthIn(min = 32.dp).fillMaxHeight().padding(vertical=4.dp),
+                    verticalArrangement=if(high==low) Arrangement.Center else Arrangement.SpaceBetween,
+                    horizontalAlignment=Alignment.End) {
+                    Label(trendLabel(high,unit),size=11,color=Muted)
+                    if(high!=low) Label(trendLabel(low,unit),size=11,color=Muted)
+                }
+            }
+            plot(Modifier.weight(1f).fillMaxHeight().padding(vertical=12.dp,horizontal=5.dp))
         }
         Line { Label(labels.getOrNull(left).orEmpty(),size=11,color=Muted)
             Spacer(Modifier.weight(1f));Label(labels.getOrNull(right-1).orEmpty(),size=11,color=Muted) }
