@@ -92,24 +92,24 @@ internal fun mediaImageLoader(context:Context)=ImageLoader.Builder(context).comp
             selected(emptyList())
         }
     }
-    if(chooser) Sheet("添加照片",{chooser=false;selected(emptyList())}) {
-        Label(if(multiple || crop) "原图可能含定位，实况照片可能含声音。请确认后选择。" else "识别只发送处理后的静态图片。",size=13,color=Muted)
-        Action("从相册选择",Modifier.fillMaxWidth()) {
-            chooser=false
-            runCatching { if(multiple) many.launch("image/*") else single.launch("image/*") }
-                .onFailure { app.toast("无法打开相册") }
-        }
-        Chip("拍照",modifier=Modifier.fillMaxWidth()) {
-            chooser=false
+    if (chooser) PhotoSourceSheet(
+        dismiss = { chooser = false; selected(emptyList()) },
+        camera = {
+            chooser = false
             runCatching {
-                val folder=File(app.context.cacheDir,"camera").apply { mkdirs() }
-                val file=File.createTempFile("photo",".jpg",folder)
-                val uri=FileProvider.getUriForFile(app.context,app.context.packageName+".pictures",file)
-                camera=uri
+                val folder = File(app.context.cacheDir, "camera").apply { mkdirs() }
+                val file = File.createTempFile("photo", ".jpg", folder)
+                val uri = FileProvider.getUriForFile(app.context, app.context.packageName + ".pictures", file)
+                camera = uri
                 capture.launch(uri)
             }.onFailure { app.toast("无法打开相机") }
+        },
+        album = {
+            chooser = false
+            runCatching { if (multiple) many.launch("image/*") else single.launch("image/*") }
+                .onFailure { app.toast("无法打开相册") }
         }
-    }
+    )
     pending?.let { uri ->
         CropSquare(app,{uri},{pending=null}) { area ->
             app.crops[uri.toString()]=area
