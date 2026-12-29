@@ -77,8 +77,9 @@ internal class UploadStatus(tasks: List<Upload>, minimized: Boolean) {
 
     // 单个 AI 任务在两种尺寸下都由顶栏显示进度。混合队列展开时按行区分上传与识别。
     val track = when {
-        !done && failures == pending.size -> UploadTrack.None
+        // 普通图片即使全部失败，仍保留批次进度。AI 失败后不再显示扫描动画或百分比。
         tasks.none { it.ai } -> UploadTrack.Amount
+        failures == pending.size -> UploadTrack.None
         done -> UploadTrack.None
         singleAi != null -> when {
             singleAi.scanning -> UploadTrack.Scan
@@ -110,7 +111,13 @@ internal class UploadStatus(tasks: List<Upload>, minimized: Boolean) {
     val percent = when {
         done -> 10000
         singleAi != null -> singleAi.percent.coerceIn(0, 99) * 100
-        else -> tasks.sumOf { if (it.success) 10000 else it.percent.coerceIn(0, 99) * 100 } / tasks.size
+        else -> tasks.sumOf {
+            when {
+                it.success -> 10000
+                it.failure.isNotEmpty() -> 0
+                else -> it.percent.coerceIn(0, 99) * 100
+            }
+        } / tasks.size
     }
 }
 

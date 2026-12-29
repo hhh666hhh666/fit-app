@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Popup
@@ -21,11 +22,18 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
 
-private class PanelPosition(val safeTop: Int, val maxTop: Int, val margin: Int) : PopupPositionProvider {
+// 餐次弹层自身也是 Popup，系统可能把它的可见区域扩到屏幕外。
+// 以承载页面实际宽度为准，收展每一帧按当前内容宽度居中，不扩大触摸窗口。
+private class PanelPosition(
+    val host: android.view.View, val fallback: IntSize, val bottom: Int,
+    val safeTop: Int, val maxTop: Int, val margin: Int
+) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
                                    popupContentSize: IntSize): IntOffset {
-        val top = (windowSize.height * .12f).roundToInt().coerceAtMost(maxTop).coerceAtLeast(safeTop)
-        return IntOffset((windowSize.width - popupContentSize.width) / 2, top - margin)
+        val width = host.width.takeIf { it > 0 } ?: fallback.width
+        val height = host.height.takeIf { it > 0 } ?: fallback.height
+        val top = ((height - bottom) * .12f).roundToInt().coerceAtMost(maxTop).coerceAtLeast(safeTop)
+        return IntOffset((width - popupContentSize.width) / 2, top - margin)
     }
 }
 
@@ -58,8 +66,16 @@ internal fun UploadBar(tasks: List<Upload>, onRetry: (Upload) -> Unit, onDiscard
     BackHandler(enabled = status.expanded && retry == null) { panel.minimized = true }
     val density = LocalDensity.current
     val safeTop = WindowInsets.safeDrawing.getTop(density)
-    val position = remember(density, safeTop) {
-        with(density) { PanelPosition(safeTop + 12.dp.roundToPx(), 114.dp.roundToPx(), 8.dp.roundToPx()) }
+    val bottom = WindowInsets.navigationBars.getBottom(density)
+    val host = LocalView.current.rootView
+    val config = LocalConfiguration.current
+    val fallback = with(density) {
+        IntSize(config.screenWidthDp.dp.roundToPx(), config.screenHeightDp.dp.roundToPx() + safeTop + bottom)
+    }
+    val position = remember(host, fallback, density, safeTop, bottom) {
+        with(density) {
+            PanelPosition(host, fallback, bottom, safeTop + 12.dp.roundToPx(), 114.dp.roundToPx(), 8.dp.roundToPx())
+        }
     }
     // 不抢走编辑器焦点。外点先折叠，原页面也能收到该次点击。
     Popup(popupPositionProvider = position, onDismissRequest = {
@@ -95,6 +111,7 @@ internal fun UploadBar(tasks: List<Upload>, onRetry: (Upload) -> Unit, onDiscard
 
 private val Upload.canDiscard: Boolean get() = !success && (failure.isNotEmpty() || state != "保存中")
 
+@OptIn(ExperimentalAnimationApi::class)
 @Composable
 private fun UploadCard(status: UploadStatus, panel: UploadBarState, tasks: List<Upload>,
                        onRetry: (Upload) -> Unit, onDiscard: (Upload) -> Unit) {
@@ -106,16 +123,18 @@ private fun UploadCard(status: UploadStatus, panel: UploadBarState, tasks: List<
         (if (wide) 264.dp else 236.dp) * config.fontScale.coerceAtLeast(1f))
     val motion = LocalMotionEnabled.current
     val open = status.expanded
-    val target = if (open) full else minOf(compact, full)
-    val width = if (!motion) target else animateDpAsState(target,
-        tween(if (open) 380 else 320, easing = UploadEase), label = "上传窗宽度").value
+    // 宽度、标题、图标、箭头和列表用同一个过渡。中途再点时从当前帧反向。
+    val fold = updateTransition(open, label = "上传窗收展")
+    val width by fold.animateDp(transitionSpec = {
+        if (motion) tween(if (targetState) 380 else 320, easing = UploadEase) else snap()
+    }, label = "上传窗宽度") { if (it) full else minOf(compact, full) }
     val rows = remember(panel, tasks) { tasks.associateWith { UploadRow(it, panel.number(it)) } }
     Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 16.dp).width(width)
         .shadow(10.dp, UploadRound).background(Surface).border(Dp.Hairline, LineColor, UploadRound)
         .semantics { paneTitle = "图片上传队列" }, horizontalAlignment = Alignment.CenterHorizontally) {
-        UploadHeader(status) { panel.minimized = open }
+        UploadHeader(status, fold) { panel.minimized = !panel.minimized }
         val lift = with(LocalDensity.current) { 8.dp.roundToPx() }
-        AnimatedVisibility(open,
+        fold.AnimatedVisibility(visible = { it },
             enter = if (!motion) EnterTransition.None else
                 expandVertically(tween(380, easing = UploadEase), expandFrom = Alignment.Top) +
                     fadeIn(tween(FitMotion.Tab, 65, TabEase)) + slideInVertically(tween(320, 45, TabEase)) { -lift },
@@ -142,16 +161,18 @@ private fun UploadCard(status: UploadStatus, panel: UploadBarState, tasks: List<
 }
 
 @Composable
-private fun UploadHeader(status: UploadStatus, toggle: () -> Unit) {
+private fun UploadHeader(status: UploadStatus, fold: Transition<Boolean>, toggle: () -> Unit) {
     val motion = LocalMotionEnabled.current
     val open = status.expanded
     val control = if (status.done) Modifier else Modifier
         .fitClick(press = PressStyle.Text, role = Role.Button, onClick = toggle)
         .semantics { contentDescription = if (open) "最小化上传进度" else "展开上传进度" }
-    val height = if (open) 66.dp else 52.dp
-    val badge = if (open) 34.dp else 26.dp
-    val rowHeight = if (!motion) height else animateDpAsState(height, tween(340, easing = UploadEase), label = "上传窗标题").value
-    val size = if (!motion) badge else animateDpAsState(badge, tween(260, easing = TabEase), label = "上传图标").value
+    val rowHeight by fold.animateDp(transitionSpec = {
+        if (motion) tween(340, easing = UploadEase) else snap()
+    }, label = "上传窗标题") { if (it) 66.dp else 52.dp }
+    val size by fold.animateDp(transitionSpec = {
+        if (motion) tween(260, easing = TabEase) else snap()
+    }, label = "上传图标") { if (it) 34.dp else 26.dp }
     Row(Modifier.fillMaxWidth().heightIn(min = rowHeight).then(control).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         UploadBadge(status.kind, size, done = status.done)
@@ -161,7 +182,7 @@ private fun UploadHeader(status: UploadStatus, toggle: () -> Unit) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Label(status.title, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
-                        font, if (status.failures > 0) Danger else Ink, true)
+                        font, if (status.failures > 0) Danger else Ink)
                     status.count?.let { Num(it, size = 12, color = Muted) }
                 }
                 if (status.track == UploadTrack.Amount) {
@@ -171,8 +192,9 @@ private fun UploadHeader(status: UploadStatus, toggle: () -> Unit) {
             UploadMeter(status.track, status.percent, 5.dp, status.done)
         }
         if (!status.done) {
-            val target = if (open) -90f else 90f
-            val angle = if (!motion) target else animateFloatAsState(target, tween(330, easing = UploadEase), label = "上传明细").value
+            val angle by fold.animateFloat(transitionSpec = {
+                if (motion) tween(330, easing = UploadEase) else snap()
+            }, label = "上传明细") { if (it) -90f else 90f }
             FitIcon(Glyph.ChevronRight, Muted, Modifier.size(16.dp).rotate(angle), selected = true)
         }
     }
