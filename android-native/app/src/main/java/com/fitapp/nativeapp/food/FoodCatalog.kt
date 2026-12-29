@@ -115,7 +115,7 @@ internal fun FoodCatalog(
 
     if (restoring) {
         Column {
-            PageHeader("食物库", true, app::back) {}
+            PageHeader("食物库", true, app::back, bottomGap = 7.dp, insetBack = true) {}
             Glass(Modifier.padding(horizontal = PageGutter)) { status() }
         }
         return
@@ -124,11 +124,11 @@ internal fun FoodCatalog(
     Refreshable(app) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 36.dp)) {
             item(key = "tools") {
-                PageHeader("食物库", true, app::back) {
+                PageHeader("食物库", true, app::back, bottomGap = 7.dp, insetBack = true) {
                     FoodCreateButton("新增") { app.go("food-edit") }
                 }
                 Column(card.padding(top = 4.dp, bottom = 14.dp), Arrangement.spacedBy(14.dp)) {
-                    Segments(listOf("食物", "组合"), 0, Modifier.fillMaxWidth()) {
+                    Segments(listOf("食物", "组合"), 0, Modifier.fillMaxWidth(), contrastSelection = true) {
                         if (it == 1) showCombos()
                     }
                     LibrarySearch(query, "搜索食物", softHint = true, change = search)

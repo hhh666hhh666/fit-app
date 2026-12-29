@@ -63,10 +63,19 @@ internal fun ChooseCountMeal(dismiss: () -> Unit, choose: (String) -> Unit) {
     MealChoiceSheet(guessed, dismiss, choose)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MealChoiceSheet(activeMeal: String, dismiss: () -> Unit, choose: (String) -> Unit) {
     val ordered = mealNames.keys.sortedByDescending { it == activeMeal }
+    FoodChoiceSheet(dismiss, ordered.map { key ->
+        val name = mealNames.getValue(key)
+        val label = if (key == activeMeal) "$name（现在）" else name
+        label to { choose(key) }
+    })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FoodChoiceSheet(dismiss: () -> Unit, choices: List<Pair<String, () -> Unit>>) {
     ModalBottomSheet(
         onDismissRequest = dismiss,
         modifier = Modifier.limitSheetHeight(WindowInsets.safeDrawing),
@@ -80,13 +89,12 @@ internal fun MealChoiceSheet(activeMeal: String, dismiss: () -> Unit, choose: (S
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(8.dp)) {
             Column(Modifier.fillMaxWidth().clip(FitRound).background(CanvasBottom)) {
-                ordered.forEachIndexed { index, key ->
+                choices.forEachIndexed { index, (label, select) ->
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = Dp.Hairline, color = LineColor)
                     Box(Modifier.fillMaxWidth().heightIn(min = 51.dp)
-                        .fitClick(role = Role.Button) { choose(key) }.padding(10.dp),
+                        .fitClick(role = Role.Button, onClick = select).padding(10.dp),
                         contentAlignment = Alignment.Center) {
-                        val name = mealNames.getValue(key)
-                        Label(if (key == activeMeal) "$name（现在）" else name, size = 17)
+                        Label(label, size = 17)
                     }
                 }
             }

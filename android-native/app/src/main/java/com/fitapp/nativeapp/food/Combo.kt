@@ -3,15 +3,15 @@ package com.fitapp.nativeapp
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 // 草稿存展示字段，POST/PUT 仍只传食物 ID 与份量。来源可能晚于编辑器打开才返回。
 internal fun Obj.comboDraftItem(): Obj =
@@ -140,47 +140,49 @@ internal fun mergeComboItem(
 @Composable
 internal fun ComboListCard(
     rows: List<Obj>,
-    expandedComboId: Long?,
-    onExpand: (Long?) -> Unit,
     onEdit: (Obj) -> Unit,
     onDelete: (Obj) -> Unit
 ) {
+    var menuId by remember { mutableStateOf<Long?>(null) }
     Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal = 15.dp, vertical = 4.dp)) {
         rows.forEachIndexed { index, combo ->
             val id = combo.optLong("id")
-            val expanded = expandedComboId == id
             val summary = comboSummary(combo)
             if (index > 0) HorizontalDivider(thickness = 0.dp, color = LineColor)
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 70.dp)
-                    .fitClick(role = Role.Button, onClickLabel = if (expanded) "收起组合" else "展开组合") {
-                        onExpand(if (expanded) null else id)
+                    .fitClick(PressStyle.Text, enabled = id > 0, role = Role.Button, onClickLabel = "打开组合菜单") {
+                        menuId = id
                     }.padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Label(combo.str("name"), bold = true)
+                    Text(combo.str("name"), style = FitType.body, color = Ink, fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp, lineHeight = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Num("${summary.itemCount} 样 · ${summary.kcalText}", size = 13, color = Muted)
                     if (summary.deletedCount > 0) Label("含 ${summary.deletedCount} 项已删", size = 12, color = Danger)
                 }
-                Icon(
-                    if (expanded) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.ChevronRight,
-                    null, Modifier.size(20.dp), tint = LoginHint
-                )
-            }
-            if (expanded) {
-                Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FoodRule()
-                    ComboContents(combo)
-                    Line {
-                        Chip("编辑") { onEdit(combo) }
-                        Chip("删除") { onDelete(combo) }
-                    }
-                }
+                FitIcon(Glyph.ChevronRight, LoginHint, Modifier.size(18.dp))
             }
         }
     }
+    val id = menuId ?: return
+    // 刷新可能改变顺序或移除条目。只对仍能按 ID 唯一定位的最新组合操作。
+    val target = rows.singleOrNull { it.optLong("id") == id }
+    if (target == null) {
+        SideEffect { menuId = null }
+        return
+    }
+    fun choose(action: (Obj) -> Unit) {
+        if (menuId != id) return
+        menuId = null
+        action(target)
+    }
+    FoodChoiceSheet(
+        dismiss = { menuId = null },
+        choices = listOf("编辑" to { choose(onEdit) }, "删除" to { choose(onDelete) })
+    )
 }
 
 @Composable

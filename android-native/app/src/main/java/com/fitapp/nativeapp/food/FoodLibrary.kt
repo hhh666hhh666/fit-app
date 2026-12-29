@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -115,23 +117,22 @@ internal fun FoodLibrary(app: FitApp) {
     var dialog by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<Obj?>(null) }
     var combo by remember { mutableStateOf<Obj?>(null) }
-    var expandedComboId by rememberSaveable { mutableStateOf<Long?>(null) }
     val foods = androidx.compose.foundation.lazy.rememberLazyListState()
     if (!combos) {
         FoodCatalog(app, foods, query, { query = it }, { combos = true }, { dialog = it })
     } else {
-        Page(app, "食物组合", restoreList = true, actions = {
+        Page(app, "食物组合", restoreList = true, insetBack = true, headerGap = 7.dp, actions = {
             FoodCreateButton("新建") { combo = Obj() }
         }) {
-            Segments(listOf("食物", "组合"), 1, Modifier.fillMaxWidth()) { combos = it == 1 }
+            Segments(listOf("食物", "组合"), 1, Modifier.fillMaxWidth(), contrastSelection = true) { combos = it == 1 }
             NutritionLoad(app, "combos", request = { (app.get("/combos") as Arr).objects() }) { rows ->
                 if (rows.isEmpty()) EmptyCard("还没有组合", "点右上角「新建」，或在记录一餐时点「把这一餐存为组合」。")
-                else ComboListCard(
-                    rows, expandedComboId, onExpand = { expandedComboId = it },
-                    onEdit = { combo = it }, onDelete = { deleting = it }
-                )
+                else ComboListCard(rows, onEdit = { combo = it }, onDelete = { deleting = it })
             }
-            Label("组合里每种食物的份量固定。\n修改组合不影响历史饮食记录。", size = 13, color = Muted)
+            Text(
+                "组合＝一串「食物 ＋ 固定份量」。记录一餐时在记录弹层里点一下即可整份加入；组合的改动不影响已记录的历史",
+                Modifier.padding(horizontal = 4.dp), style = FitType.body, fontSize = 13.sp, lineHeight = 20.sp, color = Muted
+            )
         }
     }
     if (dialog.isNotEmpty()) DataExchange(app, dialog) { dialog = "" }
