@@ -74,9 +74,9 @@ class MeasurementReviewTest {
 
     @Test fun recordCountAndSentinelAgree() {
         assertEquals("共 20 条", bodyPageLabel(0, 20, 20))
-        assertEquals("第 1 / 2 页", bodyPageLabel(0, 21, 21))
-        assertEquals("第 2 / 3 页", bodyPageLabel(1, 21, 41))
-        assertEquals("第 2 / 2 页", bodyPageLabel(1, 20, 40))
+        assertEquals("1 / 2", bodyPageLabel(0, 21, 21))
+        assertEquals("2 / 3", bodyPageLabel(1, 21, 41))
+        assertEquals("2 / 2", bodyPageLabel(1, 20, 40))
         assertEquals("第 1 页", bodyPageLabel(0, 21, -1))
         assertEquals("第 1 页", bodyPageLabel(0, 21, 20))
     }

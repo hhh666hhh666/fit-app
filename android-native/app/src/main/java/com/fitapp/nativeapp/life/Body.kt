@@ -30,7 +30,7 @@ import java.time.*
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-private val girths = linkedMapOf("chest" to "胸围", "waist" to "腰围", "hip" to "臀围", "arm" to "臂围")
+internal val girths = mapOf("chest" to "胸围", "waist" to "腰围", "hip" to "臀围", "arm" to "臂围")
 internal val activity = mapOf("sedentary" to "久坐", "light" to "经常走动", "active" to "体力工作")
 
 private val bodyFieldNames = mapOf("weight" to "体重", "bodyFat" to "体脂率") + girths
@@ -49,8 +49,8 @@ internal fun bodyPageLabel(page: Int, rows: Int, total: Int): String {
     return when {
         page == 0 && !more -> "共 $rows 条"
         rows == 0 -> "第 ${page + 1} 页"
-        !more -> "第 ${page + 1} / ${page + 1} 页"
-        total > end -> "第 ${page + 1} / ${(total - 1) / 20 + 1} 页"
+        !more -> "${page + 1} / ${page + 1}"
+        total > end -> "${page + 1} / ${(total - 1) / 20 + 1}"
         else -> "第 ${page + 1} 页"
     }
 }
@@ -192,7 +192,6 @@ internal fun BodyPage(app: FitApp, arg: String) {
     var profile by remember { mutableStateOf<Obj?>(null) }
     var energy by remember { mutableStateOf<Obj?>(null) }
     val jin = app.pref("weightUnit", "jin") == "jin"
-    val unit = if (jin) "斤" else "kg"
     var deleting by remember { mutableStateOf(false) }
     var recordCount by remember(app.userId, app.revision) { mutableIntStateOf(-1) }
     fun leave() {
@@ -204,14 +203,8 @@ internal fun BodyPage(app: FitApp, arg: String) {
     BackHandler(selecting) { leave() }
     FloatingListPage(app, "身体档案", selecting, "记录今天的数据", Icons.Rounded.Add,
         onAction = { if (!selecting) editor.add() }, onBack = ::leave, actions = {
-        Chip(if (selecting) "取消" else "管理") {
-            if (!deleting) {
-                editor.dismiss()
-                selected = emptySet()
-                selecting = !selecting
-            }
-        }
-    }) {
+            if (selecting && !deleting) Chip("取消") { leave() }
+        }) {
         LoadLife(app, "profile", { app.get("/profile") as Obj }) { person ->
             BodyProfileCard(person, onEdit = {
                 editor.dismiss()
@@ -237,10 +230,16 @@ internal fun BodyPage(app: FitApp, arg: String) {
                 }
             }
         }
-        Glass {
-            Line {
-                Label("全部记录", Modifier.weight(1f), bold = true)
-                if (deleting) Label("正在删除…",size=13,color=Muted)
+        Glass(verticalInset = 10.dp) {
+            Line(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp)) {
+                Label("全部记录", bold = true)
+                Spacer(Modifier.weight(1f))
+                val hint = when {
+                    deleting -> "正在删除…"
+                    selecting -> "点选要删的记录"
+                    else -> "点一条编辑 · 长按批量删除"
+                }
+                Label(hint, size = 12, color = Muted)
             }
             LoadLife(app, page, {
                 (app.get("/body/records?limit=21&offset=${page * 20}") as Arr).objects()
@@ -251,43 +250,23 @@ internal fun BodyPage(app: FitApp, arg: String) {
                     MeasurementSelection(selected.size, visible.isNotEmpty(), selected.containsAll(visible), deleting,
                         { selected = selected.toggleScope(visible) }, { delete = true })
                 }
-                rows.take(20).forEach { row ->
-                    val id = row.getLong("id")
-                    val fields = girths.mapNotNull { (k, l) ->
-                        row.str(k).takeIf { it.isNotEmpty() }?.let { "$l $it" }
+                Column {
+                    rows.take(20).forEach { row ->
+                        val id = row.getLong("id")
+                        key(id) {
+                            BodyRule()
+                            BodyHistoryRow(row, jin, if (selecting) id in selected else null, !deleting,
+                                startSelection = {
+                                    editor.dismiss()
+                                    selected = setOf(id)
+                                    selecting = true
+                                }, click = {
+                                    if (selecting) selected = if (id in selected) selected - id else selected + id
+                                    else editor.edit(row)
+                                })
+                        }
                     }
-                    val weight = displayMass(row.str("weight"), jin)
-                    val diff = displayMass(row.str("diff"), jin)
-                    HorizontalDivider(color = LineColor)
-                    Column(Modifier.fillMaxWidth().fitCombinedClick(onLongClick = {
-                        if (!deleting) {
-                            editor.dismiss()
-                            selecting = true
-                            selected = selected + id
-                        }
-                    }, onClick = {
-                        if (deleting) return@fitCombinedClick
-                        if (selecting) selected = if (id in selected) selected - id else selected + id
-                        else editor.edit(row)
-                    }).padding(vertical = 8.dp)) {
-                        Line {
-                            if (selecting) Label(if (id in selected) "✓" else "○", color = Accent)
-                            Label(row.str("date").replace('T', ' ').take(16), Modifier.weight(1f), size = 13)
-                            if (weight.isNotBlank()) Num("$weight $unit", size = 17)
-                        }
-                        val info = buildList {
-                            if (diff.isNotBlank()) add("较上次 $diff $unit")
-                            if (!row.isNull("bodyFat")) add("体脂 ${row.str("bodyFat")}%")
-                            addAll(fields)
-                        }
-                        if (info.isNotEmpty()) Label(info.joinToString(" · "), size = 13, color = Muted)
-                        row.str("note").takeIf { it.isNotBlank() }?.let { Label(it, size = 14) }
-                    }
-                }
-                if (rows.isNotEmpty() || page > 0) Line {
-                    if (page > 0) Chip("上一页") { page-- }
-                    Label(bodyPageLabel(page, rows.size, recordCount), Modifier.weight(1f), size = 13, color = Muted)
-                    if (rows.size > 20) Chip("下一页") { page++ }
+                    if (rows.isNotEmpty() || page > 0) BodyPager(page, rows.size, recordCount) { page = it }
                 }
             }
         }

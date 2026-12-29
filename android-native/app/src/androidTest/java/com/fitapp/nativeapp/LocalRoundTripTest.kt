@@ -1243,33 +1243,53 @@ class LocalRoundTripTest : LocalAccountFixture() {
                     "note" to "合成测量-$i"), false, now.minusDays(i.toLong())))
             }
             go("body")
-            now.toLocalDate().toString()
+            "${now.monthValue}.${now.dayOfMonth}"
         }
         waitForLabel("合成测量-0")
         waitForLabel("基础围度")
         waitForLabel("怎么算的")
         ui.onNodeWithText("记录今天的数据").assertIsDisplayed().assertHasClickAction()
         capture("body-overview")
+        ui.onNodeWithText("怎么算的").performScrollTo().performClick()
+        waitForLabel("= 今日总消耗")
+        capture("body-cost")
+        ui.onNodeWithText("知道了").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("今日消耗怎么算的").fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithText("编辑").performScrollTo().performClick()
+        waitForLabel("平时活动量")
+        capture("body-profile")
+        ui.onNodeWithContentDescription("关闭").performClick()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("平时活动量").fetchSemanticsNodes().isEmpty() }
         val scroll = ui.onNode(hasScrollAction() and hasAnyDescendant(hasText("基础围度")))
         scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, with(ui.density) { 72.dp.toPx() }) }
         val plus = ui.onNodeWithContentDescription("记录今天的数据").assertIsDisplayed().assertHasClickAction()
         val endDate = ui.onAllNodesWithText(latestDay).onFirst().getUnclippedBoundsInRoot()
-        Assert.assertTrue(endDate.right + 5.dp <= plus.getUnclippedBoundsInRoot().left)
+        val button = plus.getUnclippedBoundsInRoot()
+        Assert.assertTrue(endDate.right + 5.dp <= button.left || endDate.bottom + 5.dp <= button.top ||
+            button.bottom + 5.dp <= endDate.top)
         capture("body-trend")
         ui.onNodeWithText("合成测量-0").performScrollTo()
         ui.onNodeWithContentDescription("记录今天的数据").assertIsDisplayed()
             .assertWidthIsEqualTo(52.dp).assertHeightIsEqualTo(52.dp).performClick()
         waitForLabel("记录身体数据")
+        ui.onNodeWithContentDescription("胸围 cm").assertTextContains("97", substring = true)
+        capture("body-add")
         ui.onNodeWithContentDescription("关闭").performClick()
         ui.waitUntil(15000) { ui.onAllNodesWithText("记录身体数据").fetchSemanticsNodes().isEmpty() }
         ui.onNodeWithText("合成测量-0").performScrollTo().performClick()
         waitForLabel("编辑记录")
         ui.onNode(hasSetTextAction() and hasText("70.00")).performTextReplacement("69")
-        ui.onNodeWithText("保存").performScrollTo().performClick()
+        ui.onNodeWithText("保存").assertIsDisplayed().performClick()
         waitForLabel("69.00 kg")
         ui.onNodeWithContentDescription("切换至斤").performScrollTo().performClick()
         waitForLabel("138.0 斤")
-        ui.onNodeWithText("管理").performClick()
+        ui.onNodeWithText("管理").assertDoesNotExist()
+        ui.onNodeWithText("点一条编辑 · 长按批量删除").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("合成测量-5").performScrollTo()
+        capture("body-history")
+        ui.onNodeWithText("合成测量-0").performScrollTo().performTouchInput { longClick() }
+        waitForLabel("已选 1 项")
+        ui.onNodeWithText("点选要删的记录").assertExists()
         ui.onNodeWithText("记录今天的数据").assertDoesNotExist()
         ui.onNodeWithContentDescription("记录今天的数据").assertDoesNotExist()
         ui.onNodeWithText("全选本页").assertIsDisplayed().performClick()
@@ -1289,7 +1309,11 @@ class LocalRoundTripTest : LocalAccountFixture() {
         ui.onNodeWithText("删除 1 项").assertExists()
         ui.onNodeWithText("取消").performClick()
         main {
-            check((get("/body/records?limit=21&offset=0") as Arr).length() == 21)
+            val records = (get("/body/records?limit=21&offset=0") as Arr).objects()
+            check(records.size == 21)
+            val edited = records.single { it.str("note") == "合成测量-0" }
+            check(edited.getDouble("weight") == 69.0 && edited.getDouble("bodyFat") == 17.0)
+            check(listOf("chest", "waist", "hip", "arm").map { edited.getDouble(it) } == listOf(97.0, 77.0, 93.0, 34.0))
             check((get("/body") as Obj).obj("latest").getDouble("weight") == 69.0)
         }
     }
