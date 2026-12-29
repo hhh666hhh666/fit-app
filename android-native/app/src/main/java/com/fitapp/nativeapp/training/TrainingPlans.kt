@@ -66,7 +66,7 @@ internal fun TrainingWeek(app: FitApp) {
                     val plan = plans.find { it.getLong("id") == slot?.optLong("planId") }
                     val today = app.day.dayOfWeek.value == i + 1
                     if (i > 0) androidx.compose.material3.HorizontalDivider(thickness = .75.dp, color = LineColor)
-                    Line(Modifier.fillMaxWidth().clickable(enabled = !busy) { setting = i }.heightIn(min = 52.dp)) {
+                    Line(Modifier.fillMaxWidth().fitClick(enabled = !busy) { setting = i }.heightIn(min = 52.dp)) {
                         val dot = Modifier.size(8.dp)
                         Box(if (plan == null) dot.border(1.dp, Muted, CircleShape) else dot.background(Ink, CircleShape))
                         Label("周$label", size = 14, bold = true)

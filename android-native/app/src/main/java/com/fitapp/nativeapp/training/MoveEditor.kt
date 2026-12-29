@@ -321,7 +321,7 @@ private val targetUnitSpace = Regex(" (?=组|次|层|kg)")
 @Composable
 internal fun PlanMoveSummary(index: Int, move: Move, live: Boolean, onClick: () -> Unit) {
     val compact = compactForm()
-    val row = Modifier.fillMaxWidth().clickable(onClick = onClick)
+    val row = Modifier.fillMaxWidth().fitClick(onClick = onClick)
     val targets = move.targets()
     @Composable fun RowScope.heading() {
         Num((index + 1).toString(), Modifier.padding(end = if (live) 0.dp else 6.dp), color = Muted, size = 13)

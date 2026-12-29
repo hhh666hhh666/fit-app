@@ -192,7 +192,7 @@ private fun ProfileItemRetry(hasData: Boolean, onRetry: () -> Unit) {
 private fun ProfileHeader(app:FitApp,account:Obj?) {
     val id=account?.optLong("avatarId") ?: 0
     val name=account?.str("nickname").orEmpty().ifBlank { account?.str("username").orEmpty().ifBlank { app.username } }
-    Line(Modifier.fillMaxWidth().clickable { app.go("account") }.padding(vertical=4.dp)) {
+    Line(Modifier.fillMaxWidth().fitClick { app.go("account") }.padding(vertical=4.dp)) {
         val avatar=Modifier.size(58.dp).clip(CircleShape)
         if(id>0) Photo(app,"/account/avatars/$id/image?kind=crop",avatar)
         else Box(avatar.glassFrame(CircleShape),contentAlignment=Alignment.Center) {
@@ -223,7 +223,7 @@ private fun ProfileRow(
     last:Boolean=false,
     onRetry:(()->Unit)?=null
 ) {
-    Line(Modifier.fillMaxWidth().clickable { app.go(route) }.heightIn(min = 49.dp).padding(vertical = 14.dp)) {
+    Line(Modifier.fillMaxWidth().fitClick { app.go(route) }.heightIn(min = 49.dp).padding(vertical = 14.dp)) {
         Label(label,bold=true)
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             if (route == "settings") Text(detail, style = FitType.smallNumber, color = Muted, textAlign = TextAlign.End)
@@ -231,7 +231,7 @@ private fun ProfileRow(
         }
         if (onRetry != null) {
             Label("重试",
-                Modifier.clickable(role = Role.Button, onClick = onRetry)
+                Modifier.fitClick(press = PressStyle.Text, role = Role.Button, onClick = onRetry)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 size = 13, color = Deep, bold = true)
         }

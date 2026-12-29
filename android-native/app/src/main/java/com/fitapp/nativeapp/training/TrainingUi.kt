@@ -150,7 +150,7 @@ internal fun TrainingStats(app: FitApp) {
                 else Column(Modifier.padding(top = 2.dp)) {
                     prs.forEach { pr ->
                         HorizontalDivider(color = LineColor, thickness = 0.5.dp)
-                        Line(Modifier.fillMaxWidth().clickable { app.go("exercise-detail", pr.exerciseId) }
+                        Line(Modifier.fillMaxWidth().fitClick { app.go("exercise-detail", pr.exerciseId) }
                             .padding(vertical = 14.dp)) {
                             Label(pr.name, Modifier.weight(1f), size = 14)
                             Text(pr.lift.recordText(), style = FitType.number, fontSize = 14.sp, color = Ink)
@@ -196,7 +196,7 @@ internal fun ExercisePicker(
 @Composable
 internal fun TrainingCreateButton(label: String, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick),
+        Modifier.heightIn(min = 48.dp).fitClick(press = PressStyle.Scale, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Box(Modifier.glassFrame(CircleShape, FloatFrost).heightIn(min = 40.dp)

@@ -42,7 +42,7 @@ internal fun TodayDiet(
     Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal=CardInset)
         .padding(top = if (classic) padding + 5.dp else padding,
             bottom = if (classic) padding + 3.dp else padding)) {
-        Column(Modifier.fillMaxWidth().clickable { app.go("diet") }) {
+        Column(Modifier.fillMaxWidth().fitClick(press = PressStyle.Text) { app.go("diet") }) {
             val rowGap = when { tight -> 3.dp; classic -> 1.dp; roomyOverview -> 6.dp; else -> 5.dp }
             val kcal=data?.obj("totals")?.optDouble("kcal",0.0)?.roundToLong()
             val target=data?.obj("targets")?.optDouble("kcal")?.takeIf { it.isFinite() }?.roundToLong()?.takeIf { it>0 }
@@ -163,7 +163,7 @@ private fun Shortcuts(app: FitApp, roomyOverview: Boolean, onClick: (String) -> 
             val width by animateDpAsState(if (active) 14.dp else 6.dp, tween(150, easing = TabEase), label = "入口指示宽度")
             val color by animateColorAsState(if (active) Muted else LineColor, tween(150, easing = TabEase), label = "入口指示颜色")
             Box(Modifier.semantics { contentDescription="第 ${i+1} 页入口" }
-                .clickable { scope.launch { state.animateScrollToPage(i) } }
+                .fitClick(press = PressStyle.Scale) { scope.launch { state.animateScrollToPage(i) } }
                 .padding(start = 4.dp, end = 4.dp, top = if (roomyOverview) 11.dp else 6.dp,
                     bottom = if (roomyOverview) 1.dp else 6.dp)) {
                 Box(Modifier.height(6.dp).width(width).background(color, CircleShape))

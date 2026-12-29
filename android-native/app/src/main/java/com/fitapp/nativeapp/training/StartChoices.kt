@@ -51,7 +51,7 @@ internal fun StartPlanList(plans: List<Obj>, today: Obj?, busy: Boolean, pick: (
         .verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp)) {
         orderedStartPlans(plans, today).forEachIndexed { index, p ->
             if (index > 0) HorizontalDivider(thickness = .5.dp, color = LineColor)
-            Line(Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClickLabel = "开始训练") { pick(p) }
+            Line(Modifier.fillMaxWidth().fitClick(enabled = !busy, role = Role.Button, onClickLabel = "开始训练") { pick(p) }
                 .heightIn(min = 70.5.dp).padding(vertical = 12.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Line {

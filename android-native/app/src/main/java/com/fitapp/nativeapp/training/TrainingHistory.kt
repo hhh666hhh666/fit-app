@@ -146,7 +146,7 @@ internal fun LogMonthPicker(month: YearMonth, now: YearMonth, change: (YearMonth
             contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.ChevronLeft, "上个月", Modifier.size(22.dp), tint = Ink)
         }
-        Num("${month.year}年${month.monthValue}月", Modifier.clickable(role = Role.Button) { change(now) }
+        Num("${month.year}年${month.monthValue}月", Modifier.fitClick(press = PressStyle.Text, role = Role.Button) { change(now) }
             .padding(horizontal = 2.dp), size = 14)
         Box(Modifier.size(34.dp).clip(CircleShape).clickable(enabled = month < now, role = Role.Button) {
             change(month.plusMonths(1L))
@@ -219,7 +219,7 @@ internal fun TrainingLog(app: FitApp) {
                 Column(Modifier.fillMaxWidth()
                     .then(if (selecting) Modifier.semantics { selected = selectedRow }
                         .background(if (selectedRow) Wash else Color.Transparent, FormRound) else Modifier)
-                    .combinedClickable(
+                    .fitCombinedClick(
                         enabled = !busy && !(loading && selecting),
                         onClick = { if (!selecting) app.go("detail", id) else toggle() },
                         onLongClick = toggle, onLongClickLabel = "多选训练记录"
@@ -819,7 +819,7 @@ internal fun DetailForm(
                         }
                     })
                 Label("${move.sets.size} 组 · ${score(listOf(move))}", size = 12, color = Muted)
-                if (moves.size > 1) Label("移除", Modifier.clickable {
+                if (moves.size > 1) Label("移除", Modifier.fitClick(press = PressStyle.Text) {
                     updateMoves(moves.filterIndexed { n, _ -> n != i })
                 }.padding(vertical = 4.dp), size = 12, color = Danger)
             }

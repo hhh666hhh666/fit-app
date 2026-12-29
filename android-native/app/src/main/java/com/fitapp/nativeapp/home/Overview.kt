@@ -96,7 +96,7 @@ internal fun Overview(
                         if (sessions.isEmpty()) Label(if (date > day) "—" else "无训练记录",
                             Modifier.padding(vertical = 11.dp), 14, Muted)
                         for (item in sessions) {
-                            Line(Modifier.fillMaxWidth().clickable {
+                            Line(Modifier.fillMaxWidth().fitClick {
                                 open = false
                                 app.go("detail", item.getLong("id"))
                             }.padding(vertical = 11.dp)) {
