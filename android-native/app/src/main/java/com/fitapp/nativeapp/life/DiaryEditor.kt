@@ -3,7 +3,10 @@ package com.fitapp.nativeapp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -19,9 +22,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -81,24 +87,31 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
         }
         return
     }
+    DiaryEntryContent(d)
+}
+
+@Composable
+internal fun DiaryEntryContent(d: Draft) {
+    val app = d.app
+    val id = d.id
     var edit by rememberSaveable(id) { mutableStateOf(id==0L || d.dirty) }
     var decision by remember { mutableStateOf("") }
     val waiting=app.queued(d.group)
     val busy=d.saving || d.closed
     val issue=d.uncertain && !busy
-    val typing = edit && !busy && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val date = d.at.toLocalDate()
     val timestamp = "$date ${d.at.toLocalTime().toString().take(5)}"
-    Page(app,if(id==0L) "写日记" else "${date.monthValue}月${date.dayOfMonth}日",showHeader = !typing,
+    DiaryPage(app,if(id==0L) "写日记" else "${date.monthValue}月${date.dayOfMonth}日",
         headerGap = if (edit) 3.dp else 10.dp, actions={
         if (!busy) HeaderSegments(listOf("编辑","预览"), if(edit) 0 else 1) { edit = it == 0 }
     }, dock = {
-        if (!busy && (edit || d.dirty)) Column(Modifier.fillMaxWidth().padding(horizontal = PageGutter).padding(top = if (typing) 4.dp else 0.dp, bottom = if (typing) 0.dp else if (edit) 9.dp else 6.dp)
+        if (!busy && (edit || d.dirty)) Column(Modifier.fillMaxWidth().padding(horizontal = PageGutter)
+            .padding(bottom = if (edit) 9.dp else 6.dp)
             .glassShadow(FormRound, floating = false).clip(FormRound).background(Frost)
             .border(.5.dp, FrostEdge.copy(alpha = .55f), FormRound).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Line {
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).then(if (edit) Modifier.horizontalScroll(rememberScrollState()) else Modifier)) {
                     if (edit) DateLine(d.at, arrows = !compactForm()) { d.at=it; d.changed() }
                     else Label(timestamp, color=Muted, size=13)
                 }
@@ -112,7 +125,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             Label(timestamp, Modifier.padding(horizontal = PageGutter + 8.dp).padding(bottom = 8.dp),
                 color = Muted, size = 14)
         }
-    }) {
+    }) { viewport ->
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent)
         if(issue) Glass {
             Label("上次保存结果未确认。返回日记列表，核对日期和正文后再操作。",color=Danger)
@@ -128,9 +141,9 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             Label("本机保存失败",Modifier.weight(1f),color=Danger)
             Chip("重试") { d.changed() }
         }
-        if(edit && !busy) Glass {
+        if(edit && !busy) Glass(Modifier.heightIn(max = viewport)) {
             BasicTextField(d.title, { if (it.length <= 50) { d.title = it; d.changed() } else app.toast("标题最多 50 字") },
-                Modifier.fillMaxWidth().padding(top = if (typing) 0.dp else 7.dp, bottom = if (typing) 10.dp else 11.dp), singleLine = true,
+                Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 11.dp), singleLine = true,
                 textStyle = TextStyle(color = Ink, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold),
                 cursorBrush = SolidColor(Accent),
                 decorationBox = { input ->
@@ -139,14 +152,7 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
                         input()
                     }
                 })
-            BasicTextField(d.value, { d.edit(it) }, Modifier.fillMaxWidth().heightIn(292.dp, 440.dp),
-                textStyle = TextStyle(color = Ink, fontSize = 17.sp, lineHeight = 27.sp),
-                cursorBrush = SolidColor(Accent), decorationBox = { input ->
-                    Box {
-                        if (d.value.text.isEmpty()) Label("写点什么，支持 Markdown", size = 17, color = Muted)
-                        input()
-                    }
-                })
+            DiaryBody(d.value, d::edit)
         }
         else DiaryPreview(app, d.title, d.value.text)
         if(!busy && (d.dirty || waiting)) Line {
@@ -161,6 +167,57 @@ internal fun DiaryEntry(app:FitApp,id:Long) {
             decision=""
             if(discard) d.discard() else { d.uncertain=false; d.changed(); edit=true }
         }
+    }
+}
+
+@Composable
+private fun DiaryPage(
+    app: FitApp, title: String, headerGap: Dp,
+    actions: @Composable RowScope.() -> Unit, dock: @Composable () -> Unit,
+    content: @Composable ColumnScope.(Dp) -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        PageHeader(title, true, app::back, headerGap, actions = actions)
+        dock()
+        // 根窗口已扣除键盘。先量出固定栏以下的高度，再交给 Page 滚动提示和草稿操作。
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // 极矮窗口保留卡片内边距、标题和至少一行正文，允许外层滚动。
+            val minimum = 58.dp + with(LocalDensity.current) { 64.sp.toDp() }
+            val viewport = (maxHeight - 4.dp).coerceAtLeast(minimum)
+            Page(app, title, showHeader = false) { content(viewport) }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+internal fun DiaryBody(value: TextFieldValue, change: (TextFieldValue) -> Unit) {
+    val scroll = rememberScrollState()
+    val requester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    // 光标不动时键盘也会缩短视口。用同一份正文排版定位光标，避免长文总跳到末尾。
+    LaunchedEffect(focused, layout, value.selection, scroll.viewportSize) {
+        val result = layout ?: return@LaunchedEffect
+        if (!focused || result.layoutInput.text.text != value.text) return@LaunchedEffect
+        val offset = value.selection.end
+        val caret = result.getCursorRect(offset)
+        val line = result.getLineForOffset(offset)
+        requester.bringIntoView(caret.copy(right = caret.left + 1f,
+            top = result.getLineTop(line), bottom = result.getLineBottom(line)))
+    }
+    Box(Modifier.fillMaxWidth().heightIn(292.dp, 440.dp).verticalScroll(scroll),
+        propagateMinConstraints = true) {
+        BasicTextField(value, change, Modifier.fillMaxWidth().bringIntoViewRequester(requester)
+            .onFocusChanged { focused = it.isFocused },
+            textStyle = TextStyle(color = Ink, fontSize = 17.sp, lineHeight = 27.sp),
+            cursorBrush = SolidColor(Accent), onTextLayout = { layout = it },
+            decorationBox = { input ->
+                Box {
+                    if (value.text.isEmpty()) Label("写点什么，支持 Markdown", size = 17, color = Muted)
+                    input()
+                }
+            })
     }
 }
 
