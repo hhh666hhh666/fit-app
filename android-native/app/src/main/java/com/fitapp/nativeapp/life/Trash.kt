@@ -2,7 +2,6 @@ package com.fitapp.nativeapp
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -130,7 +129,7 @@ internal fun TrashFilters(category: String, enabled: Boolean, change: (String) -
             filters.keys.forEach { name ->
                 val active = name == category
                 Box(Modifier.widthIn(min = width).clip(CircleShape).background(if (active) Ink else Tint)
-                    .selectable(active, enabled = enabled, role = Role.Tab) {
+                    .fitSelectable(active, enabled = enabled, role = Role.Tab) {
                         if (shouldResetTrashCategory(category, name)) change(name)
                     }
                     .padding(horizontal = 10.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {

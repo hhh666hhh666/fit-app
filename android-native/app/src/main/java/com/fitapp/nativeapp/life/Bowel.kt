@@ -19,7 +19,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -74,8 +73,9 @@ internal fun BowelPage(app: FitApp, arg: String) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             bowelKinds.forEach { (key, name) ->
                 val type = if (key == "stool") 0 else 1
-                Column(Modifier.weight(1f).clip(FitRound).background(MealTints[type])
-                    .clickable(enabled = !adding, role = Role.Button) { quick(key) }.padding(vertical = 16.dp),
+                Column(Modifier.weight(1f)
+                    .fitClick(PressStyle.Card, enabled = !adding, role = Role.Button) { quick(key) }
+                    .clip(FitRound).background(MealTints[type]).padding(vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Label(name, size = 18, color = MealInks[type], bold = true)
                     Label("按现在记一次", size = 13, color = MealInks[type])
@@ -529,8 +529,7 @@ private fun BowelOptionChip(
             .background(if (selected) tint else Tint)
             .then(if (selected) Modifier.border(1.dp, ink, CircleShape) else Modifier)
             .alpha(if (enabled) 1f else .6f)
-            .semantics { this.selected = selected }
-            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .fitSelectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -549,11 +548,11 @@ private fun BowelDangerButton(
 ) {
     Box(
         modifier.defaultMinSize(minHeight = ButtonHeight)
+            .fitClick(PressStyle.Scale, enabled = enabled, role = Role.Button, onClick = onClick)
             .alpha(if (enabled) 1f else .48f)
             .clip(CircleShape)
             .background(Surface.copy(alpha = .5f))
             .border(1.dp, Danger.copy(alpha = .28f), CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {

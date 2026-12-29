@@ -3,7 +3,6 @@ package com.fitapp.nativeapp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,7 +65,7 @@ internal fun AlbumSheet(
                     val order = chosen.indexOf(mark) + 1
                     Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp))
                         .semantics { contentDescription = if (tab == "diet") "餐照" else "日记图片" }
-                        .toggleable(value = order > 0, role = Role.Checkbox) {
+                        .fitToggleable(value = order > 0, role = Role.Checkbox) {
                             chosen = chosen.toggleDiaryPhoto(mark)
                         }) {
                         Photo(app, entry.path + "/thumb", Modifier.fillMaxSize())

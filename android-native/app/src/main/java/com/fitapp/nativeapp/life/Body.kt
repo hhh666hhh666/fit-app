@@ -357,8 +357,8 @@ internal fun EmptyBodyProfile(onEdit: () -> Unit) {
         Spacer(Modifier.height(7.dp))
         Text("填一下性别、生日、身高和活动量，就能算出每天消耗。", color = Muted, fontSize = 13.sp, lineHeight = 21.sp)
         Spacer(Modifier.height(11.dp))
-        Label("去填写", Modifier.glassFrame(CircleShape, FloatFrost)
-            .clickable(role = Role.Button, onClick = onEdit)
+        Label("去填写", Modifier.fitClick(PressStyle.Scale, role = Role.Button, onClick = onEdit)
+            .glassFrame(CircleShape, FloatFrost)
             .padding(horizontal = 15.dp, vertical = 10.dp), size = 14, bold = true)
     }
 }

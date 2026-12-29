@@ -198,7 +198,8 @@ private fun AccountPill(text: String, color: Color, raised: Boolean = false, onC
         .shadow(3.dp, CircleShape, clip = false, ambientColor = FrostShadow, spotColor = FrostShadow)
         .background(FloatFrost, CircleShape)
     else Modifier.border(.5.dp, LineColor, CircleShape)
-    Box(surface.clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
+    Box(Modifier.fitClick(PressStyle.Scale, role = Role.Button, onClick = onClick)
+        .then(surface).clip(CircleShape)
         .heightIn(min = 34.dp).padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center) {
         Label(text, size = 14, color = color, bold = true)
@@ -241,9 +242,9 @@ internal fun AccountHeaderCard(
             Box(
                 Modifier
                     .size(92.dp)
-                    .glassFrame(CircleShape, FloatFrost)
                     .semantics { contentDescription = "更换头像" }
-                    .clickable(role = Role.Button, onClickLabel = "更换头像", onClick = onChangeAvatar),
+                    .fitClick(PressStyle.Scale, role = Role.Button, onClickLabel = "更换头像", onClick = onChangeAvatar)
+                    .glassFrame(CircleShape, FloatFrost),
                 contentAlignment = Alignment.Center,
                 content = avatar
             )

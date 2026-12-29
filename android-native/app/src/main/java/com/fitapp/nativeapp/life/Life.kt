@@ -31,7 +31,7 @@ private fun PickerChip(text: String, arrow: Boolean, open: () -> Unit) {
         Chip(text, onClick = open)
         return
     }
-    Row(Modifier.clip(CircleShape).background(Tint).clickable(onClick = open)
+    Row(Modifier.fitClick(PressStyle.Scale, onClick = open).clip(CircleShape).background(Tint)
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Num(text, size = 13)
         FitIcon(Glyph.ChevronRight, Muted.copy(alpha = .78f), Modifier.padding(start = 3.dp).size(13.dp))

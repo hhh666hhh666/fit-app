@@ -171,7 +171,10 @@ internal fun DiaryPhoto(
                 } else failed = true
             }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Tint),
+        val photoClick = if (file != null && !failed && !gone) {
+            Modifier.fitClick(PressStyle.Card, role = Role.Button, onClick = open)
+        } else Modifier
+        BoxWithConstraints(Modifier.fillMaxWidth().then(photoClick).clip(RoundedCornerShape(10.dp)).background(Tint),
             contentAlignment = Alignment.Center) {
             val preview = if (ratio > 0f) Modifier.height((maxWidth / ratio).coerceIn(48.dp, 1200.dp)) else Modifier
             when {
@@ -188,8 +191,7 @@ internal fun DiaryPhoto(
                     modifier = Modifier.fillMaxWidth()
                         // 长截图和全景图保留完整内容，限制预览高度并为点按留出空间。
                         .then(if (ratio > 0f) preview else Modifier.heightIn(min = 64.dp, max = 1200.dp))
-                        .onSizeChanged { measured = with(density) { it.height.toDp() } }
-                        .fitClick(press = PressStyle.Text, role = Role.Button, onClick = open),
+                        .onSizeChanged { measured = with(density) { it.height.toDp() } },
                     onSuccess = { state ->
                         ready()
                         val image = state.result.drawable
@@ -307,10 +309,10 @@ internal fun LifeMarkdown(
                 when {
                     item==null -> Label(block.body,color=Muted)
                     !item.optBoolean("exists") -> Label("${block.body} · 记录已删除",color=Muted)
-                    else -> Column(Modifier.fillMaxWidth().background(Wash).fitClick {
+                    else -> Column(Modifier.fillMaxWidth().fitClick(PressStyle.Card) {
                         if(item.str("kind")=="workout") app.go("detail",item.optLong("workoutId"))
                         else app.go("diet",arg=item.str("date"))
-                    }.padding(12.dp)) {
+                    }.background(Wash).padding(12.dp)) {
                         Label(refTitle(item),bold=true)
                         Label(refDescription(item),size=13,color=Muted)
                     }
