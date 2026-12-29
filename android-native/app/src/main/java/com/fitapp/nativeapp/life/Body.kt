@@ -31,7 +31,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 private val girths = linkedMapOf("chest" to "胸围", "waist" to "腰围", "hip" to "臀围", "arm" to "臂围")
-private val activity = mapOf("sedentary" to "久坐", "light" to "经常走动", "active" to "体力工作")
+internal val activity = mapOf("sedentary" to "久坐", "light" to "经常走动", "active" to "体力工作")
 
 private val bodyFieldNames = mapOf("weight" to "体重", "bodyFat" to "体脂率") + girths
 
@@ -293,24 +293,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
         }
     }
     profile?.let { ProfileForm(app, it) { profile = null } }
-    energy?.let { e ->
-        Sheet("今日消耗怎么算的", { energy = null }) {
-            Label("体重 ${e.str("weightKg")} kg · ${e.str("weightAt").replace("T", " ").take(16)}", color = Muted)
-            Label("基础代谢 ${e.str("bmr")} × 活动系数 ${e.str("activityFactor")} = ${e.str("baseKcal")} 大卡")
-            Label("日常活动不含专门训练。另加今天手填训练消耗 ${e.str("trainingKcal", "0")} 大卡。")
-            DisplayNum("合计 ${e.str("totalKcal")} 大卡")
-            energySubstitution(e)?.let { formula ->
-                var expanded by remember { mutableStateOf(false) }
-                Chip(if (expanded) "收起计算步骤" else "查看计算步骤") { expanded = !expanded }
-                if (expanded) {
-                    Label("基础代谢 · Mifflin-St Jeor", bold = true)
-                    Label(formula)
-                    Label("基础代谢和乘以活动系数后的结果分步四舍五入，再加上训练消耗。", color = Muted, size = 13)
-                    Label("${e.str("baseKcal")} + ${e.str("trainingKcal", "0")} = ${e.str("totalKcal")} 大卡")
-                }
-            }
-        }
-    }
+    energy?.let { BodyEnergySheet(it) { energy = null } }
     editor.record?.let { row -> BodyForm(app, row, jin, { editor.dismiss() }) { page = 0 } }
     if (delete) Confirm("删除 ${selected.size} 条测量记录？", "移入回收站，30 天内可恢复。", { delete = false }, "删除", true) {
         delete = false
