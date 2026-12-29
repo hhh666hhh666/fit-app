@@ -254,7 +254,7 @@ internal fun LifeMarkdown(
         val deck = diaryViewer(session.ready, position) ?: return@let
         val photo = session.ready[position] ?: return@let
         Dialog(onDismissRequest = { session.viewer = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            SheetUploads()
+            DialogUploads()
             key(position, photo.path) {
                 AlbumViewer(app, photo, deck.index, deck.positions.size,
                     { session.viewer = deck.move(it) }, { session.viewer = null }) {

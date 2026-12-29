@@ -9,9 +9,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -111,7 +113,6 @@ internal fun UploadBar(tasks: List<Upload>, onRetry: (Upload) -> Unit, onDiscard
 
 private val Upload.canDiscard: Boolean get() = !success && (failure.isNotEmpty() || state != "保存中")
 
-@OptIn(ExperimentalAnimationApi::class)
 @Composable
 private fun UploadCard(status: UploadStatus, panel: UploadBarState, tasks: List<Upload>,
                        onRetry: (Upload) -> Unit, onDiscard: (Upload) -> Unit) {
@@ -123,29 +124,35 @@ private fun UploadCard(status: UploadStatus, panel: UploadBarState, tasks: List<
         (if (wide) 264.dp else 236.dp) * config.fontScale.coerceAtLeast(1f))
     val motion = LocalMotionEnabled.current
     val open = status.expanded
-    // 宽度、标题、图标、箭头和列表用同一个过渡。中途再点时从当前帧反向。
-    val fold = updateTransition(open, label = "上传窗收展")
-    val width by fold.animateDp(transitionSpec = {
-        if (motion) tween(if (targetState) 380 else 320, easing = UploadEase) else snap()
-    }, label = "上传窗宽度") { if (it) full else minOf(compact, full) }
+    // 同一阻尼进度驱动尺寸和图层，反向时保留速度。每帧只测量正在变化的边界，
+    // 不重组明细，不在收起后留下覆盖下方按钮的透明触摸区。
+    val fold = animateFloatAsState(if (open) 1f else 0f,
+        animationSpec = if (motion) UploadFold else snap(), label = "上传窗收展")
+    val hasDetails by remember(fold) { derivedStateOf { fold.value > 0f } }
     val rows = remember(panel, tasks) { tasks.associateWith { UploadRow(it, panel.number(it)) } }
-    Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 16.dp).width(width)
+    Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 16.dp)
+        .layout { measurable, limits ->
+            val width = limits.constrainWidth(lerp(minOf(compact, full), full, fold.value).roundToPx())
+            val card = measurable.measure(limits.copy(minWidth = width, maxWidth = width))
+            layout(width, card.height) { card.place(0, 0) }
+        }
         .shadow(10.dp, UploadRound).background(Surface).border(Dp.Hairline, LineColor, UploadRound)
         .semantics { paneTitle = "图片上传队列" }, horizontalAlignment = Alignment.CenterHorizontally) {
         UploadHeader(status, fold) { panel.minimized = !panel.minimized }
-        val lift = with(LocalDensity.current) { 8.dp.roundToPx() }
-        fold.AnimatedVisibility(visible = { it },
-            enter = if (!motion) EnterTransition.None else
-                expandVertically(tween(380, easing = UploadEase), expandFrom = Alignment.Top) +
-                    fadeIn(tween(FitMotion.Tab, 65, TabEase)) + slideInVertically(tween(320, 45, TabEase)) { -lift },
-            exit = if (!motion) ExitTransition.None else
-                shrinkVertically(tween(285, easing = UploadEase), shrinkTowards = Alignment.Top) +
-                    fadeOut(tween(115, easing = TabEase)) + slideOutVertically(tween(FitMotion.State, easing = TabEase)) { -lift }
-        ) {
+        if (open || hasDetails) {
             // 明细始终按展开宽度排版，收起时只裁剪外壳，避免文字重排。
             val height = minOf(config.screenHeightDp.dp * .38f, 310.dp)
             val resize = if (motion) Modifier.animateContentSize(tween(285, easing = UploadEase)) else Modifier
-            Column(Modifier.requiredWidth(full).heightIn(max = height).then(resize).verticalScroll(rememberScrollState())
+            Column(Modifier.clipToBounds().layout { measurable, limits ->
+                val width = full.roundToPx()
+                val body = measurable.measure(limits.copy(minWidth = width, maxWidth = width))
+                val shown = limits.constrainHeight((body.height * fold.value).roundToInt())
+                layout(limits.maxWidth, shown) {
+                    body.placeWithLayer((limits.maxWidth - width) / 2, 0) {
+                        alpha = fold.value.coerceIn(0f, 1f)
+                    }
+                }
+            }.heightIn(max = height).then(resize).verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
                 status.pending.forEach { task ->
                     key(task.id) {
@@ -161,22 +168,23 @@ private fun UploadCard(status: UploadStatus, panel: UploadBarState, tasks: List<
 }
 
 @Composable
-private fun UploadHeader(status: UploadStatus, fold: Transition<Boolean>, toggle: () -> Unit) {
-    val motion = LocalMotionEnabled.current
+private fun UploadHeader(status: UploadStatus, fold: State<Float>, toggle: () -> Unit) {
     val open = status.expanded
     val control = if (status.done) Modifier else Modifier
         .fitClick(press = PressStyle.Text, role = Role.Button, onClick = toggle)
         .semantics { contentDescription = if (open) "最小化上传进度" else "展开上传进度" }
-    val rowHeight by fold.animateDp(transitionSpec = {
-        if (motion) tween(340, easing = UploadEase) else snap()
-    }, label = "上传窗标题") { if (it) 66.dp else 52.dp }
-    val size by fold.animateDp(transitionSpec = {
-        if (motion) tween(260, easing = TabEase) else snap()
-    }, label = "上传图标") { if (it) 34.dp else 26.dp }
-    Row(Modifier.fillMaxWidth().heightIn(min = rowHeight).then(control).padding(horizontal = 16.dp, vertical = 8.dp),
+    Row(Modifier.fillMaxWidth().layout { measurable, limits ->
+        val height = limits.constrainHeight(lerp(52.dp, 66.dp, fold.value).roundToPx())
+        val header = measurable.measure(limits.copy(minHeight = height))
+        layout(header.width, header.height) { header.place(0, 0) }
+    }.then(control).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        UploadBadge(status.kind, size, done = status.done)
-        val font = if (open) 14 else 13
+        Box(Modifier.layout { measurable, _ ->
+            val edge = lerp(26.dp, 34.dp, fold.value).roundToPx()
+            val badge = measurable.measure(Constraints.fixed(edge, edge))
+            layout(edge, edge) { badge.place(0, 0) }
+        }, propagateMinConstraints = true) { UploadBadge(status.kind, 34.dp, done = status.done) }
+        val font = 13
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -192,10 +200,9 @@ private fun UploadHeader(status: UploadStatus, fold: Transition<Boolean>, toggle
             UploadMeter(status.track, status.percent, 5.dp, status.done)
         }
         if (!status.done) {
-            val angle by fold.animateFloat(transitionSpec = {
-                if (motion) tween(330, easing = UploadEase) else snap()
-            }, label = "上传明细") { if (it) -90f else 90f }
-            FitIcon(Glyph.ChevronRight, Muted, Modifier.size(16.dp).rotate(angle), selected = true)
+            FitIcon(Glyph.ChevronRight, Muted, Modifier.size(16.dp).graphicsLayer {
+                rotationZ = 90f - 180f * fold.value
+            }, selected = true)
         }
     }
 }

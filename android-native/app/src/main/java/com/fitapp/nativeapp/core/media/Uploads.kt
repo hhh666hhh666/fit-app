@@ -123,8 +123,9 @@ private fun FitApp.retry(task:Upload) {
 
 internal val LocalPanelApp=staticCompositionLocalOf<FitApp?> { null }
 
-// A modal sheet has its own Android window. Only its topmost host presents the queue.
-@Composable internal fun SheetUploads() {
+// Material 3 的普通底部弹层和页面共用 applicationWindowToken。上传 Popup 在其上层，
+// 开关弹层时保留原窗口和过渡。只有独立 Dialog 需要在自己的窗口内接管上传控件。
+@Composable internal fun DialogUploads() {
     val app=LocalPanelApp.current ?: return
     val owner=remember { Any() }
     DisposableEffect(app,owner) {

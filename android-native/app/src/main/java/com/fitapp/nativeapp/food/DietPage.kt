@@ -441,7 +441,7 @@ private fun DietTrends(app: FitApp, targets: Obj?) {
                 chart(Modifier.fillMaxWidth().height(180.dp))
             }
             if (expanded) Dialog({ expanded = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-                SheetUploads()
+                DialogUploads()
                 Column(Modifier.fillMaxSize().background(Surface).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Line {
                         title()

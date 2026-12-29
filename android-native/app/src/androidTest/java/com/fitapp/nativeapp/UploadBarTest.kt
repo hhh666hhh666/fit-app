@@ -1,10 +1,14 @@
 package com.fitapp.nativeapp
 
 import android.net.Uri
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ViewRootForTest
@@ -17,15 +21,18 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 
 class UploadBarTest {
     @get:Rule val ui = createComposeRule()
 
-    // 只驱动展示层。所有任务与回调归本用例所有，不接入账号、文件、网络或实际上传队列。
+    // 只用合成任务。除弹层宿主用例外，队列和回调也由测试持有。
     private val tasks = mutableStateListOf<Upload>()
     private val retried = mutableListOf<Upload>()
     private val removed = mutableListOf<Upload>()
@@ -134,6 +141,93 @@ class UploadBarTest {
         }
     }
 
+    // 由 Android 选择接收触摸的窗口。直接向 Compose 根发事件会绕过弹层遮挡。
+    private fun tapHeader(bounds: Rect) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                bounds.center.x, bounds.center.y, 0)
+            try {
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                instrumentation.sendPointerSync(event)
+            } finally {
+                event.recycle()
+            }
+        }
+    }
+
+    @Test fun failedUploadWindowStaysMountedAndTouchableAcrossBreakfastSheet() {
+        val app = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
+        ui.waitUntil(15_000) { app.ready }
+        assumeTrue(app.userId == 0L && app.uploads.isEmpty())
+        val failed = List(2) { breakfast().apply { failure = "读取失败" } }
+        val meal = mutableStateOf(false)
+        try {
+            // 直接放入两条失败记录，不启动上传。沿用 Root 的宿主条件，才能发现弹层接管和重建。
+            ui.runOnUiThread { app.uploads.addAll(failed) }
+            ui.setContent {
+                FitTheme {
+                    CompositionLocalProvider(LocalPanelApp provides app, LocalMotionEnabled provides true) {
+                        Box(Modifier.fillMaxSize().testTag("page")) {
+                            if (meal.value) MealPanel("2026-12-29", "breakfast", "08:00", false,
+                                { meal.value = false }, {}) {}
+                            if (app.sheetHosts.isEmpty()) UploadPanel(app)
+                        }
+                    }
+                }
+            }
+            val collapse = "最小化上传进度"
+            val expand = "展开上传进度"
+            val header = ui.onNode(hasContentDescription(expand) or hasContentDescription(collapse))
+            val page = ui.onNodeWithTag("page").screenBounds()
+            toggle(collapse).performClick()
+            val mini = toggle(expand).screenBounds()
+            fun currentHost(): ViewRootForTest {
+                val node = header.fetchSemanticsNode()
+                return ui.runOnIdle { node.root as ViewRootForTest }
+            }
+            val host = currentHost()
+            val tolerance = with(ui.density) { 2.dp.toPx() }
+            fun checkCompact() {
+                header.assertIsDisplayed().assert(hasContentDescription(expand))
+                assertSame("打开或关闭早餐不能重建上传窗", host, currentHost())
+                val frame = header.screenBounds()
+                assertEquals("保持页面居中", page.center.x, frame.center.x, tolerance)
+                assertEquals("顶边不能跟随餐次滑动", mini.top, frame.top, tolerance)
+                assertEquals("不能重新播放入场缩放", mini.width, frame.width, tolerance)
+                text("2 张失败").assertIsDisplayed()
+            }
+            fun transition(action: () -> Unit) {
+                ui.mainClock.autoAdvance = false
+                try {
+                    action()
+                    ui.mainClock.advanceTimeByFrame()
+                    checkCompact()
+                    ui.mainClock.advanceTimeBy(80)
+                    checkCompact()
+                } finally {
+                    ui.mainClock.autoAdvance = true
+                }
+                checkCompact()
+            }
+            transition { ui.runOnUiThread { meal.value = true } }
+            text("早餐").assertIsDisplayed()
+            tapHeader(mini)
+            val full = toggle(collapse).screenBounds()
+            assertSame(host, currentHost())
+            assertEquals(page.center.x, full.center.x, tolerance)
+            assertEquals(mini.top, full.top, tolerance)
+            ui.onAllNodesWithText("重试").assertCountEquals(2)
+            tapHeader(full)
+            checkCompact()
+            transition { ui.onNodeWithContentDescription("关闭").performSemanticsAction(SemanticsActions.OnClick) }
+            text("早餐").assertDoesNotExist()
+        } finally {
+            ui.runOnUiThread { app.uploads.removeAll(failed) }
+        }
+    }
+
     @Test fun mealPanelUploadStaysCenteredAndReversesFromTheCurrentWidth() {
         tasks.add(breakfast())
         ui.setContent {
@@ -151,6 +245,10 @@ class UploadBarTest {
         val expand = "展开上传进度"
         val page = ui.onNodeWithTag("page").screenBounds()
         val full = toggle(collapse).screenBounds()
+        // 标题宽度和整张卡片的可见高度都应从当前帧反向，明细不能整块消失或闪回。
+        val card = ui.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "图片上传队列"),
+            useUnmergedTree = true)
+        val fullHeight = card.screenBounds().height
         val tolerance = with(ui.density) { 2.dp.toPx() }
         assertEquals("初次展开应在页面中央", page.center.x, full.center.x, tolerance)
         fun width(action: String): Float {
@@ -161,6 +259,7 @@ class UploadBarTest {
         }
         toggle(collapse).performClick()
         val compact = width(expand)
+        val compactHeight = card.screenBounds().height
         assertTrue(compact < full.width)
         text("早餐 · 1").assertDoesNotExist()
         toggle(expand).performClick()
@@ -171,19 +270,27 @@ class UploadBarTest {
             toggle(collapse).performSemanticsAction(SemanticsActions.OnClick)
             ui.mainClock.advanceTimeBy(64)
             val shrinking = width(expand)
+            val shrinkingHeight = card.screenBounds().height
             ui.mainClock.advanceTimeBy(32)
             val narrower = width(expand)
+            val lower = card.screenBounds().height
             assertTrue("宽度应逐步收窄", compact < narrower && narrower < shrinking && shrinking < full.width)
+            assertTrue("明细应随宽度逐步收起", compactHeight < lower && lower < shrinkingHeight && shrinkingHeight < fullHeight)
             toggle(expand).performSemanticsAction(SemanticsActions.OnClick)
             ui.mainClock.advanceTimeByFrame()
             val turning = width(collapse)
+            val turningHeight = card.screenBounds().height
             assertTrue("反向时不能跳到任一端点", compact < turning && turning < full.width)
             assertEquals("反向首帧不应超过前两帧的变化量", narrower, turning, shrinking - narrower + tolerance)
+            assertEquals("明细反向首帧不能跳变", lower, turningHeight, shrinkingHeight - lower + tolerance)
             ui.mainClock.advanceTimeBy(80)
             val growing = width(collapse)
             assertTrue("反向后应逐步展开", turning < growing && growing < full.width)
+            val growingHeight = card.screenBounds().height
+            assertTrue("明细应随宽度逐步展开", turningHeight < growingHeight && growingHeight < fullHeight)
             ui.mainClock.advanceTimeBy(600)
             assertEquals(full.width, width(collapse), tolerance)
+            assertEquals(fullHeight, card.screenBounds().height, tolerance)
             text("早餐 · 1").assertIsDisplayed()
         } finally {
             ui.mainClock.autoAdvance = true

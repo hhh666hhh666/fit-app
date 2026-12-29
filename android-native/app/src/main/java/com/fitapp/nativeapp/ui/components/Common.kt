@@ -466,7 +466,6 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
             Box(Modifier.padding(vertical = 9.dp).size(38.dp, 4.dp)
                 .background(if (compactClose) SheetGrip else Tint, CircleShape))
         }) {
-        SheetUploads()
         val limit = LocalConfiguration.current.screenHeightDp.dp * when {
             header != null -> .845f
             footer != null -> .78f
