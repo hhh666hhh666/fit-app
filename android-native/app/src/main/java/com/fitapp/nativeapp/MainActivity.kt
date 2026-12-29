@@ -4,7 +4,6 @@ package com.fitapp.nativeapp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
@@ -19,32 +18,30 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
-import kotlinx.coroutines.launch
 
 import androidx.compose.ui.graphics.drawscope.rotate
 import android.os.Bundle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
-import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.text.selection.SelectionContainer
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.CancellationException
 
 internal val LocalViewerVisible = staticCompositionLocalOf<MutableState<Boolean>?> { null }
 
@@ -145,13 +142,15 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
         Column(Modifier.widthIn(max = 470.dp).fillMaxWidth().glassFrame()
             .padding(start = 19.dp, top = 17.dp, end = 19.dp, bottom = 19.dp),
             verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp).background(Surface,CircleShape).padding(3.dp)){
-                listOf("登录","注册").forEachIndexed { i,title ->
-                    val active=register==(i==1)
-                    Box(Modifier.weight(1f).clip(CircleShape).background(if(active)Tint else Color.Transparent)
-                        .semantics { selected = active }
-                        .clickable(!waiting){mode(i==1)}.heightIn(min=37.dp).padding(vertical=7.dp),contentAlignment=Alignment.Center){
-                        Label(title,size=13,bold=active)
+            Box(Modifier.fillMaxWidth().padding(bottom = 4.dp).background(Surface,CircleShape).padding(3.dp)) {
+                MovingSelection(if (register) 1 else 0, 2) { anchor ->
+                    listOf("登录","注册").forEachIndexed { i,title ->
+                        val active = register == (i == 1)
+                        Box(Modifier.weight(1f).then(anchor(i)).clip(CircleShape)
+                            .fitSelectable(active, enabled = !waiting, role = Role.Tab) { mode(i == 1) }
+                            .heightIn(min = 37.dp).padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
+                            Label(title, size = 13, bold = active)
+                        }
                     }
                 }
             }
@@ -165,26 +164,16 @@ internal const val AccessNotice = "本站统计页面访问与功能使用。管
     }
 }
 
-private val tabs=listOf("home","log","stats","profile")
-private const val TabSlideMillis = 260
+internal val mainTabs=listOf("home","log","stats","profile")
 
 @Composable private fun Root(app:FitApp) {
     val holder=rememberSaveableStateHolder()
     val current=app.stack.last()
     // 底栏中钮只叠加一个选择面板，整页过渡仍指向来源页，避免移除并重建其数据和滚动状态。
     val source = if (current.route == "start")
-        app.stack.getOrNull(app.stack.lastIndex - 1)?.takeIf { it.route in tabs }
+        app.stack.getOrNull(app.stack.lastIndex - 1)?.takeIf { it.route in mainTabs }
     else null
     val page = source ?: current
-    // 在弹层挂载和关闭的过渡帧也不向后面的页面或底栏派发操作。
-    val behind = if (source == null) Modifier else Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
-        awaitEachGesture {
-            do {
-                val changes = awaitPointerEvent(PointerEventPass.Initial).changes
-                changes.forEach { it.consume() }
-            } while (changes.any { it.pressed })
-        }
-    }
     BackHandler(app.stack.size>1 || current.route!="home") { app.back() }
     val activeIds=app.stack.map { it.instance }
     val retained=remember { mutableSetOf<Long>() }
@@ -197,18 +186,11 @@ private const val TabSlideMillis = 260
         retained.filter { it !in activeIds && it>0 }.forEach { holder.removeState(it.toString()); retained.remove(it) }
     }
     Box(Modifier.fillMaxSize()) {
-        AnimatedContent(page, modifier = behind, transitionSpec={
-            val from=tabs.indexOf(initialState.route)
-            val to=tabs.indexOf(targetState.route)
-            val sign=if((from>=0 && to>=0 && to<from) || (from<0 && targetState.instance<initialState.instance)) -1 else 1
-            val mainTab = from >= 0 && to >= 0
-            val slide = tween<androidx.compose.ui.unit.IntOffset>(
-                if (mainTab) TabSlideMillis else 275, easing = if (mainTab) TabEase else FitEase
-            )
-            slideInHorizontally(slide) { sign * it } togetherWith
-                slideOutHorizontally(slide) { -sign * it }
-        },label="页面") { d ->
-            val primary=d.route in tabs
+        NavigationPages(page, covered = source != null, bar = { route, active ->
+            Spacer(Modifier.fillMaxWidth().height(120.dp).background(BarScrim))
+            BottomBar(app, route, Modifier.align(Alignment.BottomCenter), active)
+        }) { d ->
+            val primary=d.route in mainTabs
             val key=if(primary)d.route else d.instance.toString()
             Box(Modifier.fillMaxSize().padding(bottom=if(primary)108.dp else 0.dp)) {
                 holder.SaveableStateProvider(key) {
@@ -225,10 +207,6 @@ private const val TabSlideMillis = 260
                 }
             }
         }
-        if (page.route in tabs) {
-            Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(120.dp).background(BarScrim))
-            BottomBar(app, page.route, Modifier.align(Alignment.BottomCenter).then(behind))
-        }
         if (source != null) {
             holder.SaveableStateProvider(current.instance.toString()) {
                 TrainingEntry(app, current.id)
@@ -242,15 +220,16 @@ private const val TabSlideMillis = 260
 // 正文按四个页面滑动，底栏按五列滑动。用列坐标保持换向时的当前位置，宽度变化时直接重新对齐。
 @Composable
 internal fun Modifier.bottomTabIndicator(current: String): Modifier {
-    val index = tabs.indexOf(current)
-    val column by animateFloatAsState(
-        targetValue = if (index < 2) index.toFloat() else index + 1f,
-        animationSpec = tween(TabSlideMillis, easing = TabEase),
+    val index = mainTabs.indexOf(current)
+    val target = if (index < 2) index.toFloat() else index + 1f
+    val column = if (LocalMotionEnabled.current) animateFloatAsState(
+        targetValue = target,
+        animationSpec = tween(FitMotion.Tab, easing = TabEase),
         label = "底栏选中胶囊"
-    )
+    ) else null
     return drawBehind {
         val slot = size.width / 5
-        val center = slot * (column + .5f)
+        val center = slot * ((column?.value ?: target) + .5f)
         val x = if (layoutDirection == LayoutDirection.Rtl) size.width - center else center
         val width = minOf(58.dp.toPx(), slot)
         val height = 50.dp.toPx()
@@ -264,7 +243,7 @@ internal fun BottomTabRow(current: String, modifier: Modifier, onSelect: (String
     val labels = listOf("首页", "日志", "统计", "我的")
     val icons = listOf(Glyph.Home, Glyph.Log, Glyph.Stats, Glyph.Person)
     Row(modifier.bottomTabIndicator(current), verticalAlignment = Alignment.CenterVertically) {
-        tabs.forEachIndexed { i, key ->
+        mainTabs.forEachIndexed { i, key ->
             if (i == 2) Spacer(Modifier.weight(1f))
             BottomTab(labels[i], icons[i], current == key, Modifier.weight(1f)) { onSelect(key) }
         }
@@ -294,7 +273,7 @@ private fun BottomTab(label: String, icon: Glyph, selected: Boolean, modifier: M
     }
 }
 
-@Composable private fun BottomBar(app:FitApp,current:String,modifier:Modifier) {
+@Composable private fun BottomBar(app:FitApp,current:String,modifier:Modifier,interactive:Boolean) {
     val active=app.pref("activeWorkout")=="1"
     var ask by remember(active) { mutableStateOf(false) }
     if (ask) Confirm("已有训练进行中", "继续上次训练，还是选择新计划？选择计划前会保留原进度。",
@@ -304,11 +283,16 @@ private fun BottomTab(label: String, icon: Glyph, selected: Boolean, modifier: M
         app.go("start")
     }
     val fx=app.pref("resumeFx","meteor")
-    val animate=active && fx!="off" && android.animation.ValueAnimator.areAnimatorsEnabled()
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val animate = active && fx != "off" && interactive && !ask && LocalMotionEnabled.current &&
+        lifecycle.isAtLeast(Lifecycle.State.RESUMED) && LocalWindowInfo.current.isWindowFocused
     Box(modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=14.dp).height(96.dp)) {
         BottomTabRow(current, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(62.dp)
-            .glassFrame(TabShape, TabFrost, floating = true).padding(horizontal = 6.dp), app::tab)
+            .glassFrame(TabShape, TabFrost, floating = true).padding(horizontal = 6.dp)) {
+            if (interactive && app.stack.lastOrNull()?.route.orEmpty() in mainTabs) app.tab(it)
+        }
         val glow = fx == "glow"
+        val press = remember { MutableInteractionSource() }
         val angle = if (animate) rememberInfiniteTransition(label="训练")
             .animateFloat(0f, 360f, infiniteRepeatable(tween(if (glow) 4000 else 5000, easing=LinearEasing)),
                 label="光轨") else null
@@ -334,16 +318,17 @@ private fun BottomTab(label: String, icon: Glyph, selected: Boolean, modifier: M
                     }
                 }
             }
-        }.padding(4.dp).actionShadow()
+        }.padding(4.dp).pressFeedback(press, shrink = true).actionShadow()
             .clip(CircleShape).background(Ember).semantics { contentDescription=if(active)"继续训练" else "开始训练" }
             .combinedClickable(
+                interactionSource = press, indication = null,
                 onLongClick = {
-                    if (app.stack.lastOrNull()?.route == current) {
+                    if (interactive && app.stack.lastOrNull()?.route == current) {
                         if (active) ask = true else app.go("start")
                     }
                 },
                 onClick = {
-                    if (app.stack.lastOrNull()?.route == current) app.go(if (active) "session" else "start")
+                    if (interactive && app.stack.lastOrNull()?.route == current) app.go(if (active) "session" else "start")
                 }
             ),
             contentAlignment=Alignment.Center) {

@@ -1,0 +1,160 @@
+package com.fitapp.nativeapp
+
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+// 所有在屏页面共享一个位移。换向时复用已露出的页面，连续切换只保留视口内的两页和新目标。
+private class PageSlide(
+    val target: Destination,
+    slots: Map<Destination, Int> = mapOf(target to 0),
+    start: Float = 0f,
+    private val duration: Int = 0,
+    private val tabChange: Boolean = false
+) {
+    private val position = Animatable(start)
+    private val end = slots.getValue(target).toFloat()
+    var pages by mutableStateOf(slots)
+        private set
+    val settled get() = pages.size == 1
+
+    fun next(page: Destination, motion: Boolean): PageSlide {
+        // Album releases its viewer immediately when ownership of the route changes.
+        // Sliding an already empty layer would expose a blank strip and stale controls.
+        if (!motion || page == target || target.route == "album" || target.route == "photo" || page.route == "photo")
+            return PageSlide(page)
+        val from = mainTabs.indexOf(target.route)
+        val to = mainTabs.indexOf(page.route)
+        val tabs = from >= 0 && to >= 0
+        val forward = if (tabs) to > from else page.instance > target.instance
+        val at = if (settled) 0f else position.value
+        val visible = pages.filterValues { abs(it - at) < 1f }
+        val slot = visible[page] ?: if (forward) ceil(at).toInt() + 1 else floor(at).toInt() - 1
+        if (at == slot.toFloat()) return PageSlide(page)
+        val millis = when {
+            tabs -> FitMotion.Tab
+            forward -> FitMotion.Enter
+            else -> FitMotion.Exit
+        }
+        return PageSlide(page, visible + (page to slot), at, millis, tabs)
+    }
+
+    suspend fun run() {
+        if (settled) return
+        position.animateTo(end, tween(duration, easing = if (tabChange) TabEase else FitEase))
+        pages = mapOf(target to 0)
+    }
+
+    // 整条轨道只舍入一次，防止跨过半像素时相邻两页出现细缝。
+    fun offsetPx(slot: Int, width: Float) = slot * width - (position.value * width).roundToInt()
+}
+
+// 隐藏退场页的语义，拦住传给其子控件的手势。弹层覆盖页面时使用相同规则。
+private fun Modifier.interactive(enabled: Boolean) =
+    if (enabled) this else clearAndSetSemantics {}.pointerInput(Unit) {
+        awaitEachGesture {
+            do {
+                val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                changes.forEach { it.consume() }
+            } while (changes.any { it.pressed })
+        }
+    }
+
+// Clip hit tests along the same pixel boundary as the sliding page. A dimmed
+// bar must not intercept the incoming detail page's save or cancel action.
+private data class BarWindow(val left: Float, val right: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
+        Outline.Rectangle(Rect(left, 0f, right, size.height))
+}
+
+@Composable
+internal fun NavigationPages(
+    page: Destination,
+    covered: Boolean,
+    bar: @Composable BoxScope.(String, Boolean) -> Unit,
+    content: @Composable (Destination) -> Unit
+) {
+    val enabled = LocalMotionEnabled.current
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    var previous by remember { mutableStateOf(PageSlide(page)) }
+    val slide = remember(page, enabled) { previous.next(page, enabled) }
+    SideEffect { previous = slide }
+    LaunchedEffect(slide) { slide.run() }
+    val pages = slide.pages
+    val owner = checkNotNull(LocalOnBackPressedDispatcherOwner.current)
+    // 退场页可能有编辑表单的 BackHandler。退场期间不能截获新页面的返回键。
+    val inactive = remember(owner) {
+        object : OnBackPressedDispatcherOwner {
+            override val lifecycle = owner.lifecycle
+            override val onBackPressedDispatcher = OnBackPressedDispatcher()
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        pages.forEach { (item, slot) ->
+            key(item) {
+                val active = item == page && !covered
+                val layer = if (slide.settled) Modifier else Modifier.graphicsLayer {
+                    translationX = direction * slide.offsetPx(slot, size.width)
+                    clip = true
+                }
+                Box(Modifier.fillMaxSize().then(layer).interactive(active)) {
+                    CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides if (active) owner else inactive) {
+                        content(item)
+                    }
+                }
+            }
+        }
+        val tabs = pages.filterKeys { it.route in mainTabs }
+        val tab = if (page in tabs) page else tabs.keys.lastOrNull()
+        if (tab != null) {
+            val active = tab == page && !covered
+            val layer = if (tabs.size == pages.size) Modifier else Modifier.graphicsLayer {
+                // 进出二级页时按主页面的可见宽度淡出底栏，快速返回也沿同一进度恢复。
+                var left = size.width
+                var right = 0f
+                tabs.values.forEach {
+                    val start = direction * slide.offsetPx(it, size.width)
+                    if (start < size.width && start > -size.width) {
+                        left = minOf(left, start.coerceAtLeast(0f))
+                        right = maxOf(right, (start + size.width).coerceAtMost(size.width))
+                    }
+                }
+                clip = true
+                shape = BarWindow(minOf(left, right), right)
+                alpha = ((right - left) / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                translationY = (1f - alpha) * 16.dp.toPx()
+            }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(120.dp)
+                .then(layer).interactive(active)) {
+                bar(tab.route, active)
+            }
+        }
+    }
+}
