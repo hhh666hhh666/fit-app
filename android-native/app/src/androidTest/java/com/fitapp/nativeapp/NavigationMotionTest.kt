@@ -153,6 +153,11 @@ class NavigationMotionTest {
                 assertTrue(returning.all { it == shown || it == Color.Cyan })
                 assertTrue(active)
                 assertEquals(index + 2, reads)
+                val early = returning.count { it == shown } / returning.size.toFloat()
+                assertTrue("$child 返回 64 ms 首页露出比例 $early", early in 0.05f..0.45f)
+                ui.mainClock.advanceTimeBy(64)
+                val middle = scan().count { it == shown } / returning.size.toFloat()
+                assertTrue("$child 返回中段应继续移动，$early → $middle", middle > early + .2f && middle < .9f)
                 shown = if (shown == Color.Red) Color.Green else Color.Red
                 refresh.complete(shown)
                 ui.mainClock.advanceTimeBy(320)

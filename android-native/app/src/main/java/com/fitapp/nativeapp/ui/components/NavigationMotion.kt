@@ -4,6 +4,7 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Box
@@ -32,13 +33,15 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
+private val Destination.isHomeDetail: Boolean get() = route == "diary" || route == "body"
+
 // 所有在屏页面共享一个位移。换向时复用已露出的页面，连续切换只保留视口内的两页和新目标。
 private class PageSlide(
     val target: Destination,
     slots: Map<Destination, Int> = mapOf(target to 0),
     start: Float = 0f,
     private val duration: Int = 0,
-    private val tabChange: Boolean = false
+    private val easing: Easing = FitEase
 ) {
     private val position = Animatable(start)
     private val end = slots.getValue(target).toFloat()
@@ -59,17 +62,20 @@ private class PageSlide(
         val visible = pages.filterValues { abs(it - at) < 1f }
         val slot = visible[page] ?: if (forward) ceil(at).toInt() + 1 else floor(at).toInt() - 1
         if (at == slot.toFloat()) return PageSlide(page)
-        val millis = when {
-            tabs -> FitMotion.Tab
-            forward -> FitMotion.Enter
-            else -> FitMotion.Exit
+        val slots = visible + (page to slot)
+        return when {
+            tabs -> PageSlide(page, slots, at, FitMotion.Tab, TabEase)
+            forward -> PageSlide(page, slots, at, FitMotion.Enter)
+            // 首页有多排卡片。回场时降低起步速度，避免前两帧就横跨大半个屏幕。
+            page.route == "home" && target.isHomeDetail ->
+                PageSlide(page, slots, at, FitMotion.HomeReturn, FitMotion.HomeReturnEase)
+            else -> PageSlide(page, slots, at, FitMotion.Exit)
         }
-        return PageSlide(page, visible + (page to slot), at, millis, tabs)
     }
 
     suspend fun run() {
         if (settled) return
-        position.animateTo(end, tween(duration, easing = if (tabChange) TabEase else FitEase))
+        position.animateTo(end, tween(duration, easing = easing))
         pages = mapOf(target to 0)
     }
 
@@ -121,7 +127,7 @@ internal fun NavigationPages(
     val pages = slide.pages
     // 沿用底栏切页的保留机制，直接返回时首页首帧就有完整卡片。
     // 身体档案还有其他入口，只认实际栈中的直接父页，不根据上一帧猜测。
-    val homeDetail = parent?.route == "home" && (page.route == "diary" || page.route == "body")
+    val homeDetail = parent?.route == "home" && page.isHomeDetail
     val home = if (retainHome && (page.route in mainTabs || homeDetail)) {
         var visited by remember { mutableStateOf<Destination?>(null) }
         if (page.route == "home") SideEffect { visited = page }

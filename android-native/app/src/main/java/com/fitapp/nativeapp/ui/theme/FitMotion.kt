@@ -5,6 +5,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
@@ -20,6 +21,8 @@ internal object FitMotion {
     const val Tab = 220
     const val Enter = 275
     const val Exit = 215
+    const val HomeReturn = 250
+    val HomeReturnEase = CubicBezierEasing(.25f, .22f, .32f, 1f)
     const val PullStiffness = 1100f
     const val PullSpin = 840
     const val Correction = 920
