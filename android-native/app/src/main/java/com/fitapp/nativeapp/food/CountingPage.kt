@@ -112,6 +112,11 @@ internal fun CountingPage(app: FitApp, arg: String) {
     var undo by remember { mutableStateOf<Eating?>(null) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     val active = remember { mutableStateOf(true) }
+    val owner = remember(app) { app.stack.lastOrNull() }
+    fun closeIfCurrent() {
+        // The route can stay composed for a few frames after Back.
+        if (active.value && owner != null && app.stack.lastOrNull() === owner) app.back()
+    }
     val view = LocalView.current
     val haptic = app.pref("count-haptic", "1") == "1"
     DisposableEffect(Unit) { onDispose { active.value = false } }
@@ -135,7 +140,7 @@ internal fun CountingPage(app: FitApp, arg: String) {
         app.run {
             try {
                 countWrites.withLock { app.store(EATING_KEY, null) }
-                if (active.value) app.back()
+                closeIfCurrent()
             } finally {
                 saving = false
             }
@@ -164,7 +169,7 @@ internal fun CountingPage(app: FitApp, arg: String) {
                     }
                     app.store(EATING_KEY, null)
                 }
-                if (active.value) app.back()
+                closeIfCurrent()
                 app.toast("已记进${mealNames[current.meal]}")
                 current.counted.filter { it.canSave && it.savePortion }.forEach { item ->
                     try {

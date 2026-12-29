@@ -1,10 +1,8 @@
 package com.fitapp.nativeapp
 
-import android.animation.ValueAnimator
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,7 +41,11 @@ private class CountTouch {
     var pressed by mutableStateOf(false)
 }
 
-private class CountBurst(val origin: Offset?, val label: String)
+private class CountBurst(val origin: Offset?, val count: Int) {
+    val label = if (count % 10 == 0) "$count！" else "+1"
+}
+
+private const val MaxBursts = 4
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -59,21 +61,26 @@ internal fun CountCard(
     val hue = MealInks[slot]
     val background = MealTints[slot]
     val touch = remember { CountTouch() }
-    val bursts = remember { mutableStateListOf<CountBurst>() }
+    val motion = LocalMotionEnabled.current
+    val bursts = remember(motion) { mutableStateListOf<CountBurst>() }
     val press = remember { MutableInteractionSource() }
     val scale = animateFloatAsState(
-        if (touch.pressed && ValueAnimator.areAnimatorsEnabled()) .985f else 1f,
-        if (touch.pressed) snap() else tween(150, easing = TabEase), label = "计数卡按压"
+        if (motion && touch.pressed) .985f else 1f,
+        if (!motion) snap() else tween(if (touch.pressed) FitMotion.PressIn else FitMotion.Release, easing = TabEase),
+        label = "计数卡按压"
     )
     fun step(delta: Int) {
         val next = onIncrement(delta) ?: return
-        if (delta > 0 && ValueAnimator.areAnimatorsEnabled()) {
-            bursts.add(CountBurst(touch.origin, if (next % 10 == 0) "$next！" else "+1"))
+        if (delta > 0 && motion) {
+            // Only limit overlapping visual effects. Every accepted tap has already been counted.
+            if (bursts.size == MaxBursts) bursts.removeAt(0)
+            bursts.add(CountBurst(touch.origin, next))
+        } else if (delta < 0) {
+            bursts.removeAll { it.count > next }
         }
     }
     Box(
-        Modifier.fillMaxWidth().graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .glassFrame()
+        Modifier.fillMaxWidth()
             .pointerInput(touch) {
                 try {
                     awaitPointerEventScope {
@@ -101,7 +108,8 @@ internal fun CountCard(
                 interactionSource = press, indication = null, role = Role.Button,
                 onLongClickLabel = "管理这项食物", onLongClick = onLongClick,
                 onClickLabel = "加一", onClick = { step(1) }
-            )
+            ).graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .glassFrame()
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 13.dp)) {
             CountHead(item, hue, background, thumb, onEditPiece)
@@ -134,7 +142,7 @@ private fun CountHead(
             Text(item.name, color = Ink, style = FitType.sectionTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(
                 Modifier.clip(CircleShape).background(if (piece == null) background else Color.Transparent)
-                    .clickable(role = Role.Button, onClickLabel = "修改单位和重量", onClick = onEdit)
+                    .fitClick(press = PressStyle.Text, role = Role.Button, onClickLabel = "修改单位和重量", onClick = onEdit)
                     .padding(horizontal = if (piece == null) 6.dp else 0.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
             ) {
@@ -157,7 +165,8 @@ private fun CountControls(item: CountFood, hue: Color, step: (Int) -> Unit) {
     val amount = item.grams?.let { "共 ${it.foodNumber()}${item.food.foodUnit()}" }
     val hint = if (item.count == 0) "吃一个，点一下" else amount ?: "还没填重量"
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stack = maxWidth < 300.dp || fontScale >= 1.25f || item.unit.length > 2 || item.count >= 100
+        // Three digits still fit. Keep the stepper under the user's finger across 99 -> 100.
+        val stack = maxWidth < 300.dp || fontScale >= 1.25f || item.unit.length > 2 || item.count >= 1000
         val controls: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 CountStep(item.name, false, item.count > 0, hue) { step(-1) }
@@ -195,17 +204,13 @@ private fun CountControls(item: CountFood, hue: Color, step: (Int) -> Unit) {
 
 @Composable
 private fun CountStep(name: String, add: Boolean, enabled: Boolean, hue: Color, click: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale = animateFloatAsState(if (pressed) .96f else 1f,
-        if (pressed) snap() else tween(150, easing = TabEase), label = "加减按压")
     val shape = RoundedCornerShape(11.dp)
     Box(
         Modifier.size(40.dp).semantics { contentDescription = name + if (add) "加一" else "减一" }
-            .graphicsLayer { scaleX = scale.value; scaleY = scale.value; alpha = if (enabled) 1f else .35f }
+            .fitClick(PressStyle.Scale, enabled = enabled, role = Role.Button, onClick = click)
+            .graphicsLayer { alpha = if (enabled) 1f else .35f }
             .then(if (add) Modifier.shadow(6.dp, shape, ambientColor = hue, spotColor = hue) else Modifier)
-            .clip(shape).background(if (add) hue else Tint)
-            .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = click),
+            .clip(shape).background(if (add) hue else Tint),
         contentAlignment = Alignment.Center
     ) {
         Icon(if (add) Icons.Rounded.Add else Icons.Rounded.Remove, null,
@@ -222,9 +227,10 @@ private fun BurstEffect(burst: CountBurst, hue: Color, tint: Color, modifier: Mo
     }
     BoxWithConstraints(modifier) {
         val at = burst.origin ?: Offset(constraints.maxWidth / 2f, constraints.maxHeight / 2f)
+        val cardWidth = constraints.maxWidth.toFloat()
         Canvas(Modifier.fillMaxSize()) {
             val f = TabEase.transform((progress.value * 740f / 620f).coerceAtMost(1f))
-            drawCircle(tint, 104.dp.toPx() * (.1f + 1.5f * f), at, alpha = .9f * (1f - f))
+            drawCircle(tint, 104.dp.toPx() * (.1f + 1.5f * f), at, alpha = .55f * (1f - f))
         }
         Text(
             burst.label,
@@ -234,8 +240,10 @@ private fun BurstEffect(burst: CountBurst, hue: Color, tint: Color, modifier: Mo
                 alpha = if (enter) t else 1f - t
                 scaleX = if (enter) .6f + .5f * t else 1.1f - .1f * t
                 scaleY = scaleX
-                translationX = at.x - size.width / 2
-                translationY = at.y - size.height * (if (enter) .3f + .5f * t else .8f + 1.5f * t)
+                // Keep the peak readable for taps near the card edge, including wide "100！" labels.
+                val inset = (size.width * .55f).coerceAtMost(cardWidth / 2)
+                translationX = at.x.coerceIn(inset, cardWidth - inset) - size.width / 2
+                translationY = at.y.coerceAtLeast(size.height) - size.height * (if (enter) .3f + .5f * t else .8f + 1.5f * t)
             },
             color = hue, fontSize = 25.sp, lineHeight = 32.sp, style = FitType.metric, fontWeight = FontWeight.ExtraBold
         )

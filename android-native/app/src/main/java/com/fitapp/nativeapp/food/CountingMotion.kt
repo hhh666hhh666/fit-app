@@ -1,6 +1,5 @@
 package com.fitapp.nativeapp
 
-import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -26,6 +25,13 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+// Find the closest copy of this digit on a continuous wheel, even mid-gesture.
+// In particular 9 -> 0 moves to 10, and undoing 0 -> 9 moves to -1.
+internal fun countWheelTarget(position: Float, digit: Int): Float =
+    digit + 10f * ((position - digit) / 10f).roundToInt()
 
 /** Only the drawing rolls. Layout, baselines and accessibility always expose the latest value. */
 @Composable
@@ -39,33 +45,36 @@ internal fun CountRoll(
     val digits = value.coerceAtLeast(0).toString()
     val style = (if (pop || size >= 22) FitType.metric else FitType.number)
         .copy(fontSize = size.sp, lineHeight = (size * 1.1f).sp)
-    if (!ValueAnimator.areAnimatorsEnabled()) {
+    if (!LocalMotionEnabled.current) {
         Text(digits, modifier, color, style = style, maxLines = 1)
         return
     }
 
     val measurer = rememberTextMeasurer()
     val glyphs = remember(measurer, style) { List(10) { measurer.measure(it.toString(), style) } }
-    val previous = remember { mutableIntStateOf(value) }
-    val before = remember(value) { previous.intValue }
-    SideEffect { previous.intValue = value }
+    val before = previousCount(value)
     val zoom = remember { Animatable(1f) }
-    LaunchedEffect(value, pop) {
-        zoom.snapTo(1f)
-        if (pop && value > before && value % 10 == 0) {
-            zoom.animateTo(1.18f, tween(168, easing = FitEase))
-            zoom.animateTo(1f, tween(392, easing = FitEase))
+    // A tap immediately after a carry should not snap the scale back to 1.
+    if (pop) LaunchedEffect(value / 10) {
+        if (value / 10 > before / 10) {
+            zoom.animateTo(1.18f, tween(FitMotion.Release, easing = FitEase))
         }
+        if (zoom.value != 1f) zoom.animateTo(1f, tween(FitMotion.Enter, easing = FitEase))
     }
     // Key by place, not string index. A new high digit rolls from zero on carry.
     val positions = digits.mapIndexed { i, char ->
         val place = digits.lastIndex - i
         key(place) {
-            val target = char.digitToInt().toFloat()
+            val target = char.digitToInt()
             val position = remember {
-                Animatable(if (place >= before.toString().length) 0f else target)
+                Animatable(if (place >= before.toString().length) 0f else target.toFloat())
             }
-            LaunchedEffect(target) { position.animateTo(target, tween(420, easing = FitEase)) }
+            LaunchedEffect(target) {
+                val end = countWheelTarget(position.value, target)
+                if (end != position.value) position.animateTo(end, tween(FitMotion.Tab, easing = FitEase))
+                // Equivalent phase. Keep positions bounded even after thousands of taps.
+                if (end != target.toFloat()) position.snapTo(target.toFloat())
+            }
             position
         }
     }
@@ -79,11 +88,12 @@ internal fun CountRoll(
                     val height = this.size.height
                     clipRect {
                         positions.forEachIndexed { i, position ->
-                            val offset = position.value.coerceIn(0f, 9f)
-                            val first = offset.toInt()
-                            for (n in first..minOf(first + 1, 9)) {
-                                val x = (i + .5f) * width - glyphs[n].size.width / 2f
-                                drawText(glyphs[n], color, Offset(x, (n - offset) * height))
+                            val offset = position.value
+                            val first = floor(offset).toInt()
+                            for (n in first..first + 1) {
+                                val glyph = glyphs[n.mod(10)]
+                                val x = (i + .5f) * width - glyph.size.width / 2f
+                                drawText(glyph, color, Offset(x, (n - offset) * height))
                             }
                         }
                     }
@@ -93,15 +103,22 @@ internal fun CountRoll(
     )
 }
 
-/** The ones row finishes merging at 480 ms, then the next ten appears at 520 ms. */
+@Composable
+private fun previousCount(value: Int): Int {
+    // Commit after a successful composition without invalidating the next draw.
+    val previous = remember { intArrayOf(value) }
+    val before = remember(value) { previous[0] }
+    SideEffect { previous[0] = value }
+    return before
+}
+
+/** The ones row collapses into the next ten. All phases stop together in reduced motion. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CountBeads(count: Int, hueFg: Color, hueBg: Color) {
-    val enabled = ValueAnimator.areAnimatorsEnabled()
+    val enabled = LocalMotionEnabled.current
     val tens = count / 10
-    val previous = remember { mutableIntStateOf(count) }
-    val before = remember(count) { previous.intValue }
-    SideEffect { previous.intValue = count }
+    val before = key(enabled) { previousCount(count) }
     // An immediate 10 -> 11 must not cancel the merge. 10 -> 9 must cancel it.
     val merge = remember(tens, enabled) { Animatable(if (enabled && tens > before / 10) 0f else 1f) }
     LaunchedEffect(merge) {
@@ -111,7 +128,8 @@ internal fun CountBeads(count: Int, hueFg: Color, hueBg: Color) {
     val badges = if (merging) tens - 1 else tens
     val ones = if (merging) 10 else count % 10
     val added = enabled && count > before
-    val fill = remember(ones, enabled) { Animatable(if (added && ones > 0) 0f else 1f) }
+    // Time the fill from the actual tap, not the end of a preceding merge.
+    val fill = remember(count, enabled) { Animatable(if (added) 0f else 1f) }
     LaunchedEffect(fill) {
         if (fill.value < 1f) fill.animateTo(1f, tween(260, easing = LinearEasing))
     }
@@ -128,7 +146,7 @@ internal fun CountBeads(count: Int, hueFg: Color, hueBg: Color) {
                 Label("× $badges 组", size = 11, color = hueFg, bold = true)
             }
         } else repeat(badges) { i ->
-            TenBadge(hueFg, added && i == badges - 1)
+            key(enabled, i) { TenBadge(hueFg, added && i == badges - 1) }
         }
         Canvas(Modifier.width(184.dp).height(26.dp)) {
             val unit = size.width / 184f
@@ -137,7 +155,7 @@ internal fun CountBeads(count: Int, hueFg: Color, hueBg: Color) {
             val edge = FrostShadow.copy(alpha = .20f)
             val collapse = if (merging) FastOutLinearInEasing.transform((merge.value * 520 / 480).coerceAtMost(1f)) else 0f
             repeat(10) { i ->
-                val phase = if (i == ones - 1) fill.value else 1f
+                val phase = if (i == ones - 1 && (!merging || count % 10 == 0)) fill.value else 1f
                 val scale = when {
                     merging -> 1f - .6f * collapse
                     phase < .7f -> .3f + .95f * FitEase.transform(phase / .7f)
