@@ -141,7 +141,7 @@ private fun FitApp.retry(task:Upload) {
 }
 
 @Composable private fun Meter(scan:Boolean,value:Int) {
-    if(scan && !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+    if(scan && !LocalMotionEnabled.current) {
         Box(Modifier.fillMaxWidth().height(4.dp).background(Teal,CircleShape))
     } else if(scan) LinearProgressIndicator(modifier=Modifier.fillMaxWidth(),color=Teal,trackColor=Water.copy(.24f))
     else LinearProgressIndicator(progress={value/100f},modifier=Modifier.fillMaxWidth(),

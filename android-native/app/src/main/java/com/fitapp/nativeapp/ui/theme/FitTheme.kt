@@ -84,7 +84,7 @@ val FitScheme=lightColorScheme(primary=Accent,onPrimary=Surface,surface=Surface,
 @Composable fun FitTheme(content:@Composable ()->Unit) {
     MaterialTheme(colorScheme=FitScheme, typography=FitType.typography) {
         val backdrop = remember { GlassBackdrop() }
-        CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+        CompositionLocalProvider(LocalGlassBackdrop provides backdrop, LocalMotionEnabled provides motionEnabled()) {
             Box(Modifier.fillMaxSize().onSizeChanged { backdrop.viewport = it }.drawWithCache {
                 val sky = skyPainter(size)
                 onDrawBehind { sky() }
