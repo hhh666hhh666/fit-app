@@ -69,12 +69,15 @@ internal fun MealChoiceSheet(activeMeal: String, dismiss: () -> Unit, choose: (S
     val ordered = mealNames.keys.sortedByDescending { it == activeMeal }
     ModalBottomSheet(
         onDismissRequest = dismiss,
+        modifier = Modifier.limitSheetHeight(WindowInsets.safeDrawing),
+        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).union(WindowInsets.ime),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Color.Transparent,
         scrimColor = Ink.copy(alpha = .32f),
         dragHandle = null
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(8.dp)) {
             Column(Modifier.fillMaxWidth().clip(FitRound).background(CanvasBottom)) {
                 ordered.forEachIndexed { index, key ->

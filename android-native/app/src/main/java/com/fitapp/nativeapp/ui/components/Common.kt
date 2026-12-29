@@ -459,7 +459,8 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
     val close = exit?.close ?: onDismiss
     ModalBottomSheet(onDismissRequest=exit?.dismissed ?: onDismiss, sheetState=state,
         modifier = Modifier.limitSheetHeight(WindowInsets.safeDrawing, topClearance),
-        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+        // Hidden 锚点取弹窗的可用高度。底部安全区只放在内容内，否则收起时手柄会停在导航栏上沿。
+        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).union(WindowInsets.ime),
         shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),containerColor=containerColor,scrimColor=Ink.copy(alpha=.32f),
         dragHandle = {
             Box(Modifier.padding(vertical = 9.dp).size(38.dp, 4.dp)
@@ -471,7 +472,9 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
             footer != null -> .78f
             else -> .93f
         }
-        Column(Modifier.fillMaxWidth().heightIn(max=limit).navigationBarsPadding().imePadding()
+        Column(Modifier.fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .heightIn(max=limit)
             .padding(horizontal=horizontalPadding)) {
             Line(Modifier.fillMaxWidth()) {
                 if (header == null) Label(title, Modifier.weight(1f), 20, bold = true) else header()
