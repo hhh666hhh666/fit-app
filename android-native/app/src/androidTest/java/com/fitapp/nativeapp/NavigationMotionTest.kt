@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -34,6 +35,60 @@ class NavigationMotionTest {
     private val clicks = mutableListOf<Destination>()
     private val backs = mutableListOf<Destination>()
     private lateinit var dispatcher: OnBackPressedDispatcher
+
+    @Test fun onlyVisitedHomeSurvivesTabChangesAndReadsAgainOnReturn() {
+        var mounts = 0
+        var exits = 0
+        var reads = 0
+        page = stats
+        ui.setContent {
+            val app = (LocalContext.current.applicationContext as FitApplication).app
+            dispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            CompositionLocalProvider(LocalMotionEnabled provides motion) {
+                Box(Modifier.size(240.dp, 250.dp).background(Color.Black).testTag("frame")) {
+                    NavigationPages(page, covered, retainHome = true, bar = { _, _ -> }) { item ->
+                        if (item == home) {
+                            DisposableEffect(Unit) {
+                                mounts++
+                                onDispose { exits++ }
+                            }
+                            dashboard(app).read(app, "probe") { ++reads }
+                        }
+                        BackHandler { backs.add(item) }
+                        Box(Modifier.fillMaxSize().background(colors.getValue(item)).testTag(item.route)
+                            .clickable { clicks.add(item) })
+                    }
+                }
+            }
+        }
+        fun navigate(to: Destination) {
+            ui.runOnIdle { page = to }
+            ui.waitForIdle()
+        }
+        ui.runOnIdle { assertEquals(0, mounts) }
+        navigate(home)
+        navigate(stats)
+        ui.onNodeWithTag("home").assertDoesNotExist()
+        assertTrue(scan().all { it == Color.Blue })
+        ui.onNodeWithTag("frame").performTouchInput { click() }
+        ui.runOnIdle { dispatcher.onBackPressed() }
+        assertEquals(listOf(stats), clicks)
+        assertEquals(listOf(stats), backs)
+        navigate(log)
+        assertEquals(1, reads)
+        assertEquals(0, exits)
+        navigate(home)
+        assertTrue(scan().all { it == Color.Red })
+        assertEquals(1, mounts)
+        assertEquals(2, reads)
+        ui.runOnIdle { motion = false }
+        navigate(stats)
+        navigate(detail)
+        assertEquals(1, exits)
+        navigate(home)
+        assertEquals(2, mounts)
+        assertEquals(3, reads)
+    }
 
     private fun exercise(block: () -> Unit) {
         ui.setContent {

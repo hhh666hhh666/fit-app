@@ -186,7 +186,7 @@ internal val mainTabs=listOf("home","log","stats","profile")
         retained.filter { it !in activeIds && it>0 }.forEach { holder.removeState(it.toString()); retained.remove(it) }
     }
     Box(Modifier.fillMaxSize()) {
-        NavigationPages(page, covered = source != null, bar = { route, active ->
+        NavigationPages(page, covered = source != null, retainHome = true, bar = { route, active ->
             Spacer(Modifier.fillMaxWidth().height(120.dp).background(BarScrim))
             BottomBar(app, route, Modifier.align(Alignment.BottomCenter), active)
         }) { d ->

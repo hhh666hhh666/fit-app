@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Density
@@ -94,10 +95,20 @@ private data class BarWindow(val left: Float, val right: Float) : Shape {
         Outline.Rectangle(Rect(left, 0f, right, size.height))
 }
 
+internal val LocalHomeActive = compositionLocalOf { true }
+
+// Keep only an already visited home while moving between primary tabs. Unplaced
+// content cannot draw, participate in hit tests or cover a destination.
+private fun Modifier.homePlacement(visible: Boolean) = layout { measurable, constraints ->
+    val child = measurable.measure(constraints)
+    layout(child.width, child.height) { if (visible) child.place(0, 0) }
+}
+
 @Composable
 internal fun NavigationPages(
     page: Destination,
     covered: Boolean,
+    retainHome: Boolean = false,
     bar: @Composable BoxScope.(String, Boolean) -> Unit,
     content: @Composable (Destination) -> Unit
 ) {
@@ -108,6 +119,12 @@ internal fun NavigationPages(
     SideEffect { previous = slide }
     LaunchedEffect(slide) { slide.run() }
     val pages = slide.pages
+    val home = if (retainHome && page.route in mainTabs) {
+        var visited by remember { mutableStateOf<Destination?>(null) }
+        if (page.route == "home") SideEffect { visited = page }
+        visited?.takeIf { page.route != "home" && it !in pages }
+    } else null
+    val mounted = if (home != null) pages + (home to 0) else pages
     val owner = checkNotNull(LocalOnBackPressedDispatcherOwner.current)
     // 退场页可能有编辑表单的 BackHandler。退场期间不能截获新页面的返回键。
     val inactive = remember(owner) {
@@ -117,15 +134,20 @@ internal fun NavigationPages(
         }
     }
     Box(Modifier.fillMaxSize()) {
-        pages.forEach { (item, slot) ->
+        mounted.forEach { (item, slot) ->
             key(item) {
                 val active = item == page && !covered
-                val layer = if (slide.settled) Modifier else Modifier.graphicsLayer {
+                val cached = retainHome && item.route == "home"
+                val layer = if (slide.settled || item == home) Modifier else Modifier.graphicsLayer {
                     translationX = direction * slide.offsetPx(slot, size.width)
                     clip = true
                 }
-                Box(Modifier.fillMaxSize().then(layer).interactive(active)) {
-                    CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides if (active) owner else inactive) {
+                val placement = if (cached) Modifier.homePlacement(item != home) else Modifier
+                Box(Modifier.fillMaxSize().then(placement).then(layer).interactive(active)) {
+                    CompositionLocalProvider(
+                        LocalOnBackPressedDispatcherOwner provides if (active) owner else inactive,
+                        LocalHomeActive provides (!cached || page == item)
+                    ) {
                         content(item)
                     }
                 }
