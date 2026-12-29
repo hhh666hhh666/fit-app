@@ -578,65 +578,19 @@ private fun SeriesCard(overview: Obj, fields: Map<String,String>, jin: Boolean) 
 @Composable
 private fun BodyForm(app: FitApp, row: Obj, jin: Boolean, dismiss: () -> Unit, saved: () -> Unit) {
     val id = row.optLong("id")
-    val data = remember(row) {
-        mutableStateMapOf<String,String>().apply {
-            (girths.keys + "bodyFat").forEach { put(it, row.str(it)) }
-            put("note", row.str("note"))
-        }
-    }
-    var weight by remember(row) { mutableStateOf(BodyWeightInput(row.str("weight"), jin)) }
-    var edited by remember(row) { mutableStateOf(emptySet<String>()) }
-    var at by remember(row) { mutableStateOf(row.str("date").toMinute()) }
-    var error by remember { mutableStateOf("") }
-    Sheet(if (id > 0) "编辑记录" else "记录身体数据", dismiss) {
-        DateLine(at) { at = it }
-        if (id == 0L) bodyPrefillHint(row.str("prefilled"), data + ("weight" to weight.text), edited)?.let {
-            Label(it, color = Muted, size = 13)
-        }
-        Line {
-            Label("体重单位",Modifier.weight(1f),size=13,color=Muted)
-            for ((n, u) in listOf("斤" to true, "千克" to false)) Chip(n, weight.jin == u) {
-                if (weight.jin != u) {
-                    try {
-                        weight = weight.switchTo(u)
-                        error = ""
-                        app.setPref("weightUnit", if (u) "jin" else "kg")
-                    } catch (e: IllegalArgumentException) {
-                        error = e.message.orEmpty()
-                    }
-                }
+    val draft = remember(row) { BodyEntryDraft(row, jin, girths) }
+    BodyFormSheet(if (id > 0) "编辑记录" else "记录身体数据", dismiss, draft.hint, footer = {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (draft.error.isNotEmpty()) Label(draft.error, color = Danger, size = 13)
+            SaveAction(app) {
+                val payload = draft.payload() ?: return@SaveAction
+                if (id > 0) app.put("/body/$id", payload) else app.post("/body", payload)
+                saved()
+                dismiss()
             }
         }
-        val fields = mapOf("weight" to ("体重 " + if (weight.jin) "斤" else "kg"), "bodyFat" to "体脂率 %") +
-            girths.mapValues { it.value + " cm" }
-        fields.entries.chunked(2).forEach { entries ->
-            Line {
-                entries.forEach { (k, name) ->
-                    Column(Modifier.weight(1f)) {
-                        Label(name, size = 13, color = Muted)
-                        val shown = if (k == "weight") weight.text else data[k].orEmpty()
-                        Field(shown, {
-                            if (it != shown) {
-                                edited = edited + k
-                                if (k == "weight") weight = weight.copy(typed = it) else data[k] = it
-                                error = ""
-                            }
-                        }, "未测", numeric = true)
-                    }
-                }
-            }
-        }
-        Field(data["note"].orEmpty(), { data["note"] = it.take(64) }, "备注（选填）")
-        if (error.isNotEmpty()) Label(error, color = Danger)
-        SaveAction(app) {
-            val payload = try { weight.payload(data, at) } catch (e: IllegalArgumentException) {
-                error = e.message.orEmpty()
-                return@SaveAction
-            }
-            if (id > 0) app.put("/body/$id", payload) else app.post("/body", payload)
-            saved()
-            dismiss()
-        }
+    }) {
+        BodyEntryFields(draft) { app.setPref("weightUnit", if (it) "jin" else "kg") }
     }
 }
 
