@@ -129,9 +129,13 @@ internal fun LogSelectionHeader(
     count: Int, all: Boolean, busy: Boolean,
     onToggleAll: () -> Unit, onDelete: () -> Unit, onCancel: () -> Unit
 ) {
-    @Composable fun button(text: String, modifier: Modifier, color: Color, enabled: Boolean, click: () -> Unit) {
-        Box(modifier.heightIn(min = 48.dp).clip(CircleShape)
-            .fitClick(PressStyle.Text, enabled = enabled, role = Role.Button) { if (enabled) click() },
+    @Composable fun button(
+        text: String, modifier: Modifier, color: Color, enabled: Boolean, click: () -> Unit, filled: Boolean = false
+    ) {
+        val press = if (filled) PressStyle.Scale else PressStyle.Text
+        Box(modifier.heightIn(min = 48.dp)
+            .fitClick(press, enabled = enabled, role = Role.Button) { if (enabled) click() }
+            .then(if (filled) Modifier.background(Tint, CircleShape) else Modifier).clip(CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Label(text, size = 13, bold = true, color = if (enabled) color else color.copy(alpha = .4f))
@@ -153,7 +157,7 @@ internal fun LogSelectionHeader(
                 if (!stack) Label(label, Modifier.weight(1f).padding(start = 12.dp), size = 14, bold = true)
                 button(if (all) "取消全选" else "全选", if (stack) Modifier.weight(1.6f) else Modifier.width(78.dp), Muted, !busy, onToggleAll)
                 button("删除", if (stack) Modifier.weight(1f) else Modifier.width(52.dp), Danger, count > 0 && !busy, onDelete)
-                button("取消", (if (stack) Modifier.weight(1f) else Modifier.width(52.dp)).background(Tint, CircleShape), Ink, !busy, onCancel)
+                button("取消", if (stack) Modifier.weight(1f) else Modifier.width(52.dp), Ink, !busy, onCancel, filled = true)
             }
         }
     }
@@ -891,8 +895,9 @@ internal fun DetailForm(
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(FormRound).border(1.dp, LineColor, FormRound)
-                .fitClick(PressStyle.Scale) { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) },
+            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .fitClick(PressStyle.Scale) { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) }
+                .clip(FormRound).border(1.dp, LineColor, FormRound),
                 contentAlignment = Alignment.Center) { Label("＋ 加一组", size = 14) }
         }
     }

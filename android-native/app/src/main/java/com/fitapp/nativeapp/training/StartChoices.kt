@@ -36,9 +36,9 @@ internal fun StartChoices(app: FitApp, busy: Boolean, free: () -> Unit, pick: (O
             Action("去新建计划", Modifier.fillMaxWidth(), !busy) { app.go("plan-edit") }
         } else StartPlanList(plans, today, busy, pick)
     }
-    Box(Modifier.fillMaxWidth().clip(CircleShape).border(.5.dp, LineColor, CircleShape)
-        .clickable(enabled = !busy, role = Role.Button, onClick = free)
-        .heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().fitClick(PressStyle.Scale, enabled = !busy, role = Role.Button, onClick = free)
+        .clip(CircleShape).border(.5.dp, LineColor, CircleShape).heightIn(min = 48.dp),
+        contentAlignment = Alignment.Center) {
         Label("自由训练", color = Muted, bold = true)
     }
 }

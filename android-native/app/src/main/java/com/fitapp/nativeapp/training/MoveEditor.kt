@@ -56,7 +56,7 @@ internal fun PlanEditor(app: FitApp, id: Long, live: Boolean) {
     var remove by remember(id) { mutableStateOf<(() -> Unit)?>(null) }
     Page(app, header, actions = {
         remove?.let { ask ->
-            Label("删除", Modifier.glassFrame(CircleShape).clickable(onClick = ask)
+            Label("删除", Modifier.fitClick(PressStyle.Scale, onClick = ask).glassFrame(CircleShape)
                 .padding(horizontal = 15.dp, vertical = 10.dp), size = 13, color = Danger)
         }
     }, onBack = { dispatcher?.onBackPressed() ?: app.back() }) {
@@ -134,8 +134,9 @@ internal fun PlanForm(
     Glass {
         Line {
             Label(if (live) "本次训练名称" else "计划名称", Modifier.weight(1f), size = 13, color = Muted)
-            if (delete != null && registerDelete == null) Label("删除计划", Modifier.clickable(enabled = !saving) { removing = true }
-                .padding(10.dp), size = 13, color = Danger)
+            if (delete != null && registerDelete == null) Label("删除计划",
+                Modifier.fitClick(PressStyle.Text, enabled = !saving) { removing = true }.padding(10.dp),
+                size = 13, color = Danger)
         }
         Field(name, { name = it.take(if (live) 64 else 32) }, if (live) "本次训练名称" else "计划名称",
             Modifier.fillMaxWidth(), bold = !live)
@@ -178,13 +179,14 @@ internal fun PlanForm(
             Label(if (live) "请至少保留一个动作才能应用。" else "填写计划名称并添加至少一个动作后即可保存。",
                 size = 13, color = Muted)
         }
+        val add = Modifier.fitClick(PressStyle.Scale, role = Role.Button) { openPicker(-1) }
         val addFrame = when {
-            rows.isEmpty() -> Modifier.border(1.dp, Accent, FormRound)
-            live -> Modifier.border(1.dp, LineColor, FormRound)
-            else -> Modifier.padding(top = 9.dp).planAddOutline()
+            rows.isEmpty() -> add.border(1.dp, Accent, FormRound)
+            live -> add.border(1.dp, LineColor, FormRound)
+            else -> Modifier.padding(top = 9.dp).then(add).planAddOutline()
         }
-        Box(Modifier.fillMaxWidth().then(addFrame).heightIn(min = 48.dp)
-            .clip(FormRound).clickable(role = Role.Button) { openPicker(-1) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().then(addFrame).heightIn(min = 48.dp).clip(FormRound),
+            contentAlignment = Alignment.Center) {
             Label(if (rows.isEmpty()) "从动作库添加第一个动作" else "＋ 添加动作",
                 color = if (rows.isEmpty()) Deep else Muted, size = 14, bold = rows.isEmpty())
         }
@@ -304,7 +306,7 @@ internal fun PlanForm(
 private fun PlanToolButton(
     modifier: Modifier = Modifier, onClick: () -> Unit, content: @Composable RowScope.() -> Unit
 ) {
-    Row(modifier.clip(CircleShape).background(Tint).clickable(role = Role.Button, onClick = onClick)
+    Row(modifier.fitClick(PressStyle.Scale, role = Role.Button, onClick = onClick).clip(CircleShape).background(Tint)
         .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically, content = content)
@@ -441,8 +443,9 @@ private fun TargetSets(move: Move, live: Boolean, apply: (Move) -> Unit) {
     Line {
         Label("目标组数", Modifier.weight(1f), bold = true)
         if (sets.size > min) Chip("−") { apply(move.resizedTo(sets.size - 1)) }
-        Num(sets.size.toString(), Modifier.clip(CircleShape).background(Tint)
-            .clickable(role = Role.Button) { focus.clearFocus(); setting = true }
+        Num(sets.size.toString(), Modifier
+            .fitClick(PressStyle.Scale, role = Role.Button) { focus.clearFocus(); setting = true }
+            .clip(CircleShape).background(Tint)
             .semantics { contentDescription = "输入目标组数" }
             .padding(horizontal = 14.dp, vertical = 8.dp), size = 18)
         if (sets.size < 20) Chip("＋") { apply(move.resizedTo(sets.size + 1)) }
