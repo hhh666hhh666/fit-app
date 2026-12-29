@@ -1185,21 +1185,23 @@ class LocalRoundTripTest : LocalAccountFixture() {
             task.percent = 45
             uploads.add(task)
         }
-        waitForLabel("上传 0/1 · 45%")
-        ui.onNodeWithText("上传 0/1 · 45%").performClick()
-        waitForLabel("识别样本 · 上传中 45%")
+        waitForLabel("图片上传")
+        ui.onNodeWithText("45.00%").assertIsDisplayed()
+        waitForLabel("识别样本")
         main {
             task.percent = 99
             task.state = "识别中"
         }
-        waitForLabel("正在识别")
-        ui.onNodeWithText("识别样本 · 识别中").assertIsDisplayed()
-        ui.onNodeWithText("识别样本 · 识别中 99%").assertDoesNotExist()
-        ui.onNodeWithText("正在识别").performClick()
-        ui.onNodeWithText("识别样本 · 识别中").assertDoesNotExist()
+        waitForLabel("AI 正在识别")
+        ui.onNodeWithText("识别样本").assertIsDisplayed()
+        ui.onNodeWithContentDescription("AI 识别进度", useUnmergedTree = true).assertIsDisplayed()
+        ui.onNodeWithText("99%", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("99.00%").assertDoesNotExist()
+        ui.onNodeWithContentDescription("最小化上传进度").performClick()
+        ui.onNodeWithText("识别样本").assertDoesNotExist()
         main { task.failure = "模拟服务失败" }
-        waitForLabel("1 项待处理")
-        ui.onNodeWithText("1 项待处理").performClick()
+        waitForLabel("识别失败")
+        ui.onNodeWithContentDescription("展开上传进度").performClick()
         ui.onNodeWithText("重试").performClick()
         waitForLabel("重新上传？")
         ui.onNode(hasText("取消") and hasAnyAncestor(isDialog())).performClick()
@@ -1582,14 +1584,13 @@ class LocalRoundTripTest : LocalAccountFixture() {
                 check((get("/diary/photos?offset=0&limit=10") as Arr).objects().isEmpty())
                 check((get("/diet/photos?offset=0&limit=10") as Arr).objects().isEmpty())
             }
-            waitForLabel("2 项待处理")
-            ui.onNodeWithText("2 项待处理").performClick()
+            waitForLabel("2 张失败")
             ui.onNodeWithText("GIF日记样本 · 上传失败").assertIsDisplayed()
             ui.onNodeWithText("GIF餐照样本 · 上传失败").performScrollTo().assertIsDisplayed()
             ui.onAllNodesWithText(reason).assertCountEquals(2)
             ui.onNodeWithText("结果未确认", substring = true).assertDoesNotExist()
             ui.onAllNodesWithContentDescription("移除任务").onFirst().performScrollTo().performClick()
-            waitForLabel("1 项待处理")
+            waitForLabel("1 张失败")
             ui.onNodeWithText("GIF日记样本 · 上传失败").assertDoesNotExist()
             ui.onNodeWithText("GIF餐照样本 · 上传失败").performScrollTo().assertIsDisplayed()
             main {
@@ -1602,7 +1603,7 @@ class LocalRoundTripTest : LocalAccountFixture() {
                 check((get("/diary/photos?offset=0&limit=10") as Arr).objects().isEmpty())
                 check((get("/diet/photos?offset=0&limit=10") as Arr).objects().isEmpty())
             }
-            ui.onNodeWithText("1 项待处理").assertDoesNotExist()
+            ui.onNodeWithText("1 张失败").assertDoesNotExist()
             ui.onNodeWithText("GIF餐照样本 · 上传失败").assertDoesNotExist()
         } finally {
             gif.delete()
@@ -1640,7 +1641,7 @@ class LocalRoundTripTest : LocalAccountFixture() {
                 check(queued("retry") && !queued("diary") && !queued("meal"))
                 check(uploads.single { it.failure.isNotBlank() }.group == "retry")
             }
-            ui.onNodeWithText("1 项待处理").performClick()
+            ui.onNodeWithText("1 张失败").assertIsDisplayed()
             valid.copyTo(broken, overwrite = true)
             ui.onNodeWithText("重试").performClick()
             ui.waitUntil(30000) { app.uploads.isEmpty() }

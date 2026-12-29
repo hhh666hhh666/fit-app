@@ -638,9 +638,9 @@ class ComponentTest {
         try {
             ui.runOnUiThread { app.uploads.add(task) }
             ui.setContent { FitTheme { UploadPanel(app) } }
-            ui.onNodeWithText("正在识别").performClick()
+            ui.onNodeWithText("AI 正在识别").assertIsDisplayed()
             ui.runOnIdle { task.failure="图片无法识别" }
-            ui.onNodeWithText("1 项待处理").assertIsDisplayed()
+            ui.onNodeWithText("识别失败").assertIsDisplayed()
             ui.onNodeWithText("营养表 · 识别中 99%").assertDoesNotExist()
             ui.onNodeWithText("营养表 · 识别失败").assertIsDisplayed()
             ui.onNodeWithText("图片无法识别").assertIsDisplayed()
@@ -703,17 +703,22 @@ class ComponentTest {
             }
             Assert.assertEquals(0xffd9521b.toInt(),Accent.toArgb())
             Assert.assertEquals(0xff1d1d1f.toInt(),Ink.toArgb())
-            ui.onNodeWithText("上传 0/1 · 42%").assertIsDisplayed()
+            ui.onNodeWithText("图片上传").assertIsDisplayed()
+            ui.onNodeWithText("42.00%").assertIsDisplayed()
             ui.runOnIdle { sheet=true }
             ui.onNodeWithText("当前餐次").assertIsDisplayed()
-            ui.onNodeWithText("上传 0/1 · 42%").performClick()
+            ui.onNodeWithText("42.00%").assertIsDisplayed()
+            ui.onNodeWithContentDescription("最小化上传进度").assertIsDisplayed()
             ui.runOnIdle { task.state="识别中" }
-            ui.onNodeWithText("正在识别").assertIsDisplayed()
-            ui.onNodeWithText("营养表 · 识别中").assertIsDisplayed()
+            ui.onNodeWithText("AI 正在识别").assertIsDisplayed()
+            ui.onNodeWithText("营养表").assertIsDisplayed()
             ui.onNodeWithText("%",substring=true).assertDoesNotExist()
-            ui.onNodeWithText("正在识别").performClick()
+            ui.onNodeWithContentDescription("最小化上传进度").performClick()
             ui.runOnIdle { sheet=false }
-            ui.onNodeWithText("正在识别").assertIsDisplayed()
+            ui.onNodeWithText("AI 正在识别").assertIsDisplayed()
+            ui.onNodeWithText("营养表").assertDoesNotExist()
+            ui.onNodeWithContentDescription("展开上传进度").performClick()
+            ui.onNodeWithText("营养表").assertIsDisplayed()
         } finally { ui.runOnUiThread { app.uploads.remove(task) } }
     }
 }

@@ -30,7 +30,7 @@ private fun recentHints(app: FitApp): List<String> {
 @Composable
 private fun rememberRecognitionLauncher(
     app: FitApp, group: String, meal: Boolean, hint: String, previous: List<String>,
-    enabled: Boolean = true, onPickCancelled: ((hasHint: Boolean) -> Unit)? = null,
+    mealName: String = "餐次", enabled: Boolean = true, onPickCancelled: ((hasHint: Boolean) -> Unit)? = null,
     recognized: (Uri, String, Obj) -> Unit
 ): () -> Unit {
     val freshCallback by rememberUpdatedState(recognized)
@@ -45,7 +45,7 @@ private fun rememberRecognitionLauncher(
             }
             val fields = if (message.isEmpty()) emptyMap() else mapOf("hint" to message)
             app.upload(if (meal) "/food-recognition/meal" else "/food-recognition",
-                source, if (meal) "餐次识别" else "营养成分表", fields, group, true) {
+                source, if (meal) "${mealName}识别" else "营养成分表", fields, group, true) {
                 if (it is Obj) freshCallback(source,message,it)
                 else app.toast("未收到识别结果，请重新选图")
             }
@@ -90,13 +90,13 @@ internal fun FoodLabelRecognition(app: FitApp, group: String, prompt: Boolean, d
 @Composable
 internal fun RecognitionPicker(
     app: FitApp, group: String, meal: Boolean,
-    cancel: (() -> Unit)? = null, enabled: Boolean = true,
+    cancel: (() -> Unit)? = null, enabled: Boolean = true, mealName: String = "餐次",
     onPickCancelled: ((hasHint: Boolean) -> Unit)? = null,
     recognized: (Uri, String, Obj) -> Unit
 ) {
     var hint by rememberSaveable { mutableStateOf("") }
     val previous = recentHints(app)
-    val pick = rememberRecognitionLauncher(app, group, meal, hint, previous, enabled, onPickCancelled, recognized)
+    val pick = rememberRecognitionLauncher(app, group, meal, hint, previous, mealName, enabled, onPickCancelled, recognized)
     val ready = enabled && !app.queued(group)
     if (meal && cancel != null) {
         MealPrompt(hint, { hint = it }, previous, enabled, ready, cancel, { pick() }, app::toast)

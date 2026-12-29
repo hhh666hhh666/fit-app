@@ -76,6 +76,7 @@ internal fun MealChoiceSheet(activeMeal: String, dismiss: () -> Unit, choose: (S
         scrimColor = Ink.copy(alpha = .32f),
         dragHandle = null
     ) {
+        SheetUploads()
         Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(8.dp)) {

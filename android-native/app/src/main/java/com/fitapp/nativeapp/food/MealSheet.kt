@@ -313,7 +313,8 @@ internal fun MealSheetContent(
             }
         }
         "AI 识别" -> key(mode) {
-            MealEstimate(app, allowAdd, cancel = { mode = "食物" }, group = recognition) { food,grams ->
+            MealEstimate(app, allowAdd, cancel = { mode = "食物" }, group = recognition,
+                mealName = mealNames.getValue(meal)) { food,grams ->
                 commit("/diet/meals/custom",mealPayload(food,grams,date,meal,time,false),food.str("name"))
             }
         }

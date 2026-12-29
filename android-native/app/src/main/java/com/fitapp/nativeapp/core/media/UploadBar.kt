@@ -1,0 +1,228 @@
+package com.fitapp.nativeapp
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import kotlin.math.roundToInt
+
+private class PanelPosition(val safeTop: Int, val maxTop: Int, val margin: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
+                                   popupContentSize: IntSize): IntOffset {
+        val top = (windowSize.height * .12f).roundToInt().coerceAtMost(maxTop).coerceAtLeast(safeTop)
+        return IntOffset((windowSize.width - popupContentSize.width) / 2, top - margin)
+    }
+}
+
+@Composable
+internal fun UploadBar(tasks: List<Upload>, onRetry: (Upload) -> Unit, onDiscard: (Upload) -> Unit) {
+    val current = tasks.toList()
+    val motion = LocalMotionEnabled.current
+    // 成功回执可独立退场，保留的是无待办项的统计。取消、退出账号时不保留操作或文件。
+    var receipt by remember { mutableStateOf<UploadStatus?>(null) }
+    if (current.isEmpty() && receipt == null) return
+    val visible = remember { MutableTransitionState(false) }
+    visible.targetState = current.isNotEmpty()
+    if (current.isEmpty() && (!motion || visible.isIdle)) {
+        SideEffect { receipt = null }
+        return
+    }
+
+    val panel = remember(current.firstOrNull()?.id) {
+        current.firstNotNullOfOrNull { it.panelState } ?: UploadBarState()
+    }
+    val status = if (current.isEmpty()) receipt ?: return else UploadStatus(current, panel.minimized)
+    if (current.isNotEmpty()) {
+        SideEffect {
+            current.forEach { it.panelState = panel }
+            receipt = status.takeIf { it.done }
+        }
+    }
+    var confirm by remember(panel) { mutableStateOf<Upload?>(null) }
+    val retry = confirm?.takeIf { it in current && it.failure.isNotEmpty() }
+    BackHandler(enabled = status.expanded && retry == null) { panel.minimized = true }
+    val density = LocalDensity.current
+    val safeTop = WindowInsets.safeDrawing.getTop(density)
+    val position = remember(density, safeTop) {
+        with(density) { PanelPosition(safeTop + 12.dp.roundToPx(), 114.dp.roundToPx(), 8.dp.roundToPx()) }
+    }
+    // 不抢走编辑器焦点。外点先折叠，原页面也能收到该次点击。
+    Popup(popupPositionProvider = position, onDismissRequest = {
+        if (retry == null && status.expanded) panel.minimized = true
+    }, properties = PopupProperties(focusable = false, dismissOnClickOutside = true)) {
+        val rise = with(density) { 10.dp.roundToPx() }
+        val pivot = TransformOrigin(.5f, 0f)
+        AnimatedVisibility(visibleState = visible,
+            enter = if (!motion) EnterTransition.None else
+                fadeIn(tween(150, easing = TabEase)) + slideInVertically(tween(360, easing = UploadEase)) { -rise } +
+                    scaleIn(tween(360, easing = UploadEase), .92f, pivot),
+            exit = if (!motion) ExitTransition.None else
+                fadeOut(tween(FitMotion.State, easing = FastOutLinearInEasing)) +
+                    slideOutVertically(tween(FitMotion.Tab, easing = FastOutLinearInEasing)) { -rise } +
+                    scaleOut(tween(FitMotion.Tab, easing = FastOutLinearInEasing), .92f, pivot)
+        ) {
+            UploadCard(status, panel, current, onRetry = { task ->
+                if (task in tasks && task.failure.isNotEmpty()) {
+                    if (task.ai || task.uncertain) confirm = task else onRetry(task)
+                }
+            }, onDiscard = { task ->
+                if (task in tasks && task.canDiscard) onDiscard(task)
+            })
+        }
+    }
+    if (retry != null) {
+        Confirm("重新上传？", "请先核对结果。重复识别可能再次消耗额度，重复上传会新增照片。", { confirm = null }) {
+            confirm = null
+            if (retry in tasks && retry.failure.isNotEmpty()) onRetry(retry)
+        }
+    }
+}
+
+private val Upload.canDiscard: Boolean get() = !success && (failure.isNotEmpty() || state != "保存中")
+
+@Composable
+private fun UploadCard(status: UploadStatus, panel: UploadBarState, tasks: List<Upload>,
+                       onRetry: (Upload) -> Unit, onDiscard: (Upload) -> Unit) {
+    val config = LocalConfiguration.current
+    val screen = config.screenWidthDp.dp
+    val full = minOf(screen * .92f, 370.dp)
+    val wide = tasks.size > 9
+    val compact = minOf(screen * (if (wide) .88f else .84f),
+        (if (wide) 264.dp else 236.dp) * config.fontScale.coerceAtLeast(1f))
+    val motion = LocalMotionEnabled.current
+    val open = status.expanded
+    val target = if (open) full else minOf(compact, full)
+    val width = if (!motion) target else animateDpAsState(target,
+        tween(if (open) 380 else 320, easing = UploadEase), label = "上传窗宽度").value
+    val rows = remember(panel, tasks) { tasks.associateWith { UploadRow(it, panel.number(it)) } }
+    Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 16.dp).width(width)
+        .shadow(10.dp, UploadRound).background(Surface).border(Dp.Hairline, LineColor, UploadRound)
+        .semantics { paneTitle = "图片上传队列" }, horizontalAlignment = Alignment.CenterHorizontally) {
+        UploadHeader(status) { panel.minimized = open }
+        val lift = with(LocalDensity.current) { 8.dp.roundToPx() }
+        AnimatedVisibility(open,
+            enter = if (!motion) EnterTransition.None else
+                expandVertically(tween(380, easing = UploadEase), expandFrom = Alignment.Top) +
+                    fadeIn(tween(FitMotion.Tab, 65, TabEase)) + slideInVertically(tween(320, 45, TabEase)) { -lift },
+            exit = if (!motion) ExitTransition.None else
+                shrinkVertically(tween(285, easing = UploadEase), shrinkTowards = Alignment.Top) +
+                    fadeOut(tween(115, easing = TabEase)) + slideOutVertically(tween(FitMotion.State, easing = TabEase)) { -lift }
+        ) {
+            // 明细始终按展开宽度排版，收起时只裁剪外壳，避免文字重排。
+            val height = minOf(config.screenHeightDp.dp * .38f, 310.dp)
+            val resize = if (motion) Modifier.animateContentSize(tween(285, easing = UploadEase)) else Modifier
+            Column(Modifier.requiredWidth(full).heightIn(max = height).then(resize).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
+                status.pending.forEach { task ->
+                    key(task.id) {
+                        UploadItem(rows.getValue(task), status, open, onRetry, onDiscard)
+                    }
+                }
+                if (status.pending.any { it.canDiscard && it.failure.isEmpty() }) {
+                    Label("取消仅停止本机任务，服务端可能已处理。", size = 12, color = Muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UploadHeader(status: UploadStatus, toggle: () -> Unit) {
+    val motion = LocalMotionEnabled.current
+    val open = status.expanded
+    val control = if (status.done) Modifier else Modifier
+        .fitClick(press = PressStyle.Text, role = Role.Button, onClick = toggle)
+        .semantics { contentDescription = if (open) "最小化上传进度" else "展开上传进度" }
+    val height = if (open) 66.dp else 52.dp
+    val badge = if (open) 34.dp else 26.dp
+    val rowHeight = if (!motion) height else animateDpAsState(height, tween(340, easing = UploadEase), label = "上传窗标题").value
+    val size = if (!motion) badge else animateDpAsState(badge, tween(260, easing = TabEase), label = "上传图标").value
+    Row(Modifier.fillMaxWidth().heightIn(min = rowHeight).then(control).padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        UploadBadge(status.kind, size, done = status.done)
+        val font = if (open) 14 else 13
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Label(status.title, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
+                        font, if (status.failures > 0) Danger else Ink, true)
+                    status.count?.let { Num(it, size = 12, color = Muted) }
+                }
+                if (status.track == UploadTrack.Amount) {
+                    Num(uploadPercentText(status.percent), size = font, color = if (status.done) UploadSuccessInk else Deep)
+                }
+            }
+            UploadMeter(status.track, status.percent, 5.dp, status.done)
+        }
+        if (!status.done) {
+            val target = if (open) -90f else 90f
+            val angle = if (!motion) target else animateFloatAsState(target, tween(330, easing = UploadEase), label = "上传明细").value
+            FitIcon(Glyph.ChevronRight, Muted, Modifier.size(16.dp).rotate(angle), selected = true)
+        }
+    }
+}
+
+@Composable
+private fun UploadItem(row: UploadRow, status: UploadStatus, enabled: Boolean,
+                       onRetry: (Upload) -> Unit, onDiscard: (Upload) -> Unit) {
+    val task = row.task
+    val failed = task.failure.isNotEmpty()
+    val single = status.count == null
+    val singleAi = status.singleAi != null
+    val amount = !failed && !single && !singleAi && task.state in listOf("上传中", "保存中")
+    val track = when {
+        !singleAi && task.scanning -> UploadTrack.Scan
+        amount -> UploadTrack.Amount
+        else -> UploadTrack.None
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(LineColor))
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if ((!single && !singleAi) || task.kind == UploadKind.Meal) {
+            UploadBadge(task.kind, 34.dp, row = row)
+        }
+        Column(Modifier.weight(1f).padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Label(row.title(single), Modifier.weight(1f, fill = false), 13)
+                    row.date?.let { Num(it, size = 12, color = Muted) }
+                }
+                if (amount && task.state == "上传中") {
+                    Num(uploadPercentText(task.percent * 100), size = 13, color = DietLinkInk)
+                } else if (!singleAi && !failed && (!single || task.state == "等待" || task.state == "准备中")) {
+                    Label(task.stage, size = 12, color = Muted)
+                }
+            }
+            UploadMeter(track, task.percent * 100, 3.dp)
+            if (failed) Label(task.failure, size = 13, color = Danger)
+        }
+        if (failed) {
+            Label("重试", Modifier.fitClick(press = PressStyle.Text, enabled = enabled, role = Role.Button) {
+                onRetry(task)
+            }.sizeIn(minWidth = 48.dp, minHeight = 48.dp).wrapContentSize(), 13, Deep, true)
+        }
+        if (task.canDiscard) {
+            Label(if (failed) "移除" else "取消", Modifier.fitClick(press = PressStyle.Text, enabled = enabled, role = Role.Button,
+                onClickLabel = if (failed) "移除${task.label}" else "取消${task.label}") { onDiscard(task) }
+                .semantics { contentDescription = "移除任务" }
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp).wrapContentSize(), 13, Muted)
+        }
+    }
+}

@@ -74,12 +74,13 @@ internal data class EstimateInput(
 
 @Composable
 internal fun MealEstimate(app: FitApp, enabled: Boolean, cancel: () -> Unit, save: (Obj, Double) -> Unit) =
-    MealEstimate(app, enabled, cancel, remember { "meal-ai-${java.util.UUID.randomUUID()}" }, save)
+    MealEstimate(app, enabled, cancel, remember { "meal-ai-${java.util.UUID.randomUUID()}" }, save = save)
 
 @Composable
 internal fun MealEstimate(
     app: FitApp, enabled: Boolean, cancel: () -> Unit,
     group: String,
+    mealName: String = "餐次",
     save: (Obj, Double) -> Unit
 ) {
     var source by remember { mutableStateOf<Uri?>(null) }
@@ -112,7 +113,7 @@ internal fun MealEstimate(
     }
 
     if (source == null) {
-        RecognitionPicker(app, group, meal = true, cancel = ::leave, enabled = enabled) { uri, prompt, draft ->
+        RecognitionPicker(app, group, meal = true, cancel = ::leave, enabled = enabled, mealName = mealName) { uri, prompt, draft ->
             changed=emptySet()
             source=uri
             hint=prompt
@@ -143,7 +144,7 @@ internal fun MealEstimate(
                 put("history",Arr(previous).toString())
                 put("reply",answer)
             }
-            app.upload("/food-recognition/meal",source ?: return@Action,"餐次追问",fields,group,true) { result ->
+            app.upload("/food-recognition/meal",source ?: return@Action,"重新估算",fields,group,true) { result ->
                 if (result is Obj) {
                     history=previous + listOf(json("role" to "user","content" to answer),
                         json("role" to "assistant","content" to result.str("output")))
