@@ -39,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FoodLibraryRow(
     app: FitApp,
@@ -59,18 +58,40 @@ internal fun FoodLibraryRow(
         serving != null -> "1${food.portionName()}（${serving.foodNumber()}$unit）"
         else -> "每100$unit"
     }
-    val name = food.str("name")
     val alias = remember(food, query) { food.matchingAlias(query) }
-    val compact = compactForm()
-    val calories = "${(food.optDouble("kcal") * scale).foodNumber(0)} 大卡"
     val click = if (onHoldTemporary == null) Modifier.fitClick(onClick = onOpen)
         else Modifier.fitCombinedClick(onClick = onOpen, onLongClick = onHoldTemporary)
+    FoodRow(app, food, portion, click, entry = false, temporary = temporary, scale = scale, alias = alias, onAdd = onAdd)
+}
+
+// 已记食物来自餐次快照，营养值已按实际份量计算，缩略图也必须用 foodId 而非记录 ID。
+@Composable
+internal fun MealEntryRow(app: FitApp, record: Obj, amount: String, modifier: Modifier) {
+    FoodRow(app, record, amount, modifier, entry = true, temporary = record.optBoolean("temporary"))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FoodRow(
+    app: FitApp,
+    food: Obj,
+    portion: String,
+    modifier: Modifier,
+    entry: Boolean,
+    temporary: Boolean,
+    scale: Double = 1.0,
+    alias: String? = null,
+    onAdd: (() -> Unit)? = null
+) {
+    val name = food.str(if (entry) "foodName" else "name")
+    val compact = compactForm()
+    val calories = "${(food.optDouble("kcal") * scale).foodNumber(0)} 大卡"
     Row(
-        Modifier.fillMaxWidth().then(click).padding(vertical = if (onAdd == null) 11.4.dp else 9.dp),
+        Modifier.fillMaxWidth().then(modifier).padding(vertical = if (onAdd == null) 11.4.dp else 9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FoodThumb(app, food, temporary)
+        FoodThumb(app, food, entry, temporary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.25.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(name, Modifier.weight(1f, fill = false), color = Ink,
@@ -150,8 +171,8 @@ private fun Obj.matchingAlias(query: String): String? {
 }
 
 @Composable
-private fun FoodThumb(app: FitApp, food: Obj, temporary: Boolean) {
-    val id = food.optLong("id")
+private fun FoodThumb(app: FitApp, food: Obj, entry: Boolean, temporary: Boolean) {
+    val id = food.optLong(if (entry) "foodId" else "id")
     val key = food.str("imageKey")
     val shape = RoundedCornerShape(12.dp)
     Box(modifier = Modifier.size(40.dp)) {
@@ -172,7 +193,7 @@ private fun FoodThumb(app: FitApp, food: Obj, temporary: Boolean) {
                 BowlIcon(Modifier.size(20.dp))
             }
         }
-        if (!temporary && !food.optBoolean("preset")) {
+        if (!entry && !temporary && !food.optBoolean("preset")) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)

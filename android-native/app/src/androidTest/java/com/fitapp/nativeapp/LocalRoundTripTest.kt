@@ -880,9 +880,12 @@ class LocalRoundTripTest : LocalAccountFixture() {
         ui.onNodeWithText("添加").performScrollTo().assertIsDisplayed()
         capture("meal-portion")
         ui.onNodeWithText("添加").performClick()
-        waitForLabel("已记 1 项")
+        waitForLabel("合计 120 大卡")
         ui.onNodeWithText("合计 120 大卡").performScrollTo().assertIsDisplayed()
-        ui.onNodeWithText("已记 1 项").performScrollTo()
+        // 搜索结果里也有同名食物，只核对「这一餐」卡片内保存的条目。
+        val saved = hasAnyAncestor(hasTestTag("meal-summary")) and hasClickAction()
+        ui.onAllNodes(saved).assertCountEquals(1)
+        ui.onNode(saved).assert(hasText(title) and hasText("120 大卡")).performScrollTo().assertIsDisplayed()
         ui.waitUntil(15000) { ui.onAllNodes(add).fetchSemanticsNodes().isNotEmpty() }
         capture("meal-saved")
         ui.onNodeWithText("清除").performClick()

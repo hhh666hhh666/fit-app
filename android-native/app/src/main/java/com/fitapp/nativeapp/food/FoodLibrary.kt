@@ -125,7 +125,7 @@ internal fun FoodLibrary(app: FitApp) {
         }) {
             Segments(listOf("食物", "组合"), 1, Modifier.fillMaxWidth()) { combos = it == 1 }
             NutritionLoad(app, "combos", request = { (app.get("/combos") as Arr).objects() }) { rows ->
-                if (rows.isEmpty()) EmptyCard("还没有组合", "点右上角「新建」，或在记录一餐时点「存为组合」。")
+                if (rows.isEmpty()) EmptyCard("还没有组合", "点右上角「新建」，或在记录一餐时点「把这一餐存为组合」。")
                 else ComboListCard(
                     rows, expandedComboId, onExpand = { expandedComboId = it },
                     onEdit = { combo = it }, onDelete = { deleting = it }

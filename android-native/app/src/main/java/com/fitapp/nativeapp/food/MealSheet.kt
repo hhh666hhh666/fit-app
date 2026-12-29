@@ -1,6 +1,5 @@
 package com.fitapp.nativeapp
 
-import android.net.Uri
 import android.os.SystemClock
 import android.view.ViewConfiguration
 import androidx.compose.foundation.*
@@ -15,10 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import kotlin.coroutines.cancellation.CancellationException
 
 // 写请求由账号作用域持有，可能比弹层活得更久。重开同一餐时不能提前解除未确认标记。
@@ -323,89 +319,42 @@ internal fun MealSheetContent(
             }
         }
     }
-    Column(Modifier.fillMaxWidth().clip(FitRound).background(Surface)
-        .padding(horizontal = 15.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Line(Modifier.fillMaxWidth()) {
-            Text("这一餐", Modifier.weight(1f), style = FitType.sectionTitle, fontSize = 16.sp, color = Ink)
-            val calories = items.sumOf { it.optDouble("kcal", 0.0) }.foodNumber(0)
-            Num("合计 $calories 大卡", size = 14)
+    MealSummary(
+        app, items, units, main, allowEdit,
+        onEdit = { editing = it },
+        onSaveCombo = { combo = json("items" to Arr(eligible.map { it.comboDraftItem() })) },
+        selection = selection.takeIf { retiming },
+        onSelectionChange = {
+            retiming = it != null
+            selection = it.orEmpty()
+        },
+        editor = { record ->
+            val id = record.getLong("id")
+            if (editing == id) MealEditor(app, writer, record, onChanged = {
+                if (lastBatch.any { it.id == id }) lastBatch = emptyList()
+            }) { editing = null }
         }
-        if (items.isEmpty()) {
-            Text("还没有记录", Modifier.padding(top = 8.dp), style = FitType.body, fontSize = 12.5.sp, color = Muted)
-        } else {
-            Line {
-                Num(if (retiming) "已选 ${selection.size} 项" else "已记 ${items.size} 项", Modifier.weight(1f))
-                if (!main && allowEdit) Chip(if (retiming) "取消" else "批量改时刻") {
-                    retiming = !retiming
-                    selection = emptySet()
+    ) {
+        var newTime by remember { mutableStateOf(time) }
+        val chosen = selection.intersect(items.map { it.getLong("id") }.toSet())
+        if (!working) TimeChoice(newTime) { newTime = it }
+        Action(if (newTime.isEmpty()) "清除所选时刻" else "修改所选时刻",
+            Modifier.fillMaxWidth(), enabled && chosen.isNotEmpty() && chosen == selection) {
+            if (working || chosen != selection) return@Action
+            val requestedTime = newTime
+            val payload = json("meal" to meal, "ids" to Arr(chosen), "time" to requestedTime.ifEmpty { null })
+            writer.submit {
+                if (lastBatch.any { it.id in chosen }) lastBatch = emptyList()
+                try {
+                    val result = app.put("/diet/meals/time", payload)
+                    check(snackTimeReceipt(result, chosen, requestedTime)) { "改时刻结果未确认，请刷新核对所选加餐" }
+                } catch (e: ApiError) {
+                    if (e.code <= 0 || e.code in 500..599) app.refresh()
+                    throw e
                 }
-            }
-            items.forEach { record ->
-                val id = record.getLong("id")
-                val foodId = record.optLong("foodId")
-                key(id) {
-                    Line(Modifier.fillMaxWidth()
-                        .then(if (retiming) Modifier.semantics { selected = id in selection } else Modifier)
-                        .fitCombinedClick(
-                            enabled = allowEdit,
-                            onLongClickLabel = if (!main && !retiming) "批量改时刻" else null,
-                            onLongClick = if (main || retiming) null else ({
-                                retiming = true
-                                selection = setOf(id)
-                            }),
-                            onClick = {
-                                when {
-                                    !retiming -> editing = id
-                                    id in selection -> selection = selection - id
-                                    selection.size < MaxSnackSelection -> selection = selection + id
-                                    else -> app.toast("一次最多改 $MaxSnackSelection 条")
-                                }
-                            }
-                        ).padding(vertical = 5.dp)) {
-                        if (retiming) Label(if (id in selection) "●" else "○",color=Accent)
-                        if (foodId>0 && record.str("imageKey").isNotBlank())
-                            Photo(app,"/foods/$foodId/image?kind=thumb&v=${Uri.encode(record.str("imageKey"))}",
-                                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)))
-                        Column(Modifier.weight(1f)) {
-                            Label(listOf(record.str("foodName"),record.cookLabel()).filter(String::isNotBlank).joinToString(" · "),bold=true)
-                            val amount = recordedAmount(record, units[foodId])
-                            Num("${if (!main) record.str("time")+"  " else ""}$amount · ${record.amount("kcal",0)} 大卡",color=Muted,size=12)
-                            Num(record.nutritionProfile(),color=Muted,size=12)
-                        }
-                        if (!retiming) Label("›",color=Muted)
-                    }
-                    if (editing == id) MealEditor(app, writer, record, onChanged = {
-                        if (lastBatch.any { it.id == id }) lastBatch = emptyList()
-                    }) { editing = null }
-                }
-            }
-            if (retiming) {
-                var newTime by remember { mutableStateOf(time) }
-                val chosen = selection.intersect(items.map { it.getLong("id") }.toSet())
-                if (!working) TimeChoice(newTime) { newTime = it }
-                Action(if (newTime.isEmpty()) "清除所选时刻" else "修改所选时刻",
-                    Modifier.fillMaxWidth(), enabled && chosen.isNotEmpty() && chosen == selection) {
-                    if (working || chosen != selection) return@Action
-                    val requestedTime = newTime
-                    val payload = json("meal" to meal, "ids" to Arr(chosen), "time" to requestedTime.ifEmpty { null })
-                    writer.submit {
-                        if (lastBatch.any { it.id in chosen }) lastBatch = emptyList()
-                        try {
-                            val result = app.put("/diet/meals/time", payload)
-                            check(snackTimeReceipt(result, chosen, requestedTime)) { "改时刻结果未确认，请刷新核对所选加餐" }
-                        } catch (e: ApiError) {
-                            if (e.code <= 0 || e.code in 500..599) app.refresh()
-                            throw e
-                        }
-                        selection = emptySet()
-                        retiming = false
-                        app.toast(if (requestedTime.isEmpty()) "已清除时刻" else "已改时刻")
-                    }
-                }
-            } else if (eligible.isNotEmpty() && allowEdit) {
-                Chip("存为组合", modifier = Modifier.fillMaxWidth()) {
-                    combo = json("items" to Arr(eligible.map { it.comboDraftItem() }))
-                }
+                selection = emptySet()
+                retiming = false
+                app.toast(if (requestedTime.isEmpty()) "已清除时刻" else "已改时刻")
             }
         }
     }
