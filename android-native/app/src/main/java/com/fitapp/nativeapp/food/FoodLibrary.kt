@@ -2,7 +2,6 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
@@ -93,13 +92,12 @@ internal fun foodDetailServingText(grams: Double?, unit: String): String = when 
 
 @Composable
 internal fun FoodCreateButton(label: String, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.heightIn(min = 48.dp).clickable(source, indication = null, role = Role.Button, onClick = onClick),
+        Modifier.heightIn(min = 48.dp).fitClick(PressStyle.Scale, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Row(
-            Modifier.glassFrame(CircleShape).indication(source, LocalIndication.current)
+            Modifier.glassFrame(CircleShape)
                 .heightIn(min = 39.dp).padding(horizontal = 13.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -452,8 +450,8 @@ internal fun FoodDetailCopyAction(
         modifier.fillMaxWidth()
             .testTag("food_detail_copy_action")
             .heightIn(min = 48.dp)
+            .fitClick(PressStyle.Text, role = Role.Button, onClick = onClick)
             .clip(CircleShape)
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -478,9 +476,9 @@ internal fun FoodDetailActionBar(
         Box(
             m.testTag("food_detail_delete")
                 .heightIn(min = if (stacked) ButtonHeight else 48.dp)
+                .fitClick(PressStyle.Scale, role = Role.Button, onClick = onDelete)
                 .clip(CircleShape)
                 .background(Tint)
-                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onDelete)
                 .padding(horizontal = 23.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {

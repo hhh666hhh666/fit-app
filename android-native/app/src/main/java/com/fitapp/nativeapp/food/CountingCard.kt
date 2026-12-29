@@ -2,7 +2,6 @@ package com.fitapp.nativeapp
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,7 +37,6 @@ private val CountHueIndices = listOf(1, 4, 2, 5, 3)
 // The observer never consumes events, so scrolling, long press and piece editing remain separate.
 private class CountTouch {
     var origin: Offset? = null
-    var pressed by mutableStateOf(false)
 }
 
 private class CountBurst(val origin: Offset?, val count: Int) {
@@ -47,7 +45,6 @@ private class CountBurst(val origin: Offset?, val count: Int) {
 
 private const val MaxBursts = 4
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CountCard(
     item: CountFood,
@@ -63,12 +60,6 @@ internal fun CountCard(
     val touch = remember { CountTouch() }
     val motion = LocalMotionEnabled.current
     val bursts = remember(motion) { mutableStateListOf<CountBurst>() }
-    val press = remember { MutableInteractionSource() }
-    val scale = animateFloatAsState(
-        if (motion && touch.pressed) .985f else 1f,
-        if (!motion) snap() else tween(if (touch.pressed) FitMotion.PressIn else FitMotion.Release, easing = TabEase),
-        label = "计数卡按压"
-    )
     fun step(delta: Int) {
         val next = onIncrement(delta) ?: return
         if (delta > 0 && motion) {
@@ -88,27 +79,20 @@ internal fun CountCard(
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             if (event.type == PointerEventType.Press) {
                                 touch.origin = event.changes.first().position
-                                touch.pressed = true
                             }
                             val final = awaitPointerEvent(PointerEventPass.Final)
-                            if (final.changes.none { it.pressed }) {
-                                touch.pressed = false
-                                touch.origin = null
-                            } else if (final.changes.any { it.isConsumed && it.position != it.previousPosition }) {
-                                touch.pressed = false
-                            }
+                            if (final.changes.none { it.pressed }) touch.origin = null
                         }
                     }
                 } finally {
-                    touch.pressed = false
                     touch.origin = null
                 }
             }
-            .combinedClickable(
-                interactionSource = press, indication = null, role = Role.Button,
+            .fitCombinedClick(
+                press = PressStyle.Card, role = Role.Button,
                 onLongClickLabel = "管理这项食物", onLongClick = onLongClick,
                 onClickLabel = "加一", onClick = { step(1) }
-            ).graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            )
             .glassFrame()
     ) {
         Column(Modifier.fillMaxWidth().padding(start = 17.dp, end = 17.dp, top = 17.dp, bottom = 13.dp)) {

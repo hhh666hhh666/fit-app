@@ -3,7 +3,6 @@ package com.fitapp.nativeapp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -57,7 +56,7 @@ internal fun MealPortionCard(
         @Composable fun mode(text: String, portions: Boolean) {
             val selected = portions == byPortion
             Box(Modifier.clip(CircleShape).background(if (selected) SelectedTab else Surface)
-                .selectable(selected, enabled = !saving, role = Role.RadioButton) { changeMode(portions) }
+                .fitSelectable(selected, enabled = !saving, role = Role.RadioButton) { changeMode(portions) }
                 .heightIn(min = 28.dp).widthIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center) {
                 Label(text, size = 13, color = if (selected) Ink else Muted, bold = selected)

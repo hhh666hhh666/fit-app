@@ -2,7 +2,6 @@ package com.fitapp.nativeapp
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -70,7 +69,7 @@ internal fun FoodEditorOptions(label: String, labels: List<String>, selected: In
                 Box(
                     Modifier.weight(1f).clip(CircleShape)
                         .background(if (active) SelectedTab else Color.Transparent)
-                        .selectable(active, role = Role.RadioButton) { change(index) }
+                        .fitSelectable(active, role = Role.RadioButton) { change(index) }
                         .heightIn(min = 32.dp).padding(horizontal = 2.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -92,7 +91,7 @@ internal fun FoodEditorOptions(label: String, labels: List<String>, selected: In
 
 @Composable
 internal fun EmptyFoodCover(onClick: () -> Unit) {
-    Line(Modifier.clip(FormRound).clickable(role = Role.Button, onClick = onClick)) {
+    Line(Modifier.fitClick(PressStyle.Card, role = Role.Button, onClick = onClick).clip(FormRound)) {
         Box(Modifier.size(80.dp).background(Tint, FormRound), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Add, null, Modifier.size(26.dp), tint = Muted)
         }

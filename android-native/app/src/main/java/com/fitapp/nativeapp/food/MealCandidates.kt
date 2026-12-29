@@ -2,7 +2,6 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -40,7 +39,7 @@ internal fun MealCandidates(
     Line(Modifier.fillMaxWidth()) {
         Box(Modifier.weight(1f)) { MealSearch(query, counting) { query = it } }
         if (recognize != null) {
-            Box(Modifier.mealCapsule().clickable(role = Role.Button, onClick = recognize)
+            Box(Modifier.fitClick(PressStyle.Scale, role = Role.Button, onClick = recognize).mealCapsule()
                 .heightIn(min = 46.dp).padding(horizontal = 15.dp), contentAlignment = Alignment.Center) {
                 Text("AI 识别", style = FitType.itemTitle, color = Ink)
             }

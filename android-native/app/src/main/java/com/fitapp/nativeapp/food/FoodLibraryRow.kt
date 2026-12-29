@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,8 +96,8 @@ internal fun FoodLibraryRow(
             if (!compact) Text(calories, color = Ink, style = FitType.smallNumber)
         } else Column(horizontalAlignment = Alignment.End) {
             if (!compact) Text(calories, color = Ink, style = FitType.smallNumber)
-            Box(Modifier.size(40.dp).clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onAdd)
+            Box(Modifier.size(40.dp).fitClick(PressStyle.Scale, role = Role.Button, onClick = onAdd)
+                .clip(CircleShape)
                 .semantics { contentDescription = "记一份$name" },
                 contentAlignment = Alignment.CenterEnd) {
                 // 只调整可见加号，保留整块点击区域与行内独立的快捷添加语义。

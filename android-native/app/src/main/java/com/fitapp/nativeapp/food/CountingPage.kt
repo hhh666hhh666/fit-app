@@ -3,7 +3,6 @@ package com.fitapp.nativeapp
 import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,7 +32,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import android.view.HapticFeedbackConstants
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
@@ -90,8 +88,8 @@ internal fun MealChoiceSheet(activeMeal: String, dismiss: () -> Unit, choose: (S
                 }
             }
             Box(Modifier.fillMaxWidth().heightIn(min = 51.dp)
-                .clip(FitRound).background(CanvasBottom)
-                .clickable(role = Role.Button, onClick = dismiss),
+                .fitClick(PressStyle.Card, role = Role.Button, onClick = dismiss)
+                .clip(FitRound).background(CanvasBottom),
                 contentAlignment = Alignment.Center) {
                 Label("取消", size = 17, color = Muted, bold = true)
             }
@@ -233,8 +231,8 @@ internal fun CountingPage(app: FitApp, arg: String) {
             val mealIdx = mealNames.keys.indexOf(editable.meal)
             val tint = if (mealIdx >= 0) MealInks[mealIdx] else Accent
             Row(
-                Modifier.glassFrame(CircleShape, FloatFrost)
-                    .clickable(role = Role.Button, onClickLabel = "切换餐次") { dialog = "meal" }
+                Modifier.fitClick(PressStyle.Scale, role = Role.Button, onClickLabel = "切换餐次") { dialog = "meal" }
+                    .glassFrame(CircleShape, FloatFrost)
                     .heightIn(min = 37.dp)
                     .padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -277,11 +275,10 @@ internal fun CountingPage(app: FitApp, arg: String) {
         } else {
             Line {
                 Num(eatingClock(current.date, current.time, now), Modifier.weight(1f), size = 13, color = Muted)
-                val source = remember { MutableInteractionSource() }
                 Row(
-                    Modifier.pressFeedback(source, shrink = false).clip(CircleShape).background(Tint)
+                    Modifier.clip(CircleShape).background(Tint)
                         .semantics { stateDescription = if (haptic) "已开启" else "已关闭" }
-                        .toggleable(haptic, interactionSource = source, indication = null, role = Role.Switch) {
+                        .fitToggleable(haptic, role = Role.Switch) {
                             app.setPref("count-haptic", if (it) "1" else "0")
                         }
                         .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -471,7 +468,7 @@ private fun PieceEditor(
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .toggleable(
+                        .fitToggleable(
                             value = checked,
                             enabled = canToggle,
                             role = Role.Checkbox,
@@ -509,8 +506,8 @@ private fun PieceEditor(
 @Composable
 internal fun CountEmptyCard(onAdd: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(FitRound).dashedFrame(25.dp)
-            .clickable(role = Role.Button, onClick = onAdd)
+        Modifier.fillMaxWidth().fitClick(PressStyle.Card, role = Role.Button, onClick = onAdd)
+            .clip(FitRound).dashedFrame(25.dp)
             .padding(horizontal = 20.dp, vertical = 44.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -533,8 +530,8 @@ internal fun CountAddRow(undoLabel: String?, onAdd: () -> Unit, onUndo: () -> Un
         val stacked = undoLabel != null && (maxWidth < 300.dp || fontScale >= 1.35f)
         val addBox: @Composable (Modifier) -> Unit = { mod ->
             Row(
-                mod.heightIn(min = 58.dp).clip(FormRound)
-                    .dashedFrame(16.dp).clickable(role = Role.Button, onClick = onAdd)
+                mod.heightIn(min = 58.dp).fitClick(PressStyle.Card, role = Role.Button, onClick = onAdd)
+                    .clip(FormRound).dashedFrame(16.dp)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically

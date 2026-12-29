@@ -10,7 +10,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -126,11 +125,11 @@ internal fun MealHeading(
                 style = FitType.sheetTitle, color = Ink)
             Text(date, Modifier.align(Alignment.CenterVertically), style = FitType.smallNumber, color = Muted)
         }
-        Row(Modifier.clip(CircleShape).clickable(role = Role.Button) {
+        Row(Modifier.fitClick(PressStyle.Scale, role = Role.Button) {
             val start = runCatching { LocalTime.parse(time) }.getOrElse { LocalTime.now() }
             TimePickerDialog(context, { _, h, m -> changeTime(mealClock(LocalTime.of(h, m))) },
                 start.hour, start.minute, true).show()
-        }.background(Tint).padding(horizontal = 9.dp, vertical = 5.dp),
+        }.clip(CircleShape).background(Tint).padding(horizontal = 9.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!small) Icon(Icons.Rounded.Schedule, null, Modifier.size(14.dp), tint = Ink)
             Text(time.ifBlank { "选择时刻" }, style = FitType.smallNumber, color = Ink)
@@ -144,7 +143,7 @@ internal fun MealHeading(
 
 @Composable
 internal fun MealPhotoButton(pick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().fitClick(PressStyle.Text, role = Role.Button, onClick = pick)
+    Box(Modifier.fillMaxWidth().fitClick(PressStyle.Card, role = Role.Button, onClick = pick)
         .clip(RoundedCornerShape(24.dp)).drawWithCache {
         val radius = CornerRadius(24.dp.toPx())
         val stroke = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(
@@ -202,8 +201,8 @@ internal fun MealSearch(query: String, counting: Boolean = false, change: (Strin
                     input()
                 }
                 if (query.isNotEmpty()) {
-                    Box(Modifier.size(36.dp).clip(CircleShape)
-                        .clickable(role = Role.Button) { change("") }
+                    Box(Modifier.size(36.dp).fitClick(PressStyle.Scale, role = Role.Button) { change("") }
+                        .clip(CircleShape)
                         .semantics { contentDescription = "清空" },
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Close, null, Modifier.size(22.dp)

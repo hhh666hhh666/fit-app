@@ -2,7 +2,6 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -206,9 +205,9 @@ private fun EnergyCard(app: FitApp, day: Obj, today: Boolean) {
             }
         } else {
             val beforeFirstWeight = !today && energy.str("missing") == "weight"
-            val link = if (beforeFirstWeight) Modifier else Modifier.clickable { app.go("body") }
-            Line(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Frost)
-                .then(link).heightIn(min = 40.dp).padding(horizontal = 11.dp, vertical = 7.dp)) {
+            val link = if (beforeFirstWeight) Modifier else Modifier.fitClick(PressStyle.Card) { app.go("body") }
+            Line(Modifier.fillMaxWidth().then(link).clip(RoundedCornerShape(10.dp)).background(Frost)
+                .heightIn(min = 40.dp).padding(horizontal = 11.dp, vertical = 7.dp)) {
                 Label(if (beforeFirstWeight) "这天之前还没量过体重，算不出消耗" else "档案没填完，暂时算不出今日消耗",
                     Modifier.weight(1f), size = 13, color = Muted)
                 if (!beforeFirstWeight) Label("去补全", size = 13)
@@ -326,14 +325,14 @@ private fun WaterControls(app: FitApp, date: String, water: Obj, show: Boolean =
                     }.padding(bottom = 1.dp), 13, DietLinkInk)
                 }
             }
-            Icon(Icons.Rounded.Remove, "撤销最后一笔饮水", Modifier.size(44.dp).clip(CircleShape).background(Tint)
-                .clickable(enabled = !busy && last != null) {
+            Icon(Icons.Rounded.Remove, "撤销最后一笔饮水", Modifier.size(44.dp)
+                .fitClick(PressStyle.Scale, enabled = !busy && last != null) {
                     last?.let { execute { app.delete("/diet/water/drinks/${it.getLong("id")}") } }
-                }.padding(11.dp), tint = if (last != null) Ink else Muted)
-            Icon(Icons.Rounded.Add, "增加 $step ml 饮水", Modifier.size(44.dp).clip(CircleShape).background(MealTints[4])
-                .clickable(enabled = !busy) {
+                }.clip(CircleShape).background(Tint).padding(11.dp), tint = if (last != null) Ink else Muted)
+            Icon(Icons.Rounded.Add, "增加 $step ml 饮水", Modifier.size(44.dp)
+                .fitClick(PressStyle.Scale, enabled = !busy) {
                     execute { app.post("/diet/water/drinks", json("date" to date, "ml" to step, "time" to mealClock())) }
-                }.padding(11.dp), tint = MealInks[4])
+                }.clip(CircleShape).background(MealTints[4]).padding(11.dp), tint = MealInks[4])
         }
         if (newStep != null) Line {
             Field(newStep.orEmpty(), { newStep = it }, "10–2000 ml", Modifier.weight(1f), true)

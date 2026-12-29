@@ -5,7 +5,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -102,7 +101,7 @@ private fun ServingChoice(
         modifier.heightIn(min = 34.dp)
             .clip(CircleShape)
             .then(if (selected) Modifier.background(Tint) else Modifier.border(1.dp, LineColor, CircleShape))
-            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .fitSelectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {

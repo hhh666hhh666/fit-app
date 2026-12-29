@@ -7,7 +7,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -270,8 +269,9 @@ internal fun MealSheetContent(
     NutritionLoad(app, "combo", request = { (app.get("/combos") as Arr).objects() }) { combos ->
         if (combos.isNotEmpty()) FoodStrip {
             combos.forEach { c ->
-                Column(Modifier.widthIn(max = 220.dp).padding(vertical = 3.dp).glassFrame(FormRound, Surface)
-                    .clickable(enabled = allowCombo, role = Role.Button) { joinCombo(c) }
+                Column(Modifier.widthIn(max = 220.dp).padding(vertical = 3.dp)
+                    .fitClick(PressStyle.Card, enabled = allowCombo, role = Role.Button) { joinCombo(c) }
+                    .glassFrame(FormRound, Surface)
                     .heightIn(min = 60.dp).padding(horizontal = 15.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
                     Text(c.str("name"), style = FitType.itemTitle, color = Ink)
@@ -437,9 +437,9 @@ private fun MealPhotos(app: FitApp,date: String,meal: String) {
             Chip("＋ 餐照") { pick() }
             photos.forEach { photo ->
                 val id = photo.getLong("id")
-                Box(contentAlignment=Alignment.BottomStart) {
-                    Photo(app,"/diet/photos/$id/thumb",Modifier.size(58.dp).clip(RoundedCornerShape(13.dp))
-                        .clickable { app.go("photo",id,"diet") })
+                Box(Modifier.fitClick(PressStyle.Card) { app.go("photo", id, "diet") },
+                    contentAlignment = Alignment.BottomStart) {
+                    Photo(app, "/diet/photos/$id/thumb", Modifier.size(58.dp).clip(RoundedCornerShape(13.dp)))
                     if (photo.optBoolean("motion")) Label("实况",Modifier.background(Surface),size=10)
                 }
             }

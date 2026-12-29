@@ -1,8 +1,6 @@
 package com.fitapp.nativeapp
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -36,14 +34,12 @@ internal fun CountBar(app: FitApp) {
 @Composable
 internal fun CountResumeCard(state: Eating, onOpen: () -> Unit) {
     if (state.foods.isEmpty() && !state.pending) return
-    val source = remember { MutableInteractionSource() }
     val meal = mealNames[state.meal]
     val title = if (state.pending) "记录待核对" else if (meal == null) "边吃边数" else "边吃边数 · $meal"
     val summary = state.counted.joinToString(" · ") { "${it.name} ${it.count} ${it.unit}" }
         .ifBlank { "还没开始数" }
     Row(
-        Modifier.fillMaxWidth().pressFeedback(source, shrink = false).glassFrame()
-            .clickable(source, indication = null, role = Role.Button, onClick = onOpen)
+        Modifier.fillMaxWidth().fitClick(PressStyle.Card, role = Role.Button, onClick = onOpen).glassFrame()
             .padding(start = 11.dp, end = 15.dp, top = 11.dp, bottom = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically

@@ -218,8 +218,9 @@ private fun NutritionSheetActions(enabled: Boolean, ready: Boolean, cancel: () -
 private fun MealRecognitionActions(enabled: Boolean, ready: Boolean, cancel: () -> Unit, recognize: () -> Unit) {
     val height = if (compactForm()) Modifier.height(IntrinsicSize.Min) else Modifier.height(48.dp)
     Line(Modifier.fillMaxWidth().then(height)) {
-        Box(Modifier.weight(1f).fillMaxHeight().mealCapsule(FloatFrost)
-            .clickable(enabled = enabled, role = Role.Button, onClick = cancel)
+        Box(Modifier.weight(1f).fillMaxHeight()
+            .fitClick(PressStyle.Scale, enabled = enabled, role = Role.Button, onClick = cancel)
+            .mealCapsule(FloatFrost)
             .padding(horizontal = 8.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
             Label("取消", color = Ink.copy(alpha = .87f), bold = true)
         }
