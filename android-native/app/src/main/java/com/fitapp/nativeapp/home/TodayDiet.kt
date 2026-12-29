@@ -51,7 +51,7 @@ internal fun TodayDiet(
     Column(Modifier.fillMaxWidth().glassFrame().padding(horizontal=CardInset)
         .padding(top = if (classic) padding + 5.dp else padding,
             bottom = if (classic) padding + 3.dp else padding)) {
-        Column(Modifier.fillMaxWidth().fitClick(press = PressStyle.Text) { app.go("diet") }) {
+        Column(Modifier.fillMaxWidth().fitClick(PressStyle.Card) { app.go("diet") }) {
             val rowGap = when { tight -> 3.dp; classic -> 1.dp; roomyOverview -> 6.dp; else -> 5.dp }
             val kcal=data?.obj("totals")?.optDouble("kcal",0.0)?.roundToLong()
             val target=data?.obj("targets")?.optDouble("kcal")?.takeIf { it.isFinite() }?.roundToLong()?.takeIf { it>0 }

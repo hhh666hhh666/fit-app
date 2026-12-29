@@ -33,7 +33,7 @@ internal fun Overview(
     val monthCount=stats.countLabel("count")
     val metricPadding = if (roomyOverview) 4.dp else 0.dp
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.weight(1f).fillMaxHeight().glassFrame().clickable { open=true }
+        Column(Modifier.weight(1f).fillMaxHeight().fitClick(PressStyle.Card) { open=true }.glassFrame()
             .padding(horizontal=12.dp,vertical=10.dp),Arrangement.SpaceBetween) {
             TileTitle("本周训练","本月 $monthCount 次")
             Metric(weekCount,"次",metricPadding)
@@ -59,9 +59,9 @@ internal fun Overview(
                 }
             }
         }
-        Column(Modifier.weight(1f).fillMaxHeight().glassFrame().clickable {
+        Column(Modifier.weight(1f).fillMaxHeight().fitClick(PressStyle.Card) {
             app.go("body",arg=if(body!=null && latest==null)"new" else "")
-        }.padding(horizontal=12.dp,vertical=10.dp),Arrangement.SpaceBetween) {
+        }.glassFrame().padding(horizontal=12.dp,vertical=10.dp),Arrangement.SpaceBetween) {
             TileTitle("最新体重",if(trend.points.size>1)"近 14 天" else "")
             when {
                 body==null -> Label("查看身体档案",size=12,color=Muted)

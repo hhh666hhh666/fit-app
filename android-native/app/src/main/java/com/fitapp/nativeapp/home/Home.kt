@@ -108,9 +108,10 @@ private fun Header(app:FitApp,day:LocalDate,hint:String) {
             Label(hint,size=14,color=Muted)
             DisplayNum(day.calendarLabel(),size=30)
         }
-        Label("日记", Modifier.glassShadow(CircleShape, floating = false).clip(CircleShape)
+        Label("日记", Modifier.fitClick(PressStyle.Scale) { app.go("diary") }
+            .glassShadow(CircleShape, floating = false).clip(CircleShape)
             .background(Frost).border(.5.dp, FrostEdge.copy(alpha = .55f), CircleShape)
-            .clickable { app.go("diary") }.padding(horizontal = 15.dp, vertical = 10.dp), 14, Ink, true)
+            .padding(horizontal = 15.dp, vertical = 10.dp), 14, Ink, true)
     }
 }
 
@@ -139,7 +140,7 @@ internal fun LastSession(
     val rows=remember(detail) { detail.arr("blocks").objects().map(::lastMovement) }
     var expanded by remember(last.optLong("id")) { mutableStateOf(false) }
     var collapsible by remember { mutableStateOf(false) }
-    val change=if(collapsible) Modifier.clickable(onClickLabel=if(expanded)"收起" else "展开全部动作") {
+    val change=if(collapsible) Modifier.fitClick(PressStyle.Card, onClickLabel=if(expanded)"收起" else "展开全部动作") {
         expanded=!expanded
     } else Modifier
     val date=last.str("createdAt").toMinute().toLocalDate()
@@ -149,7 +150,7 @@ internal fun LastSession(
             tween(if (expanded) FitMotion.Tab else FitMotion.State, easing = TabEase), label = "展开训练摘要")
         else rememberUpdatedState(target)
     }
-    Layout(modifier=Modifier.fillMaxWidth().glassFrame().then(change)
+    Layout(modifier=Modifier.fillMaxWidth().then(change).glassFrame()
         .padding(horizontal=if (overview) 18.dp else 20.dp, vertical=padding),
         content={
             Line(Modifier.fillMaxWidth().padding(top = if (overview) 0.dp else 2.dp, bottom = if (overview) 5.dp else 6.dp)) {
