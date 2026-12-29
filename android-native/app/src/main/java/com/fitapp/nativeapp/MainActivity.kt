@@ -5,6 +5,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.*
@@ -230,6 +232,31 @@ private val tabs=listOf("home","log","stats","profile")
     }
 }
 
+@Composable
+internal fun BottomTab(label: String, icon: Glyph, selected: Boolean, modifier: Modifier, onSelect: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val color = if (selected) Ink else Muted
+    // 点击区占满整列。按压时只收缩图标和文字，选中底色留在原位。
+    Box(
+        modifier.fillMaxHeight().selectable(
+            selected = selected, role = Role.Tab, interactionSource = source, indication = null,
+            onClick = { if (!selected) onSelect() }
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.size(58.dp, 50.dp)
+                .background(if (selected) Tint else Color.Transparent, CircleShape)
+                .pressFeedback(source, shrink = true),
+            Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+            Alignment.CenterHorizontally
+        ) {
+            FitIcon(icon, color, Modifier.size(22.dp), selected)
+            Label(label, size = 11, color = color, bold = selected)
+        }
+    }
+}
+
 @Composable private fun BottomBar(app:FitApp,current:String,modifier:Modifier) {
     val active=app.pref("activeWorkout")=="1"
     var ask by remember(active) { mutableStateOf(false) }
@@ -248,16 +275,7 @@ private val tabs=listOf("home","log","stats","profile")
             .glassFrame(TabShape, TabFrost, floating = true).padding(horizontal = 6.dp),verticalAlignment=Alignment.CenterVertically) {
             tabs.forEachIndexed { i,key ->
                 if(i==2) Spacer(Modifier.width(80.dp))
-                val selected=current==key
-                val color=if(selected) Ink else Muted
-                Box(Modifier.weight(1f).fillMaxHeight().semantics { this.selected=selected }.clickable(role=Role.Tab) {if(!selected) app.tab(key)},
-                    contentAlignment=Alignment.Center) {
-                    Column(Modifier.size(58.dp,50.dp).background(if(selected) Tint else Color.Transparent,CircleShape),
-                        Arrangement.spacedBy(2.dp, Alignment.CenterVertically),Alignment.CenterHorizontally) {
-                        FitIcon(icons[i],color,Modifier.size(22.dp),selected)
-                        Label(labels[i],size=11,color=color,bold=selected)
-                    }
-                }
+                BottomTab(labels[i], icons[i], current == key, Modifier.weight(1f)) { app.tab(key) }
             }
         }
         val glow = fx == "glow"
