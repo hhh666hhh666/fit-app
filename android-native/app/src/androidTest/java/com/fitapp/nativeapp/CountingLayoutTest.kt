@@ -74,7 +74,7 @@ class CountingLayoutTest {
                     CountCard(
                         item = item,
                         hueIndex = 0,
-                        onIncrement = { delta -> item = item.copy(count = (item.count + delta).coerceAtLeast(0)) },
+                        onIncrement = { delta -> item = item.copy(count = (item.count + delta).coerceAtLeast(0)); item.count },
                         onEditPiece = { pieceEdits++ },
                         onLongClick = { longClicks++ }
                     )
@@ -93,7 +93,7 @@ class CountingLayoutTest {
         ui.onNodeWithText("仅合计已核对重量的食物").assertIsDisplayed()
         ui.onNodeWithText("吃完了").assertIsEnabled()
         ui.runOnIdle { item = item.copy(piece = 20.0) }
-        ui.onNodeWithText("1个 20g").assertIsDisplayed()
+        ui.onNodeWithText("一个 20g").assertIsDisplayed()
         ui.onNodeWithText("共 20g").assertIsDisplayed()
         // Footer keeps the single "40 大卡" node; card kcal splits number and unit to avoid ambiguity.
         ui.onNodeWithText("40 大卡").assertIsDisplayed()
@@ -121,7 +121,7 @@ class CountingLayoutTest {
                         CountCard(
                             item = food,
                             hueIndex = 1,
-                            onIncrement = { delta -> count += delta },
+                            onIncrement = { delta -> count += delta; count },
                             onEditPiece = {},
                             onLongClick = {}
                         )

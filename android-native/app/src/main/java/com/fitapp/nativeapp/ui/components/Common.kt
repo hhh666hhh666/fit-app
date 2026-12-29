@@ -100,7 +100,7 @@ fun Modifier.glassFrame(shape:Shape=FitRound,tint:Color=Frost,floating:Boolean=t
     }
 }
 
-@Composable private fun Modifier.pressFeedback(
+@Composable internal fun Modifier.pressFeedback(
     source: MutableInteractionSource, shrink: Boolean
 ): Modifier {
     val pressed by source.collectIsPressedAsState()

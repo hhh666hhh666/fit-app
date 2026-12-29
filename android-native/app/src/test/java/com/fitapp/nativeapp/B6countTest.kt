@@ -153,6 +153,15 @@ class B6countTest {
     }
 
     @Test
+    fun countingHeaderUsesStartThenElapsedAndKeepsTheDateOvernight() {
+        val now = LocalDateTime.of(2026, 12, 29, 10, 5, 10)
+        assertEquals("10:05 开始", eatingClock("2026-12-29", "10:05", now))
+        assertEquals("10:04 开始 · 吃了 1 分钟", eatingClock("2026-12-29", "10:04", now))
+        assertEquals("2026-12-28 23:04 开始 · 吃了 11 小时 1 分", eatingClock("2026-12-28", "23:04", now))
+        assertEquals("10:06 开始", eatingClock("2026-12-29", "10:06", now))
+    }
+
+    @Test
     fun elapsedEatingLabelHandlesMinutesHoursCrossMidnightAndInvalidClock() {
         assertEquals("刚开吃", elapsedEatingLabel("2026-12-27", "12:00", LocalDateTime.of(2026, 12, 27, 12, 0, 45)))
         assertEquals("已吃 1 分钟", elapsedEatingLabel("2026-12-27", "12:00", LocalDateTime.of(2026, 12, 27, 12, 1, 0)))

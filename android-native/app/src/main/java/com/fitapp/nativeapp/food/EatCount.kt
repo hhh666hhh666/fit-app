@@ -19,11 +19,7 @@ internal fun elapsedEatingLabel(
     startTime: String,
     now: LocalDateTime = LocalDateTime.now()
 ): String? {
-    val start = runCatching {
-        LocalDateTime.of(LocalDate.parse(startDate), LocalTime.parse(startTime))
-    }.getOrNull() ?: return null
-    if (now.isBefore(start)) return null
-    val minutes = Duration.between(start, now).toMinutes()
+    val minutes = eatingMinutes(startDate, startTime, now) ?: return null
     return when {
         minutes == 0L -> "刚开吃"
         minutes < 60L -> "已吃 $minutes 分钟"
@@ -33,6 +29,24 @@ internal fun elapsedEatingLabel(
             if (mins == 0L) "已吃 $hours 小时" else "已吃 $hours 小时 $mins 分钟"
         }
     }
+}
+
+internal fun eatingClock(date: String, time: String, now: LocalDateTime): String {
+    val start = if (date == now.toLocalDate().toString()) "$time 开始" else "$date $time 开始"
+    val minutes = eatingMinutes(date, time, now) ?: return start
+    return when {
+        minutes == 0L -> start
+        minutes < 60L -> "$start · 吃了 $minutes 分钟"
+        else -> "$start · 吃了 ${minutes / 60} 小时 ${minutes % 60} 分"
+    }
+}
+
+private fun eatingMinutes(startDate: String, startTime: String, now: LocalDateTime): Long? {
+    val start = runCatching {
+        LocalDateTime.of(LocalDate.parse(startDate), LocalTime.parse(startTime))
+    }.getOrNull() ?: return null
+    if (now.isBefore(start)) return null
+    return Duration.between(start, now).toMinutes()
 }
 
 internal data class PieceInputState(

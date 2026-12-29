@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -196,7 +197,7 @@ private fun FoodThumb(app: FitApp, food: Obj, temporary: Boolean) {
 }
 
 @Composable
-private fun BowlIcon(modifier: Modifier) {
+internal fun BowlIcon(modifier: Modifier, color: Color = bowlInk) {
     Canvas(modifier) {
         val sx = size.width / 24f
         val sy = size.height / 24f
@@ -213,7 +214,7 @@ private fun BowlIcon(modifier: Modifier) {
             moveTo(13f * sx, 7.5f * sy)
             cubicTo(13f * sx, 6.5f * sy, 14f * sx, 6f * sy, 14f * sx, 5f * sy)
         }
-        drawPath(path, color = bowlInk, style = stroke)
+        drawPath(path, color = color, style = stroke)
     }
 }
 

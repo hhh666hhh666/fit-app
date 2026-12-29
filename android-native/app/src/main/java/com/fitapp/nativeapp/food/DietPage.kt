@@ -82,7 +82,6 @@ internal fun DietPage(app: FitApp, arg: String) {
                 EnergyCard(app, day, date == app.day)
                 MealsCard(app, day, date == app.day) { entry = it }
                 Glass(verticalInset = 18.dp) { WaterControls(app, date.toString(), day.obj("water")) }
-                if (date == app.day) Chip("边吃边数") { app.go("eat-count") }
             }
         }
         if (trend) DietTrends(app, targets)

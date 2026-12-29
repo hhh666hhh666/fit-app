@@ -679,6 +679,8 @@ class LocalRoundTripTest : LocalAccountFixture() {
         check(bounds == finish.getUnclippedBoundsInRoot())
         ui.onNodeWithContentDescription("合成食物7加一").performScrollTo().performClick()
         waitForLabel("90 大卡")
+        ui.onNodeWithText("撤销").assertDoesNotExist()
+        ui.onNodeWithText("合成食物7").performScrollTo().performTouchInput { longClick() }
         ui.onNodeWithText("撤销").performScrollTo().performClick()
         waitForLabel("80 大卡")
         finish.performClick()
@@ -955,7 +957,7 @@ class LocalRoundTripTest : LocalAccountFixture() {
         waitForLabel("每次 375 ml")
         ui.onNodeWithText("食物库").assertDoesNotExist()
         ui.onNodeWithText("目标").assertDoesNotExist()
-        ui.onNodeWithText("边吃边数").assertHasClickAction()
+        ui.onNodeWithText("边吃边数").assertDoesNotExist()
         val undo = ui.onNodeWithContentDescription("撤销最后一笔饮水")
         undo.assertIsNotEnabled()
         capture("diet-today")
