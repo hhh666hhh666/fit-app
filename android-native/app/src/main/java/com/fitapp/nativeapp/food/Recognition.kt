@@ -2,7 +2,6 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -355,7 +354,7 @@ private fun UsageRow(
     onClick: (() -> Unit)? = null
 ) {
     val shown = value.ifBlank { "未记录" }
-    val clickMod = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
+    val clickMod = if (onClick == null) Modifier else Modifier.fitClick(onClick = onClick)
     if (stacked) {
         Column(
             Modifier.fillMaxWidth().then(clickMod).padding(vertical = if (tight) 6.dp else 8.dp),
@@ -563,7 +562,7 @@ internal fun RecognitionLogList(rows: List<Obj>, finished: Boolean, onOpen: (Lon
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { onOpen(row.getLong("id")) }
+                        .fitClick { onOpen(row.getLong("id")) }
                         .padding(vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -921,7 +920,7 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
             if (prettyRaw.isNotBlank()) {
                 Text(
                     "复制",
-                    Modifier.clickable { onCopy(rawOutput, "原文") }.padding(horizontal = 6.dp, vertical = 4.dp),
+                    Modifier.fitClick(press = PressStyle.Text) { onCopy(rawOutput, "原文") }.padding(horizontal = 6.dp, vertical = 4.dp),
                     color = Deep,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
@@ -966,14 +965,14 @@ private fun RecognitionDetailCards(log: Obj, id: Long, success: Boolean, onCopy:
                 if (pretty.isNotBlank()) {
                     Text(
                         "复制",
-                        Modifier.clickable { onCopy(raw, what) }.padding(horizontal = 6.dp, vertical = 4.dp),
+                        Modifier.fitClick(press = PressStyle.Text) { onCopy(raw, what) }.padding(horizontal = 6.dp, vertical = 4.dp),
                         color = Deep,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         if (shown) "收起" else "展开",
-                        Modifier.clickable { shown = !shown }.padding(horizontal = 6.dp, vertical = 4.dp),
+                        Modifier.fitClick(press = PressStyle.Text) { shown = !shown }.padding(horizontal = 6.dp, vertical = 4.dp),
                         color = Deep,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold

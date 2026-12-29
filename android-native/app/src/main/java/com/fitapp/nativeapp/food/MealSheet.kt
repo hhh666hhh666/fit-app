@@ -101,7 +101,6 @@ internal fun recordedAmount(item: Obj, sourceUnit: String?): String {
     return listOf(portion, "${item.amount("grams")}$unit").filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MealSheetContent(
     app: FitApp, date: String, meal: String, items: List<Obj>, time: String
@@ -347,7 +346,7 @@ internal fun MealSheetContent(
                 key(id) {
                     Line(Modifier.fillMaxWidth()
                         .then(if (retiming) Modifier.semantics { selected = id in selection } else Modifier)
-                        .combinedClickable(
+                        .fitCombinedClick(
                             enabled = allowEdit,
                             onLongClickLabel = if (!main && !retiming) "批量改时刻" else null,
                             onLongClick = if (main || retiming) null else ({

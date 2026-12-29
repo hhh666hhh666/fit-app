@@ -82,7 +82,7 @@ internal fun MealChoiceSheet(activeMeal: String, dismiss: () -> Unit, choose: (S
                 ordered.forEachIndexed { index, key ->
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = Dp.Hairline, color = LineColor)
                     Box(Modifier.fillMaxWidth().heightIn(min = 51.dp)
-                        .clickable(role = Role.Button) { choose(key) }.padding(10.dp),
+                        .fitClick(role = Role.Button) { choose(key) }.padding(10.dp),
                         contentAlignment = Alignment.Center) {
                         val name = mealNames.getValue(key)
                         Label(if (key == activeMeal) "$name（现在）" else name, size = 17)
@@ -337,7 +337,7 @@ internal fun CountingPage(app: FitApp, arg: String) {
                     Modifier.align(Alignment.CenterHorizontally), size = 12, color = Muted)
             }
             Label("放弃这次计数", Modifier.align(Alignment.CenterHorizontally)
-                .clickable(role = Role.Button) { dialog = "discard" }.padding(horizontal = 14.dp, vertical = 9.dp), size = 13, color = Danger)
+                .fitClick(press = PressStyle.Text, role = Role.Button) { dialog = "discard" }.padding(horizontal = 14.dp, vertical = 9.dp), size = 13, color = Danger)
         }
     }
     if (mismatch) Confirm("正在数${mealNames[current?.meal]}", "同一时间只能数一场，继续已有的计数？",

@@ -2,11 +2,9 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FoodLibraryRow(
     app: FitApp,
@@ -66,8 +64,8 @@ internal fun FoodLibraryRow(
     val alias = remember(food, query) { food.matchingAlias(query) }
     val compact = compactForm()
     val calories = "${(food.optDouble("kcal") * scale).foodNumber(0)} 大卡"
-    val click = if (onHoldTemporary == null) Modifier.clickable(onClick = onOpen)
-        else Modifier.combinedClickable(onClick = onOpen, onLongClick = onHoldTemporary)
+    val click = if (onHoldTemporary == null) Modifier.fitClick(onClick = onOpen)
+        else Modifier.fitCombinedClick(onClick = onOpen, onLongClick = onHoldTemporary)
     Row(
         Modifier.fillMaxWidth().then(click).padding(vertical = if (onAdd == null) 11.4.dp else 9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

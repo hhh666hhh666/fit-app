@@ -123,7 +123,7 @@ internal fun FoodEnergyRow(
                 style = EditorFieldStyle.Energy)
         }
         Box {
-            Row(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { expanded = true }
+            Row(Modifier.heightIn(min = 44.dp).fitClick(press = PressStyle.Text, role = Role.Button) { expanded = true }
                 .semantics { contentDescription = "切换热量单位，当前为$unit" },
                 verticalAlignment = Alignment.CenterVertically) {
                 Label(unit, size = 14, color = Muted)

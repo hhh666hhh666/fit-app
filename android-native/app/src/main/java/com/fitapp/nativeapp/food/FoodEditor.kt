@@ -333,7 +333,7 @@ private fun FoodForm(
             else -> "选填 · $used"
         }
         Glass {
-            Line(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
+            Line(Modifier.fillMaxWidth().fitClick { expanded = !expanded }) {
                 Label(group, Modifier.weight(1f), bold = true)
                 Label("$stateText  ${if (expanded) "⌃" else "⌄"}", color = if (hasUncertain && !expanded) Accent else Muted)
             }

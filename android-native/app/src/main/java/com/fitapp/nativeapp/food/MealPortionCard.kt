@@ -2,7 +2,6 @@ package com.fitapp.nativeapp
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -46,7 +45,7 @@ internal fun MealPortionCard(
         .padding(horizontal = 15.dp, vertical = 14.dp)) {
         Line(Modifier.fillMaxWidth()) {
             Label(food.str("name"), Modifier.weight(1f), size = 16, bold = true)
-            Box(Modifier.widthIn(min = 48.dp).clickable(enabled = !saving, role = Role.Button,
+            Box(Modifier.widthIn(min = 48.dp).fitClick(press = PressStyle.Text, enabled = !saving, role = Role.Button,
                 onClickLabel = "返回搜索", onClick = returnToSearch).padding(vertical = 6.dp),
                 contentAlignment = Alignment.CenterEnd) {
                 Label("取消", color = Muted, size = 14)

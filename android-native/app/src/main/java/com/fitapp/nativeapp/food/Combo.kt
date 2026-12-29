@@ -153,7 +153,7 @@ internal fun ComboListCard(
             if (index > 0) HorizontalDivider(thickness = 0.dp, color = LineColor)
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 70.dp)
-                    .clickable(role = Role.Button, onClickLabel = if (expanded) "收起组合" else "展开组合") {
+                    .fitClick(role = Role.Button, onClickLabel = if (expanded) "收起组合" else "展开组合") {
                         onExpand(if (expanded) null else id)
                     }.padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

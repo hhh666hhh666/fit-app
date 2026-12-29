@@ -16,8 +16,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import android.app.DatePickerDialog
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
@@ -57,9 +55,9 @@ internal fun DietPage(app: FitApp, arg: String) {
                 Row(Modifier.glassFrame(CircleShape).heightIn(min = 40.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.ChevronLeft, "前一天", Modifier.size(40.dp)
-                        .clickable { picked = date.minusDays(1).toString() }.padding(10.dp), tint = Ink)
+                        .fitClick(press = PressStyle.Scale) { picked = date.minusDays(1).toString() }.padding(10.dp), tint = Ink)
                     val week = "一二三四五六日"[date.dayOfWeek.value - 1]
-                    Label("${date.monthValue}月${date.dayOfMonth}日 · 周$week", Modifier.clickable {
+                    Label("${date.monthValue}月${date.dayOfMonth}日 · 周$week", Modifier.fitClick(press = PressStyle.Text) {
                         DatePickerDialog(context, { _, y, m, d ->
                             picked = LocalDate.of(y, m + 1, d).takeIf { it != app.day }?.toString()
                         }, date.year, date.monthValue - 1, date.dayOfMonth).apply {
@@ -68,11 +66,11 @@ internal fun DietPage(app: FitApp, arg: String) {
                         }
                     }.padding(vertical = 8.dp), size = 14, bold = true)
                     Icon(Icons.Rounded.ChevronRight, "后一天", Modifier.size(40.dp)
-                        .clickable(enabled = !today) {
+                        .fitClick(press = PressStyle.Scale, enabled = !today) {
                             picked = date.plusDays(1).takeIf { it != app.day }?.toString()
                         }.padding(10.dp), tint = if (today) Muted.copy(alpha = .4f) else Ink)
                 }
-                if (!today) Label("回今天", Modifier.clickable { picked = null }.padding(8.dp), 13, Accent)
+                if (!today) Label("回今天", Modifier.fitClick(press = PressStyle.Text) { picked = null }.padding(8.dp), 13, Accent)
             }
         }
         // 切到趋势时保留当天目标。趋势单独加载，即使当天数据失败也能查看历史。
@@ -188,7 +186,7 @@ private fun EnergyCard(app: FitApp, day: Obj, today: Boolean) {
             Line(Modifier.heightIn(min = 24.dp)) {
                 val period = if (today) "今日" else "当日"
                 Num("${period}消耗 ${energy.amount("totalKcal", 0)} · $description", Modifier.weight(1f), size = 13)
-                Text("怎么算的", Modifier.clickable { detail = true }.padding(vertical = 3.dp),
+                Text("怎么算的", Modifier.fitClick(press = PressStyle.Text) { detail = true }.padding(vertical = 3.dp),
                     style = FitType.body, fontSize = 13.sp, lineHeight = 18.sp,
                     color = DietLinkInk, textDecoration = TextDecoration.Underline)
             }
@@ -214,7 +212,6 @@ private fun EnergyCard(app: FitApp, day: Obj, today: Boolean) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MealsCard(app: FitApp, day: Obj, today: Boolean, open: (String) -> Unit) {
     val photos = day.arr("photoMeals").texts()
@@ -225,7 +222,7 @@ private fun MealsCard(app: FitApp, day: Obj, today: Boolean, open: (String) -> U
             val items = meal.arr("items").objects()
             val time = meal.str("firstTime").takeIf(String::isNotEmpty)?.plus(" · ").orEmpty()
             val amount = items.sumOf { it.optDouble("kcal", 0.0) }.foodNumber(0)
-            Line(Modifier.fillMaxWidth().combinedClickable(
+            Line(Modifier.fillMaxWidth().fitCombinedClick(
                 onClick = { open(key) },
                 onLongClick = { if (today) app.go("eat-count", arg = key) else app.toast("边吃边数只记今天") }
             ).padding(vertical = 6.4.dp)) {
@@ -295,7 +292,7 @@ private fun WaterControls(app: FitApp, date: String, water: Obj, show: Boolean =
             }
             Column(Modifier.weight(1f).padding(start = if (compact) 0.dp else 3.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val toggle = if (drinks.isEmpty()) Modifier else Modifier.clickable { expanded = !expanded }
+                val toggle = if (drinks.isEmpty()) Modifier else Modifier.fitClick(press = PressStyle.Text) { expanded = !expanded }
                 Column(toggle.fillMaxWidth()) {
                     Line {
                         Label("饮水", size = 13, color = Muted)
@@ -308,7 +305,7 @@ private fun WaterControls(app: FitApp, date: String, water: Obj, show: Boolean =
                     }
                 }
                 if (newStep == null) {
-                    Num("每次 $step ml", Modifier.clickable { newStep = step.toString() }.drawBehind {
+                    Num("每次 $step ml", Modifier.fitClick(press = PressStyle.Text) { newStep = step.toString() }.drawBehind {
                         val y = size.height - .5.dp.toPx()
                         drawLine(DietLinkInk, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(),
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())))

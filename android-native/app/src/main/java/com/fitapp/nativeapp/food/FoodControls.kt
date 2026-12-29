@@ -2,7 +2,6 @@ package com.fitapp.nativeapp
 
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -15,8 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import android.app.TimePickerDialog
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
@@ -166,7 +163,6 @@ internal fun FoodAmount(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FoodLine(
     app: FitApp,
@@ -185,7 +181,7 @@ internal fun FoodLine(
         if (food.cookLabel().isNotEmpty()) add(food.cookLabel())
         if (serving > 0) add("1${food.portionName()} ${serving.foodNumber()}$unit")
     }.joinToString(" · ")
-    Line(Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = onHold).padding(vertical = if (library) 5.dp else 7.dp)) {
+    Line(Modifier.fillMaxWidth().fitCombinedClick(onClick = onOpen, onLongClick = onHold).padding(vertical = if (library) 5.dp else 7.dp)) {
         if (key.isNotEmpty() && id != 0L) {
             Photo(app, "/foods/$id/image?kind=thumb&v=${Uri.encode(key)}",
                 Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)))

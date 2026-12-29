@@ -395,7 +395,7 @@ internal fun FoodDetailConverterCard(
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().testTag("food_detail_converter").glassFrame()) {
         Column(
-            Modifier.fillMaxWidth().clickable(
+            Modifier.fillMaxWidth().fitClick(
                 role = Role.Button,
                 onClickLabel = if (expanded) "收起试算" else "展开试算"
             ) { expanded = !expanded }.padding(horizontal = CardInset, vertical = 18.dp),
