@@ -12,14 +12,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalDensity
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -150,6 +149,9 @@ internal fun LastSession(
             tween(if (expanded) FitMotion.Tab else FitMotion.State, easing = TabEase), label = "展开训练摘要")
         else rememberUpdatedState(target)
     }
+    // 旧端的 72rpx 渐隐带从动作区底部起算，跨行时沿用同一条渐变。
+    val fadeHeight = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.toPx() * 72f / 750f }
+    val fadeEnds = remember(rows.size) { List(rows.size) { mutableIntStateOf(0) } }
     Layout(modifier=Modifier.fillMaxWidth().then(change).glassFrame()
         .padding(horizontal=if (overview) 18.dp else 20.dp, vertical=padding),
         content={
@@ -159,7 +161,7 @@ internal fun LastSession(
             }
             Num(sessionFooter(last),Modifier.padding(top=6.dp),13,Muted)
             for((index,row) in rows.withIndex()) {
-                Column(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().movementFade(fadeEnds[index], fadeHeight, progress)) {
                     if(index>0) HorizontalDivider(color=LineColor)
                     Line(Modifier.padding(vertical=if(tight)4.dp else if(overview)6.dp else 10.25.dp)) {
                         Row(Modifier.weight(1f), verticalAlignment=Alignment.CenterVertically,
@@ -172,10 +174,7 @@ internal fun LastSession(
                     }
                 }
             }
-            val veil = remember { Brush.verticalGradient(listOf(Sky.copy(0f), Sky.copy(.95f))) }
-            Box(Modifier.fillMaxWidth().height(22.dp).drawBehind {
-                drawRect(veil, alpha = 1f - progress.value)
-            }, contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(22.dp), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.KeyboardArrowDown, if (expanded) "收起" else "展开",
                     Modifier.size(18.dp).graphicsLayer { rotationZ = progress.value * 180f }, tint = Muted)
             }
@@ -202,9 +201,10 @@ internal fun LastSession(
         layout(constraints.maxWidth, bottom + foot.height) {
             title.placeRelative(0,0)
             var y=title.height
-            for (move in moves) {
+            for ((index, move) in moves.withIndex()) {
                 val visible = visibleEnd - y
                 if (visible <= 0) break
+                fadeEnds[index].intValue = if (more && progress.value < 1f && visible - move.height < fadeHeight) visible else 0
                 if (move.height <= visible) move.placeRelative(0, y)
                 else move.placeRelativeWithLayer(0, y) {
                     clip = true
