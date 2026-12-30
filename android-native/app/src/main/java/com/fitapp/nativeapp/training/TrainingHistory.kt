@@ -398,14 +398,14 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
     Page(app, if (summary) "训练完成" else "训练详情", back = !summary, onBack = ::back,
         showHeader = heading == null, dock = {
             heading?.let { (date, name) ->
-                WorkoutDetailHeading(date, name, summary, edit, ::back) {
+                WorkoutDetailHeading(date, name, summary, edit, ::back, backEnabled = !busy) {
                     if (summary) SummaryClose(!busy, ::finish)
-                    else if (edit) Chip("取消", onClick = ::toggleEdit)
+                    else if (edit) Chip("取消", enabled = !busy, onClick = ::toggleEdit)
                     else HistoryEditButton(::toggleEdit)
                 }
             }
         }, actions = {
-            if (!summary) Chip(if (edit) "取消" else "编辑", onClick = ::toggleEdit)
+            if (!summary) Chip(if (edit) "取消" else "编辑", enabled = !busy, onClick = ::toggleEdit)
         }) {
         TrainingLoad(app, id to retry, { app.get("/workouts/$id") as Obj },
             if (summary) "训练已保存，汇总暂不可用" else "训练详情") { data ->
@@ -417,8 +417,8 @@ internal fun WorkoutDetail(app: FitApp, id: Long, summary: Boolean) {
                 savedNote = data.str("note")
             }
             if (edit) {
-                DetailForm(app, data, moves, focusNote = focusNote, saving = busy) { body ->
-                    if (!busy) {
+                DetailForm(app, data, moves, focusNote = focusNote, saving = { busy }) { body ->
+                    if (edit && !busy && !cancel) {
                         busy = true
                         app.run {
                             try {
@@ -503,14 +503,14 @@ internal fun HistoryEditButton(edit: () -> Unit) {
 @Composable
 internal fun WorkoutDetailHeading(
     date: String, name: String, summary: Boolean, edit: Boolean,
-    onBack: () -> Unit, action: @Composable () -> Unit
+    onBack: () -> Unit, backEnabled: Boolean = true, action: @Composable () -> Unit
 ) {
     if (!summary && !edit) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 24.dp, top = 22.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Label(date, Modifier.padding(start = 48.dp), size = 13, color = Muted)
             Line(Modifier.fillMaxWidth()) {
-                IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onBack, enabled = backEnabled, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Rounded.ChevronLeft, "返回", Modifier.size(27.dp), tint = Ink)
                 }
                 androidx.compose.material3.Text(name, Modifier.weight(1f).heightIn(min = 40.dp), color = Ink,
@@ -524,7 +524,7 @@ internal fun WorkoutDetailHeading(
     }
     Line(Modifier.fillMaxWidth().padding(start = if (summary) 25.dp else 7.dp,
         end = if (summary) 24.dp else PageGutter, top = 18.dp, bottom = 12.dp)) {
-        if (!summary) IconButton(onClick = onBack) {
+        if (!summary) IconButton(onClick = onBack, enabled = backEnabled) {
             Icon(Icons.Rounded.ChevronLeft, "返回", tint = Ink)
         }
         Column(Modifier.weight(1f)) {
@@ -767,12 +767,13 @@ internal fun SummaryNoteField(
 @Composable
 private fun HistoryInput(
     value: String, unit: String, hint: String, modifier: Modifier,
-    keyboard: KeyboardType = KeyboardType.Number, change: (String) -> Unit
+    enabled: Boolean, keyboard: KeyboardType = KeyboardType.Number, change: (String) -> Unit
 ) {
     Row(modifier.heightIn(min = 36.dp).background(Surface, FormRound).padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(value, change, Modifier.weight(1f).semantics { contentDescription = hint }
-            .padding(vertical = 7.dp), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+            .padding(vertical = 7.dp), enabled = enabled, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboard),
             textStyle = TextStyle(color = Ink, fontSize = 15.sp, fontFamily = Digits),
             decorationBox = { input ->
                 Box {
@@ -787,8 +788,10 @@ private fun HistoryInput(
 @Composable
 internal fun DetailForm(
     app: FitApp, data: Obj, original: List<Move>, focusNote: Boolean = false,
-    saving: Boolean = false, save: (Obj) -> Unit
+    saving: () -> Boolean = { false }, save: (Obj) -> Unit
 ) {
+    // 控件在重组后禁用。回调还要读取当前状态，拦住点击保存后同一帧送达的输入。
+    val editable = !saving()
     var title by rememberSaveable { mutableStateOf(data.str("title")) }
     var note by rememberSaveable { mutableStateOf(data.str("note")) }
     var calories by rememberSaveable { mutableStateOf(data.str("calories")) }
@@ -809,12 +812,13 @@ internal fun DetailForm(
         null
     }
     fun updateMoves(next: List<Move>) {
+        if (saving()) return
         moves = next
         if (error.isNotEmpty()) validatedBlocks()
     }
     Glass(verticalInset = 14.dp) {
         Label("标题 · 仅修改本次训练，不改变计划", size = 12, color = Muted)
-        Field(title, { title = it.take(64) }, "训练标题", Modifier.fillMaxWidth())
+        Field(title, { if (!saving()) title = it.take(64) }, "训练标题", Modifier.fillMaxWidth(), enabled = editable)
     }
     val compact = compactForm()
     Glass {
@@ -832,8 +836,8 @@ internal fun DetailForm(
         androidx.compose.material3.HorizontalDivider(color = LineColor)
         Line {
             Label("消耗", Modifier.weight(1f), size = 13, color = Muted)
-            HistoryInput(calories, "大卡", "未填", Modifier.width(140.dp)) {
-                calories = it.filter(Char::isDigit).take(5)
+            HistoryInput(calories, "大卡", "未填", Modifier.width(140.dp), editable) {
+                if (!saving()) calories = it.filter(Char::isDigit).take(5)
             }
         }
     }
@@ -843,7 +847,7 @@ internal fun DetailForm(
             Line {
                 BasicTextField(move.name, { apply(move.copy(name = it.take(64))) },
                     Modifier.weight(1f).semantics { contentDescription = "动作名" },
-                    singleLine = true, textStyle = TextStyle(color = Ink, fontSize = 15.sp,
+                    enabled = editable, singleLine = true, textStyle = TextStyle(color = Ink, fontSize = 15.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                     decorationBox = { input ->
                         Box {
@@ -852,7 +856,7 @@ internal fun DetailForm(
                         }
                     })
                 Label("${move.sets.size} 组 · ${score(listOf(move))}", size = 12, color = Muted)
-                if (moves.size > 1) Label("移除", Modifier.fitClick(press = PressStyle.Text) {
+                if (moves.size > 1) Label("移除", Modifier.fitClick(press = PressStyle.Text, enabled = editable) {
                     updateMoves(moves.filterIndexed { n, _ -> n != i })
                 }.padding(vertical = 4.dp), size = 12, color = Danger)
             }
@@ -861,14 +865,14 @@ internal fun DetailForm(
                 androidx.compose.material3.HorizontalDivider(color = LineColor)
                 @Composable fun values() {
                     Line {
-                        if (move.stairs) HistoryInput(row.floors, "层", "层数", Modifier.weight(1f)) {
+                        if (move.stairs) HistoryInput(row.floors, "层", "层数", Modifier.weight(1f), editable) {
                             change(row.copy(floors = it))
                         } else {
-                            HistoryInput(row.weight, "kg", "重量", Modifier.weight(1f), KeyboardType.Decimal) {
+                            HistoryInput(row.weight, "kg", "重量", Modifier.weight(1f), editable, KeyboardType.Decimal) {
                                 change(row.copy(weight = it))
                             }
                             Label("×", color = Muted, size = 12)
-                            HistoryInput(row.reps, "次", "次数", Modifier.weight(1f)) {
+                            HistoryInput(row.reps, "次", "次数", Modifier.weight(1f), editable) {
                                 change(row.copy(reps = it))
                             }
                         }
@@ -880,7 +884,7 @@ internal fun DetailForm(
                     if (!compact) Box(Modifier.weight(1f)) { values() }
                     IconButton(onClick = {
                         apply(move.copy(sets = move.sets.filterIndexed { n, _ -> n != j }))
-                    }, enabled = move.sets.size > 1, modifier = Modifier.size(34.dp)) {
+                    }, enabled = editable && move.sets.size > 1, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Rounded.Close, "删除第 ${j + 1} 组", Modifier.size(16.dp),
                             tint = if (move.sets.size > 1) Muted else LineColor)
                     }
@@ -889,25 +893,28 @@ internal fun DetailForm(
                 Line {
                     Label("用时", Modifier.widthIn(min = 52.dp), size = 13, color = Muted)
                     HistoryInput(row.durationEdit ?: row.seconds?.let(::workoutClock).orEmpty(),
-                        "分:秒", "01:42", Modifier.weight(1f), KeyboardType.Text) {
+                        "分:秒", "01:42", Modifier.weight(1f), editable, KeyboardType.Text) {
                         change(row.copy(durationEdit = it))
                     }
                 }
             }
             Box(Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                .fitClick(PressStyle.Scale) { apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift()))) }
+                .fitClick(PressStyle.Scale, enabled = editable) {
+                    apply(move.copy(sets = move.sets + (move.sets.lastOrNull()?.reset() ?: Lift())))
+                }
                 .clip(FormRound).border(1.dp, LineColor, FormRound),
                 contentAlignment = Alignment.Center) { Label("＋ 加一组", size = 14) }
         }
     }
-    Chip("＋ 添加动作") { pending = true }
-    if (pending) ExercisePicker(app, { pending = false }) { m ->
+    Chip("＋ 添加动作", enabled = editable) { if (!saving()) pending = true }
+    if (pending && editable) ExercisePicker(app, { pending = false }) { m ->
+        if (!pending || saving()) return@ExercisePicker
         pending = false
         if (moves.any { it.id == m.id }) app.toast("动作已存在") else updateMoves(moves + m)
     }
     val noteFocus = remember { FocusRequester() }
-    SummaryNoteField(note, { note = it }, Modifier.fillMaxWidth().heightIn(min = 68.dp).focusRequester(noteFocus),
-        enabled = !saving)
+    SummaryNoteField(note, { if (!saving()) note = it },
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).focusRequester(noteFocus), enabled = editable)
     LaunchedEffect(focusNote) {
         if (focusNote) noteFocus.requestFocus()
     }
@@ -917,7 +924,8 @@ internal fun DetailForm(
                 size = 13, color = Danger)
             NoteLimitWarning(note)
             Action("保存修改", Modifier.fillMaxWidth(),
-                !saving && title.isNotBlank() && moves.isNotEmpty() && note.length <= WorkoutNoteLimit) {
+                editable && title.isNotBlank() && moves.isNotEmpty() && note.length <= WorkoutNoteLimit) {
+                if (saving() || pending) return@Action
                 val blocks = validatedBlocks() ?: return@Action
                 save(json("title" to title.trim(), "note" to note, "calories" to calories.toIntOrNull(), "blocks" to blocks))
             }

@@ -142,10 +142,14 @@ internal fun measuredDays(rows:List<Obj>,key:String):List<Pair<String,Float>> {
 }
 
 internal class BodyRecordEditor(adding: Boolean = false) {
+    // 同一行关闭后立即重开，也要让上一次保存和关闭动画的回调失效。
+    class Form(val row: Obj)
+
     var pending by mutableStateOf(if (adding) Any() else null)
         private set
-    var record by mutableStateOf<Obj?>(null)
+    var form by mutableStateOf<Form?>(null)
         private set
+    val record get() = form?.row
 
     fun add() {
         if (pending == null && record == null) pending = Any()
@@ -153,12 +157,18 @@ internal class BodyRecordEditor(adding: Boolean = false) {
 
     fun dismiss() {
         pending = null
-        record = null
+        form = null
+    }
+
+    fun dismiss(opened: Form): Boolean {
+        if (form !== opened) return false
+        dismiss()
+        return true
     }
 
     fun edit(row: Obj) {
         pending = null
-        record = row
+        form = Form(row)
     }
 
     fun prefill(request: Any, source: Obj) {
@@ -273,7 +283,9 @@ internal fun BodyPage(app: FitApp, arg: String) {
     }
     profile?.let { ProfileForm(app, it) { profile = null } }
     energy?.let { BodyEnergySheet(it) { energy = null } }
-    editor.record?.let { row -> BodyForm(app, row, jin, { editor.dismiss() }) { page = 0 } }
+    BodyForm(editor, jin, app::run, write = { id, payload ->
+        if (id > 0) app.put("/body/$id", payload) else app.post("/body", payload)
+    }, onUnitChanged = { app.setPref("weightUnit", if (it) "jin" else "kg") }, saved = { page = 0 })
     if (delete) Confirm("删除 ${selected.size} 条测量记录？", "移入回收站，30 天内可恢复。", { delete = false }, "删除", true) {
         delete = false
         val ids = selected.toList()
@@ -553,21 +565,26 @@ private fun SeriesCard(overview: Obj, fields: Map<String,String>, jin: Boolean) 
 }
 
 @Composable
-private fun BodyForm(app: FitApp, row: Obj, jin: Boolean, dismiss: () -> Unit, saved: () -> Unit) {
-    val id = row.optLong("id")
-    val draft = remember(row) { BodyEntryDraft(row, jin, girths) }
-    BodyFormSheet(if (id > 0) "编辑记录" else "记录身体数据", dismiss, draft.hint, footer = {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (draft.error.isNotEmpty()) Label(draft.error, color = Danger, size = 13)
-            SaveAction(app) {
-                val payload = draft.payload() ?: return@SaveAction
-                if (id > 0) app.put("/body/$id", payload) else app.post("/body", payload)
-                saved()
-                dismiss()
+internal fun BodyForm(
+    editor: BodyRecordEditor, jin: Boolean, runSave: (suspend () -> Unit) -> Unit,
+    write: suspend (Long, Obj) -> Unit, onUnitChanged: (Boolean) -> Unit, saved: () -> Unit
+) {
+    val form = editor.form ?: return
+    key(form) {
+        val id = form.row.optLong("id")
+        val draft = remember { BodyEntryDraft(form.row, jin, girths) }
+        BodyFormSheet(if (id > 0) "编辑记录" else "记录身体数据", { editor.dismiss(form) }, draft.hint, footer = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (draft.error.isNotEmpty()) Label(draft.error, color = Danger, size = 13)
+                SaveAction(runSave, draft.saving, "保存", enabled = true, inHeader = false) {
+                    val payload = draft.payload() ?: return@SaveAction
+                    write(id, payload)
+                    if (editor.dismiss(form)) saved()
+                }
             }
+        }) {
+            BodyEntryFields(draft, onUnitChanged)
         }
-    }) {
-        BodyEntryFields(draft) { app.setPref("weightUnit", if (it) "jin" else "kg") }
     }
 }
 

@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.Saver
 
 import androidx.compose.foundation.text.BasicTextField
@@ -140,11 +141,11 @@ internal fun CompactAction(
     }
 }
 
-@Composable fun Chip(text:String,selected:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit) {
+@Composable fun Chip(text:String,selected:Boolean=false,modifier:Modifier=Modifier,enabled:Boolean=true,onClick:()->Unit) {
     val source = remember { MutableInteractionSource() }
     Box(modifier.pressFeedback(source, shrink = false).clip(CircleShape).background(if(selected) Wash else Tint)
         .semantics { this.selected = selected }
-        .clickable(source, indication=null, role=androidx.compose.ui.semantics.Role.Button, onClick=onClick)
+        .clickable(source, indication=null, enabled=enabled, role=androidx.compose.ui.semantics.Role.Button, onClick=onClick)
         .padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.Center) {
         Label(text,size=13,color=if(selected) Deep else Ink,bold=selected)
     }
@@ -460,13 +461,31 @@ internal fun Modifier.sheetBottomPadding(insets: WindowInsets = WindowInsets.saf
     title: String, onDismiss: () -> Unit, footer: (@Composable () -> Unit)? = null,
     header: (@Composable RowScope.() -> Unit)? = null, compactClose: Boolean = false,
     topClearance: Dp = 0.dp, horizontalPadding: Dp = PageGutter, containerColor: Color = CanvasBottom,
-    slideClose: Boolean = false,
+    slideClose: Boolean = false, canDismiss: (() -> Boolean)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val allow by rememberUpdatedState(canDismiss)
+    val dismiss by rememberUpdatedState(onDismiss)
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+        confirmValueChange = remember { { value -> value != SheetValue.Hidden || allow?.invoke() != false } })
+    if (canDismiss != null) {
+        // Material 3 的系统返回直接调用 hide()，会绕过下滑和遮罩的隐藏检查。
+        // 在动画开始时拦回，避免请求恰好在收起过程中失败，留下不可见的表单。
+        LaunchedEffect(state) {
+            snapshotFlow { allow?.invoke() == false && state.targetValue == SheetValue.Hidden }
+                .collect { blocked -> if (blocked) launch { state.show() } }
+        }
+    }
     val exit = if (slideClose) rememberPanelExit(state, onDismiss) else null
-    val close = exit?.close ?: onDismiss
-    ModalBottomSheet(onDismissRequest=exit?.dismissed ?: onDismiss, sheetState=state,
+    val scope = rememberCoroutineScope()
+    val dismissEnabled = canDismiss?.invoke() != false
+    val close: () -> Unit = { if (allow?.invoke() != false) (exit?.close ?: dismiss)() }
+    ModalBottomSheet(onDismissRequest = {
+        when {
+            allow?.invoke() == false -> scope.launch { state.show() }
+            allow == null || !state.isVisible -> (exit?.dismissed ?: dismiss)()
+        }
+    }, sheetState=state,
         modifier = Modifier.limitSheetHeight(WindowInsets.safeDrawing, topClearance),
         // Hidden 锚点取弹窗的可用高度。底部安全区只放在内容内，否则收起时手柄会停在导航栏上沿。
         windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).union(WindowInsets.ime),
@@ -490,14 +509,14 @@ internal fun Modifier.sheetBottomPadding(insets: WindowInsets = WindowInsets.saf
                     // Keep the full tap area inside the sheet. Only the visible disc follows the title line.
                     Box(Modifier.size(48.dp).align(if (header == null) Alignment.CenterVertically else Alignment.Top)
                         .fitClick(press = PressStyle.Scale, role = androidx.compose.ui.semantics.Role.Button,
-                            onClick = close),
+                            enabled = dismissEnabled, onClick = close),
                         contentAlignment = if (header == null) Alignment.CenterEnd else Alignment.TopEnd) {
                         Box(Modifier.size(30.dp).background(Tint, CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Close, "关闭", Modifier.size(18.dp), tint = Muted)
                         }
                     }
                 } else Box(Modifier.size(48.dp).fitClick(press = PressStyle.Scale,
-                    role = androidx.compose.ui.semantics.Role.Button, onClick = close),
+                    role = androidx.compose.ui.semantics.Role.Button, enabled = dismissEnabled, onClick = close),
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.size(34.dp).background(Tint, CircleShape), contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Close, "关闭", Modifier.size(19.dp), tint = Ink)

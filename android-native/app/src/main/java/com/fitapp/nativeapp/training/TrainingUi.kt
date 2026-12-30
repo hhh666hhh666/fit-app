@@ -267,7 +267,7 @@ private fun CreateExercise(
     var name by rememberSaveable { mutableStateOf(source?.str("name").orEmpty()) }
     var muscle by rememberSaveable { mutableStateOf(initialMuscle(source, filter)) }
     var busy by remember { mutableStateOf(false) }
-    Sheet(if (source == null) "新增动作" else "复制为自定义动作", { if (!busy) dismiss() }) {
+    Sheet(if (source == null) "新增动作" else "复制为自定义动作", dismiss, canDismiss = { !busy }) {
         if (source != null) Label("将创建独立动作，不继承原动作的个人纪录和上次提示，历史训练不变。",
             size = 13, color = Muted)
         Line {
@@ -279,7 +279,7 @@ private fun CreateExercise(
         Field(name, { name = it }, "例如：哑铃推举", Modifier.fillMaxWidth(), enabled = !busy)
         Label("肌群", bold = true)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            muscleNames.forEach { (k, v) -> Chip(v, muscle == k) { muscle = k } }
+            muscleNames.forEach { (k, v) -> Chip(v, muscle == k, enabled = !busy) { if (!busy) muscle = k } }
         }
         if (source?.str("metric") == "floors") Label("自定义动作按重量和次数记录，无法复制层数口径。", color = Muted)
         Action("创建", Modifier.fillMaxWidth(), !busy && name.isNotBlank() && name.length <= 64) {

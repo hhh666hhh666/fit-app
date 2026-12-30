@@ -60,12 +60,12 @@ internal fun BodyFormRow(modifier: Modifier = Modifier, content: @Composable Row
 }
 
 @Composable
-internal fun BodyChoice(labels: List<String>, selected: Int, change: (Int) -> Unit) {
+internal fun BodyChoice(labels: List<String>, selected: Int, enabled: Boolean = true, change: (Int) -> Unit) {
     Box(Modifier.selectableGroup().border(.5.dp, LineColor, CircleShape).padding(2.dp)) {
         MovingSelection(selected, labels.size) { anchor ->
             labels.forEachIndexed { index, label ->
                 val active = selected == index
-                Label(label, anchor(index).fitSelectable(active, role = Role.RadioButton) { change(index) }
+                Label(label, anchor(index).fitSelectable(active, enabled = enabled, role = Role.RadioButton) { change(index) }
                     .padding(horizontal = 11.dp, vertical = 5.dp), size = 12,
                     color = if (active) Ink else Muted, bold = active)
             }
@@ -74,8 +74,8 @@ internal fun BodyChoice(labels: List<String>, selected: Int, change: (Int) -> Un
 }
 
 @Composable
-internal fun BodyDateRow(label: String, value: String, onClick: () -> Unit) {
-    BodyFormRow(Modifier.fitClick(role = Role.Button, onClick = onClick)) {
+internal fun BodyDateRow(label: String, value: String, enabled: Boolean = true, onClick: () -> Unit) {
+    BodyFormRow(Modifier.fitClick(enabled = enabled, role = Role.Button, onClick = onClick)) {
         Label(label, Modifier.weight(1f), size = 13, color = Muted)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Num(value)
@@ -87,11 +87,11 @@ internal fun BodyDateRow(label: String, value: String, onClick: () -> Unit) {
 @Composable
 internal fun BodyInput(
     value: String, change: (String) -> Unit, label: String, modifier: Modifier = Modifier,
-    hint: String = "", numeric: Boolean = true, small: Boolean = false
+    hint: String = "", numeric: Boolean = true, small: Boolean = false, enabled: Boolean = true
 ) {
     val style = if (numeric) FitType.number else FitType.body
     BasicTextField(value, change, modifier.semantics { contentDescription = label },
-        singleLine = true, cursorBrush = SolidColor(Accent),
+        enabled = enabled, singleLine = true, cursorBrush = SolidColor(Accent),
         textStyle = style.copy(color = Ink, textAlign = TextAlign.End,
             fontSize = if (small || !numeric) 14.sp else 17.sp, lineHeight = 23.sp),
         keyboardOptions = KeyboardOptions(

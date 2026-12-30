@@ -6,24 +6,109 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import java.time.YearMonth
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
 class TrainingHistoryUiTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun pendingSaveLocksTheDraftAndFailureAllowsEditingAndRetry() {
+        val data = json("title" to "原训练", "note" to "原备注", "calories" to 320)
+        val moves = listOf(
+            Move(7L, "卧推", "chest", sets = listOf(Lift("60", "8"), Lift("65", "6"))),
+            Move(8L, "爬楼", "cardio", metric = "floors", sets = listOf(Lift(floors = "10")))
+        )
+        val attempts = mutableListOf<Obj>()
+        val responses = List(2) { CompletableDeferred<Boolean>() }
+        val saving = mutableStateOf(false)
+        val saved = mutableStateOf<Obj?>(null)
+        ui.setContent {
+            val app = (LocalContext.current.applicationContext as FitApplication).app
+            val scope = rememberCoroutineScope()
+            FitTheme {
+                Page(app, "训练详情", back = false) {
+                    val result = saved.value
+                    if (result != null) Label(result.getString("title"))
+                    else DetailForm(app, data, moves, saving = { saving.value }) { body ->
+                        val response = responses[attempts.size]
+                        attempts.add(body)
+                        saving.value = true
+                        scope.launch {
+                            if (response.await()) saved.value = body
+                            saving.value = false
+                        }
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("原训练").performTextReplacement("晚间训练")
+        ui.onNodeWithContentDescription("层数").performScrollTo().performTextReplacement("12")
+        ui.onNodeWithText("原备注").performScrollTo().performTextReplacement("最后一组留力")
+        val save = ui.onNodeWithText("保存修改")
+        val inputs = ui.onAllNodes(hasSetTextAction())
+        val controls = ui.onAllNodes(hasText("移除") or hasText("＋ 加一组") or hasText("＋ 添加动作") or
+            hasContentDescription("删除第 2 组") or hasText("保存修改"))
+        inputs.assertCountEquals(13).assertAll(isEnabled())
+        controls.assertCountEquals(7).assertAll(isEnabled())
+
+        // 在禁用控件的重组前，送达已经排队的输入、加组和第二次保存。
+        val submit = requireNotNull(save.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        val title = ui.onNodeWithText("晚间训练")
+        val rename = requireNotNull(title.fetchSemanticsNode().config[SemanticsActions.SetText].action)
+        val firstAdd = ui.onAllNodesWithText("＋ 加一组")[0]
+        val addSet = requireNotNull(firstAdd.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        ui.runOnIdle {
+            submit()
+            rename(AnnotatedString("迟到的输入"))
+            addSet()
+            submit()
+        }
+        inputs.assertCountEquals(13).assertAll(isNotEnabled())
+        controls.assertCountEquals(7).assertAll(isNotEnabled())
+        title.assertIsNotEnabled()
+        ui.onNodeWithText("迟到的输入").assertDoesNotExist()
+        ui.runOnIdle {
+            assertEquals("晚间训练", attempts.single().getString("title"))
+            responses.first().complete(false)
+        }
+
+        inputs.assertAll(isEnabled())
+        controls.assertAll(isEnabled())
+        ui.onNodeWithText("最后一组留力").assertIsEnabled()
+        ui.onNodeWithContentDescription("层数").assertTextEquals("12")
+        title.performScrollTo().performTextReplacement("晚间加练")
+        save.performClick()
+        ui.onNodeWithText("晚间加练").assertIsNotEnabled()
+        save.assertIsNotEnabled().performClick()
+        ui.runOnIdle {
+            assertEquals(2, attempts.size)
+            val retry = attempts.last()
+            assertEquals("晚间加练", retry.getString("title"))
+            assertEquals("最后一组留力", retry.getString("note"))
+            assertEquals(12, retry.arr("blocks").getJSONObject(1).arr("sets").getJSONObject(0).getInt("floors"))
+            responses.last().complete(true)
+        }
+        save.assertDoesNotExist()
+        ui.onNodeWithText("晚间加练").assertIsDisplayed()
+    }
 
     @Test fun emptyHistoryNoteCanReceiveFocusAndSaveAlongWithOtherChanges() {
         val data = json("title" to "原训练")
@@ -139,10 +224,13 @@ class TrainingHistoryUiTest {
         assertEquals(2f, (bounds("力量训练").top - bounds(date).bottom).value, 1f)
         assertEquals(34f, (bounds("时长").top - bounds("力量训练").bottom).value, 1f)
         assertEquals(bounds("45:00").top.value, bounds("2").top.value, 1f)
-        assertEquals(29f, (bounds("消耗").top - bounds("45:00").bottom).value, 2f)
-        assertEquals(52f, (first - bounds("消耗").bottom).value, 2f)
-        // 旧端 587 dpi，两动作各一组时标题相距 325 px，末组到备注标题相距 280 px。
-        assertEquals(88.6f, (second - first).value, 2f)
+        // 数字和单位按基线对齐，各系统字体的下沿不同。用整行最外侧的文字测卡片间距。
+        val metricsBottom = listOf("45:00", "2", "组", "700", "kg").maxOf { bounds(it).bottom }
+        val calories = listOf("消耗", "320", "大卡").map { bounds(it) }
+        assertEquals(28f, (calories.minOf { it.top } - metricsBottom).value, 1f)
+        assertEquals(51f, (first - calories.maxOf { it.bottom }).value, 1f)
+        // 旧端 587 dpi 下两个标题相距 325 px。扣掉实测标题行高，应余一组、分隔线和三处行距。
+        assertEquals(28f + 16f + 3 * 8f, (second - bounds("深蹲").bottom).value, 1f)
         assertEquals(76.3f, (remarks - bounds("50 kg × 8").top).value, 3f)
         assertEquals(8f, (bounds(note).top - bounds("备注").bottom).value, 1f)
         assertEquals(50f, (bounds(note).bottom - bounds(note).top).value, 1f)

@@ -391,7 +391,12 @@ internal data class BowelDraft(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit) {
+internal fun BowelEditor(
+    app: FitApp, row: Obj, fresh: Boolean,
+    update: suspend (String, Obj) -> Any? = app::put,
+    remove: suspend (String) -> Any? = app::delete,
+    done: () -> Unit
+) {
     val id = row.getLong("id")
     val initial = remember(row) {
         try { BowelDraft.from(row) } catch (_: DateTimeParseException) { null }
@@ -407,7 +412,7 @@ private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit)
     val stool = draft.kind == "stool"
     val context = LocalContext.current
     val title = bowelEditTitle(fresh, initial.kind, draft.kind)
-    Sheet(title, { if (!busy) done() }, footer = {
+    Sheet(title, done, canDismiss = { !busy }, footer = {
         Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             BowelDangerButton("删除", enabled = !busy, modifier = Modifier.weight(1f)) {
@@ -422,7 +427,7 @@ private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit)
                     }
                     busy = true
                     try {
-                        app.put(path, draft.toPayload())
+                        update(path, draft.toPayload())
                         done()
                     } finally { busy = false }
                 }
@@ -478,7 +483,7 @@ private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit)
         BowelEditorGroup {
             Line(Modifier.heightIn(min = 48.dp)) {
                 Label("备注", color = Muted)
-                BasicTextField(draft.note, { draft = draft.withNote(it) }, Modifier.weight(1f),
+                BasicTextField(draft.note, { if (!busy) draft = draft.withNote(it) }, Modifier.weight(1f),
                     enabled = !busy, singleLine = true,
                     textStyle = LocalTextStyle.current.copy(fontSize = 16.sp, color = Ink, textAlign = TextAlign.End),
                     decorationBox = { inner ->
@@ -494,7 +499,7 @@ private fun BowelEditor(app: FitApp, row: Obj, fresh: Boolean, done: () -> Unit)
         if (busy) return@Confirm
         deleting = false
         busy = true
-        app.run { try { app.delete(path); done() } finally { busy = false } }
+        app.run { try { remove(path); done() } finally { busy = false } }
     }
 }
 

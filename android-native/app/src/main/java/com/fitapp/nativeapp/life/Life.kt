@@ -188,12 +188,20 @@ internal fun SaveAction(
     app: FitApp, title: String = "保存", enabled: Boolean = true,
     inHeader: Boolean = false, save: suspend () -> Unit
 ) {
-    var busy by remember { mutableStateOf(false) }
+    SaveAction(app::run, remember { mutableStateOf(false) }, title, enabled, inHeader, save)
+}
+
+@Composable
+internal fun SaveAction(
+    runSave: (suspend () -> Unit) -> Unit, saving: MutableState<Boolean>,
+    title: String, enabled: Boolean, inHeader: Boolean, save: suspend () -> Unit
+) {
+    var busy by saving
     val text = if (busy) "处理中…" else title
     val submit: () -> Unit = {
         if (enabled && !busy) {
             busy = true
-            app.run {
+            runSave {
                 try { save() } finally { busy = false }
             }
         }

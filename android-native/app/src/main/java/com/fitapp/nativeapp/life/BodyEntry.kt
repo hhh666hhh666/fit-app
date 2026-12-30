@@ -21,6 +21,7 @@ internal class BodyEntryDraft(row: Obj, jin: Boolean, val girths: Map<String, St
         (girths.keys + "bodyFat" + "note").forEach { put(it, row.str(it)) }
     }
     private var edited by mutableStateOf(emptySet<String>())
+    val saving = mutableStateOf(false)
     var at by mutableStateOf(row.str("date").toMinute())
     var weight by mutableStateOf(BodyWeightInput(row.str("weight"), jin))
         private set
@@ -40,6 +41,7 @@ internal class BodyEntryDraft(row: Obj, jin: Boolean, val girths: Map<String, St
     fun value(key: String) = if (key == "weight") weight.text else values[key].orEmpty()
 
     fun change(key: String, text: String) {
+        if (saving.value) return
         if (key == "note") {
             values[key] = text.take(64)
             return
@@ -51,7 +53,7 @@ internal class BodyEntryDraft(row: Obj, jin: Boolean, val girths: Map<String, St
     }
 
     fun switchUnit(jin: Boolean, onUnitChanged: (Boolean) -> Unit) {
-        if (weight.jin == jin) return
+        if (saving.value || weight.jin == jin) return
         try {
             weight = weight.switchTo(jin)
         } catch (e: IllegalArgumentException) {
@@ -74,18 +76,19 @@ internal class BodyEntryDraft(row: Obj, jin: Boolean, val girths: Map<String, St
 internal fun BodyEntryFields(draft: BodyEntryDraft, onUnitChanged: (Boolean) -> Unit) {
     val context = LocalContext.current
     val at = draft.at
+    val enabled = !draft.saving.value
     BodyGroup {
-        BodyDateRow("日期", at.toLocalDate().toString()) {
+        BodyDateRow("日期", at.toLocalDate().toString(), enabled) {
             DatePickerDialog(context, { _, y, m, d ->
-                draft.at = LocalDate.of(y, m + 1, d).atTime(at.toLocalTime())
+                if (!draft.saving.value) draft.at = LocalDate.of(y, m + 1, d).atTime(at.toLocalTime())
             }, at.year, at.monthValue - 1, at.dayOfMonth).apply {
                 datePicker.maxDate = System.currentTimeMillis()
             }.show()
         }
         BodyRule()
-        BodyDateRow("时刻", at.toLocalTime().toString().take(5)) {
+        BodyDateRow("时刻", at.toLocalTime().toString().take(5), enabled) {
             TimePickerDialog(context, { _, h, m ->
-                draft.at = at.toLocalDate().atTime(h, m)
+                if (!draft.saving.value) draft.at = at.toLocalDate().atTime(h, m)
             }, at.hour, at.minute, true).show()
         }
     }
@@ -97,7 +100,7 @@ internal fun BodyEntryFields(draft: BodyEntryDraft, onUnitChanged: (Boolean) -> 
             Column {
                 BodyFormRow {
                     Label("体重", size = 13, color = Muted)
-                    BodyChoice(listOf("斤", "千克"), if (jin) 0 else 1) {
+                    BodyChoice(listOf("斤", "千克"), if (jin) 0 else 1, enabled) {
                         draft.switchUnit(it == 0, onUnitChanged)
                     }
                     if (!stacked) WeightInput(draft, Modifier.weight(1f))
@@ -112,7 +115,7 @@ internal fun BodyEntryFields(draft: BodyEntryDraft, onUnitChanged: (Boolean) -> 
                 Label("只做记录，不参与计算", size = 11, color = Muted)
             }
             BodyInput(draft.value("bodyFat"), { draft.change("bodyFat", it) }, "体脂率（%）",
-                Modifier.weight(1f), hint = "如 18.4")
+                Modifier.weight(1f), hint = "如 18.4", enabled = enabled)
         }
     }
     BodyGroup {
@@ -123,7 +126,7 @@ internal fun BodyEntryFields(draft: BodyEntryDraft, onUnitChanged: (Boolean) -> 
         BodyFormRow {
             Label("备注", size = 13, color = Muted)
             BodyInput(draft.value("note"), { draft.change("note", it) }, "备注",
-                Modifier.weight(1f), hint = "晨起空腹 / 练后称重…", numeric = false)
+                Modifier.weight(1f), hint = "晨起空腹 / 练后称重…", numeric = false, enabled = enabled)
         }
     }
 }
@@ -132,7 +135,7 @@ internal fun BodyEntryFields(draft: BodyEntryDraft, onUnitChanged: (Boolean) -> 
 private fun WeightInput(draft: BodyEntryDraft, modifier: Modifier) {
     val jin = draft.weight.jin
     BodyInput(draft.weight.text, { draft.change("weight", it) }, if (jin) "体重 斤" else "体重 千克",
-        modifier, hint = if (jin) "如 145.0" else "如 72.50")
+        modifier, hint = if (jin) "如 145.0" else "如 72.50", enabled = !draft.saving.value)
 }
 
 @Composable
@@ -153,7 +156,7 @@ private fun GirthInputs(draft: BodyEntryDraft) {
                             verticalAlignment = Alignment.CenterVertically) {
                             Label(label, size = 12, color = Muted)
                             BodyInput(draft.value(key), { draft.change(key, it) }, "$label cm",
-                                Modifier.weight(1f), hint = "–", small = true)
+                                Modifier.weight(1f), hint = "–", small = true, enabled = !draft.saving.value)
                         }
                     }
                 }
