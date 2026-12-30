@@ -1,5 +1,6 @@
 package com.fitapp.nativeapp
 
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -15,7 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -24,7 +25,82 @@ import org.junit.Rule
 import org.junit.Test
 
 class ExerciseLongNameTest {
-    @get:Rule val ui = createComposeRule()
+    @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun archivedRowKeepsBadgeBesideNameAndMuscleBelowAtLargeFont() {
+        val short = "杠铃卧推"
+        val long = "单臂俯身哑铃划船接转体核心稳定控制练习"
+        var name by mutableStateOf(short)
+        ui.setContent {
+            FitTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                    Column(Modifier.width(280.dp)) {
+                        ArchivedExerciseRow(json("id" to 1, "name" to name, "muscle" to "chest"),
+                            enabled = true, onSelect = {}, onCopy = {}, onDelete = {}, onDetails = {})
+                    }
+                }
+            }
+        }
+        fun bounds(text: String) = ui.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        ui.onNodeWithText("复制").assertDoesNotExist()
+        ui.onNodeWithText("已下架", useUnmergedTree = true).assertHasNoClickAction()
+        val gap = bounds("已下架").left - bounds(short).right
+        assertTrue(gap in 0.dp..14.dp)
+        ui.runOnIdle { name = long }
+        val title = ui.onNodeWithText(long, useUnmergedTree = true)
+        val results = mutableListOf<TextLayoutResult>()
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        title.assertTextFits(long, results.single())
+        assertTrue(results.single().lineCount > 1)
+        val badge = bounds("已下架")
+        assertTrue(bounds(long).right <= badge.left)
+        assertTrue(badge.right <= bounds("›").left)
+        assertTrue(maxOf(bounds(long).bottom, badge.bottom) <= bounds("胸").top)
+    }
+
+    @Test fun archivedMenuRoutesActionsAndRequiresConfirmationToHide() {
+        val name = "下架示例·杠铃卧推"
+        val exercise = json("id" to 2, "name" to name, "muscle" to "chest")
+        val actions = mutableListOf<String>()
+        ui.setContent {
+            FitTheme {
+                ArchivedExerciseRow(exercise, enabled = true, onSelect = { actions.add("select") },
+                    onCopy = { actions.add("copy") }, onDelete = { actions.add("delete") },
+                    onDetails = { actions.add("details") })
+            }
+        }
+        fun tap(label: String) = ui.onNodeWithText(label).assertIsDisplayed().performClick()
+        val copy = "复制一份为自定义动作"
+        val hide = "删除（只对自己隐藏）"
+        val details = "查看动作详情"
+        tap(name)
+        val positions = listOf(copy, hide, details, "取消").map {
+            ui.onNodeWithText(it).assertIsDisplayed().getUnclippedBoundsInRoot().top
+        }
+        assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
+        captureWorkoutSample("archived-menu")
+        tap("取消")
+        ui.onNodeWithText(copy).assertDoesNotExist()
+        tap(name)
+        tap(hide)
+        ui.onNodeWithText("删除动作").assertIsDisplayed()
+        ui.onNodeWithText("过去的训练和计划都不受影响", substring = true).assertIsDisplayed()
+        tap("取消")
+        assertTrue(actions.isEmpty())
+        tap(name)
+        tap(copy)
+        tap(name)
+        tap(details)
+        tap(name)
+        tap(hide)
+        assertEquals(listOf("copy", "details"), actions)
+        tap("删除")
+        ui.waitUntil(5000) { ui.activity.hasWindowFocus() }
+        ui.onNodeWithText(name).performTouchInput { longClick(durationMillis = 900L) }
+        ui.onNodeWithText(copy).assertDoesNotExist()
+        assertEquals(listOf("copy", "details", "delete", "select"), actions)
+    }
 
     @Test fun narrowLargeFontKeepsLongNamesAndSourceBadgesReadable() {
         val name = "单臂俯身哑铃划船接转体核心稳定控制练习"

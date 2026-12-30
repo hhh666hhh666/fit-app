@@ -67,6 +67,10 @@ class LocalRoundTripTest : LocalAccountFixture() {
                 main { back() }
             } else {
                 ui.onNode(row).assertIsDisplayed().performClick()
+                if (route == "library" && item.optBoolean("archived")) {
+                    waitForLabel("查看动作详情")
+                    ui.onNodeWithText("查看动作详情").performClick()
+                }
                 val opened = main { stack.last() }
                 check(opened.route == detail && opened.id == item.getLong("id"))
                 if (visit == ListVisit.READ) waitForLabel(content)

@@ -92,7 +92,7 @@ internal fun FoodChoiceSheet(dismiss: () -> Unit, choices: List<Pair<String, () 
                 choices.forEachIndexed { index, (label, select) ->
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = Dp.Hairline, color = LineColor)
                     Box(Modifier.fillMaxWidth().heightIn(min = 51.dp)
-                        .fitClick(role = Role.Button, onClick = select).padding(10.dp),
+                        .fitClick(PressStyle.Card, role = Role.Button, onClick = select).padding(10.dp),
                         contentAlignment = Alignment.Center) {
                         Label(label, size = 17)
                     }

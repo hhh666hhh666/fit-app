@@ -340,6 +340,16 @@ private fun ExerciseList(
     var adding by remember { mutableStateOf(false) }
     var copy by remember { mutableStateOf<Obj?>(null) }
     var busy by remember { mutableStateOf(false) }
+    fun deleteExercises(ids: List<Long>) {
+        if (busy || ids.isEmpty()) return
+        busy = true
+        app.run {
+            try {
+                app.post("/exercises/batch-delete", json("ids" to ids))
+                cancelSelection()
+            } finally { busy = false }
+        }
+    }
     BackHandler(selecting) { if (!busy) cancelSelection() }
     LibrarySearch(search, "搜索动作（中英文都行）", softHint = true) { search = it; limit = ExerciseBatch }
     TrainingLoad(app, "exercises", { (app.get("/exercises") as Arr).objects() }) { all ->
@@ -413,6 +423,12 @@ private fun ExerciseList(
                         selected = selected.toggleScope(setOf(id))
                     }
                 }
+                if (archived && e.optBoolean("preset") && pick == null && !selecting) {
+                    ArchivedExerciseRow(e, enabled = !busy, onSelect = toggle,
+                        onCopy = { copy = e }, onDelete = { deleteExercises(listOf(id)) },
+                        onDetails = { app.go("exercise-detail", id) })
+                    return@forEachIndexed
+                }
                 val interaction = if (selecting) Modifier.fitToggleable(
                     value = id in selected, enabled = editable && !busy, role = Role.Checkbox,
                     onValueChange = { toggle() }
@@ -435,9 +451,8 @@ private fun ExerciseList(
                     if (ordered != null && id in existing) Label("已添加", color = Muted, size = 13)
                     else if (order >= 0) Num((order + 1).toString(), color = Accent, size = 18)
                     else if (pick != null) Label("＋", color = Accent, size = 21)
-                    else if (editable && !selecting) Chip(if (archived) "已下架" else "自定义") { toggle() }
+                    else if (editable && !selecting) Chip("自定义") { toggle() }
                     if (pick == null && !selecting) Label("›", size = 20, color = Muted)
-                    if (archived && pick == null && !selecting) Chip("复制") { copy = e }
                 }
             }
             // /exercises returns the entire catalogue. Only compose the next batch when its
@@ -455,16 +470,50 @@ private fun ExerciseList(
     if (confirm) Confirm("删除 ${selected.size} 个动作？", "已完成的历史训练不受影响。已下架的预置只对自己隐藏。",
         { confirm = false }, confirmText = "删除", destructive = true) {
         confirm = false
-        if (!busy) {
-            busy = true
-            val ids = selected.toList()
-            app.run {
-                try {
-                    app.post("/exercises/batch-delete", json("ids" to ids))
-                    cancelSelection()
-                } finally { busy = false }
+        deleteExercises(selected.toList())
+    }
+}
+
+private enum class ArchivedPrompt { Menu, Delete }
+
+@Composable
+internal fun ArchivedExerciseRow(
+    exercise: Obj, enabled: Boolean, onSelect: () -> Unit, onCopy: () -> Unit,
+    onDelete: () -> Unit, onDetails: () -> Unit
+) {
+    val name = exercise.str("name")
+    val muscle = exercise.str("muscle")
+    var prompt by remember(exercise.getLong("id")) { mutableStateOf<ArchivedPrompt?>(null) }
+    Line(Modifier.clip(RoundedCornerShape(12.dp)).fitCombinedClick(
+        enabled = enabled, press = PressStyle.Card, role = Role.Button, onClickLabel = "打开动作菜单",
+        onLongClick = onSelect, onLongClickLabel = "选择删除", onClick = { prompt = ArchivedPrompt.Menu }
+    ).padding(vertical = 5.5.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label(name, Modifier.weight(1f, fill = false), bold = true)
+                Label("已下架", Modifier.background(Tint, CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
+                    size = 11, color = Muted)
             }
+            Label(muscleNames[muscle] ?: muscle, size = 13, color = Muted)
         }
+        Label("›", size = 20, color = Muted)
+    }
+    when (prompt) {
+        ArchivedPrompt.Menu -> FoodChoiceSheet(
+            dismiss = { prompt = null },
+            choices = listOf(
+                "复制一份为自定义动作" to { prompt = null; onCopy() },
+                "删除（只对自己隐藏）" to { prompt = ArchivedPrompt.Delete },
+                "查看动作详情" to { prompt = null; onDetails() }
+            )
+        )
+        ArchivedPrompt.Delete -> Confirm("删除动作",
+            "「$name」已下架，删除后只会从你的动作库隐藏，过去的训练和计划都不受影响。",
+            { prompt = null }, confirmText = "删除", destructive = true) {
+            prompt = null
+            onDelete()
+        }
+        null -> Unit
     }
 }
 
