@@ -1,6 +1,7 @@
 package com.fitapp.nativeapp
 
 import android.os.SystemClock
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -8,6 +9,7 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -72,17 +74,48 @@ internal fun workoutProgress(target: Float): State<Float> {
     return animateFloatAsState(target, tween(FitMotion.State, easing = TabEase), label = "训练状态")
 }
 
+// 当前组和下一组同时交换高亮。回执的防连点时限与视觉过渡独立，绝不等它到期才退色。
+@Composable
+internal fun Modifier.setRowTransition(selected: Boolean, newRecord: Boolean): Modifier {
+    if (!LocalMotionEnabled.current) return selectionTint(selected, Wash.copy(alpha = .78f))
+    val fill = animateFloatAsState(
+        if (selected) 1f else 0f,
+        animationSpec = tween(if (newRecord) 430 else FitMotion.Tab, easing = TabEase),
+        label = "当前组高亮"
+    )
+    return drawBehind {
+        if (fill.value > 0f) drawRect(Wash, alpha = fill.value * .78f)
+    }.animateContentSize(tween(FitMotion.Tab, easing = TabEase))
+}
+
+// 只在刚完成一组时让下一颗按钮随高亮出现。防连点期间不整颗变灰。
+@Composable
+internal fun Modifier.nextCheckArrival(arriving: Boolean): Modifier {
+    if (!arriving || !LocalMotionEnabled.current) return this
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        reveal.animateTo(1f, tween(FitMotion.State, easing = TabEase))
+    }
+    return graphicsLayer {
+        alpha = reveal.value
+        scaleX = .88f + .12f * reveal.value
+        scaleY = scaleX
+    }
+}
+
 @Composable
 internal fun Modifier.setCheckIn(fresh: Boolean, record: Boolean = false): Modifier {
     if (!fresh || !LocalMotionEnabled.current) return this
-    val progress = remember { Animatable(0f) }
+    val scale = remember { Animatable(.66f) }
     LaunchedEffect(Unit) {
-        progress.animateTo(1f, tween(if (record) FitMotion.Enter else FitMotion.State, easing = FitEase))
+        if (record) delay(70)
+        scale.animateTo(1.06f, tween(135, easing = TabEase))
+        scale.animateTo(1f, tween(if (record) FitMotion.Release else 85, easing = TabEase))
     }
     return graphicsLayer {
-        scaleX = .76f + .24f * progress.value
+        scaleX = scale.value
         scaleY = scaleX
-        alpha = .55f + .45f * progress.value
+        alpha = ((scaleX - .66f) * 3.8f).coerceIn(0f, 1f)
     }
 }
 

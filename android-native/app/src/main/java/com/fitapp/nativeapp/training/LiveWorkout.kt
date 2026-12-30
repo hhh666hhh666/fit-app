@@ -551,14 +551,15 @@ private fun EndSessionConfirm(w: Workout, dismiss: () -> Unit, finish: () -> Uni
 private fun SessionDock(w: Workout, compact: Boolean, enabled: Boolean, finish: () -> Unit) {
     val strength = w.blocks.any { !it.cardio }
     val stairs = !strength && w.blocks.any { it.stairs }
+    val floors = if (stairs) w.floors else 0
     val value = when {
         strength -> volumeText(w.volume)
-        stairs -> w.floors.toString()
+        floors > 0 -> floors.toString()
         else -> "—"
     }
     val unit = when {
         strength -> "kg"
-        stairs -> "层"
+        floors > 0 -> "层"
         else -> ""
     }
     Line(Modifier.fillMaxWidth().glassFrame(if (compact) FitRound else CircleShape, FloatFrost)
@@ -639,7 +640,8 @@ internal fun SessionMoveCard(
                 if (move.goal.startsWith("目标 ")) {
                     append("    目标 ")
                     withStyle(SpanStyle(color = Ink, fontWeight = FontWeight.Bold, fontFamily = Digits)) {
-                        append(move.goal.removePrefix("目标 "))
+                        val goal = move.goal.removePrefix("目标 ")
+                        append(if (move.stairs && '/' !in goal) goal.replace("组 · ", "组 × ") else goal)
                     }
                 } else if (move.goal.isNotBlank()) append("    ${move.goal}")
             }, Modifier.padding(start = 3.dp, top = 5.dp, bottom = 8.dp),
@@ -668,12 +670,23 @@ internal fun SessionMoveCard(
                 }.semantics(mergeDescendants = true) {
                     onLongClick("第 ${i + 1} 组操作") { action = i; true }
                 } else Modifier.semantics(mergeDescendants = true) { }
-                Line(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).selectionTint(!paused && (selected || flash == i))
+                Line(Modifier.fillMaxWidth().clip(if (move.stairs) RoundedCornerShape(18.dp) else FormRound)
+                    .setRowTransition(selected && !paused, flash == i && i in records && !paused)
                     .then(menu)
-                    .padding(start = 12.dp, end = 10.dp).padding(vertical = if (selected) 12.dp else 8.dp)) {
+                    .padding(start = 12.dp, end = if (move.stairs) 12.dp else 10.dp)
+                    .padding(vertical = if (selected) 12.dp else 8.dp)) {
                     Num("${i + 1}", Modifier.widthIn(min = 19.dp), size = 14, color = if (selected) deepColor else Muted)
                     if (selected) {
-                        if (compactForm() && !move.stairs) {
+                        if (move.stairs) {
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val width = 64.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                                SetInput(lift.floors, "层数", Modifier.weight(1f, fill = false).width(width)
+                                    .graphicsLayer { alpha = fieldAlpha }, editable, lerp(inputBorder, Surface, .45f),
+                                    inputBg) { change(lift.copy(floors = it)) }
+                                Label("层", size = 12, color = deepColor)
+                            }
+                        } else if (compactForm()) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Line {
                                     SetInput(lift.weight, "重量", Modifier.weight(1f).graphicsLayer { alpha = fieldAlpha },
@@ -686,9 +699,7 @@ internal fun SessionMoveCard(
                                     Label("次", size = 12, color = deepColor)
                                 }
                             }
-                        } else if (move.stairs) Field(lift.floors, { change(lift.copy(floors = it)) }, "层",
-                            Modifier.weight(1f).graphicsLayer { alpha = fieldAlpha }, true, enabled = editable)
-                        else {
+                        } else {
                             SetInput(lift.weight, "重量", Modifier.weight(1.25f, fill = false).width(64.dp),
                                 editable, inputBorder, inputBg) { change(lift.copy(weight = it)) }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -705,7 +716,7 @@ internal fun SessionMoveCard(
                             .fitClick(PressStyle.Scale, enabled = active == i && editable && saved && !coolingDown) {
                                 onComplete(i)
                             }
-                            .graphicsLayer { alpha = if (coolingDown) .6f else 1f }
+                            .nextCheckArrival(flash != null && active == i)
                             .shadow(completeShadow, CircleShape, spotColor = accentColor)
                             .clip(CircleShape).background(completeBrush).background(Muted.copy(alpha = dim)),
                             contentAlignment = Alignment.Center) {
@@ -787,7 +798,7 @@ private fun SetInput(
     BasicTextField(value, change, modifier.heightIn(min = 46.dp).background(containerColor, FormRound)
         .border(1.dp, borderColor, FormRound).semantics { contentDescription = hint }.padding(horizontal = 4.dp),
         enabled = enabled, singleLine = true, cursorBrush = SolidColor(Accent),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal,
+        keyboardOptions = KeyboardOptions(keyboardType = if (hint == "层数") KeyboardType.Number else KeyboardType.Decimal,
             imeAction = if (compact) ImeAction.Default else if (hint == "重量") ImeAction.Next else ImeAction.Done),
         textStyle = TextStyle(color = Ink, fontSize = if (compact) 16.sp else 20.sp, fontFamily = Digits,
             fontWeight = FontWeight.ExtraBold, textAlign = if (compact) TextAlign.Start else TextAlign.Center),
