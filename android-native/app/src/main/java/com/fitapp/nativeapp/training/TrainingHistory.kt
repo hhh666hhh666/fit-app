@@ -565,12 +565,11 @@ internal fun WorkoutDetailCards(
             HistoryMetric("时长", workoutClock(data.optInt("durationSec"))),
             HistoryMetric("组数", moves.sumOf { it.sets.size }.toString(), "组"),
             result
-        ), centered = true)
+        ), centered = true, summary = summary)
         if (summary && strength) comparison(total)
         if (!summary) Column(Modifier.padding(horizontal = CardInset), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HistoryCalories(data.str("calories"))
-        } else if (!data.isNull("calories")) Label("本次消耗  ${data.str("calories")} 大卡",
-            Modifier.padding(horizontal = CardInset), bold = true)
+        } else if (!data.isNull("calories")) SummaryCalories(data.str("calories"))
     }
     if (summary) SummaryMoves(moves)
     else Glass(verticalInset = CardInset) {
