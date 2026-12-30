@@ -793,38 +793,59 @@ class LocalRoundTripTest : LocalAccountFixture() {
 
     private fun longPressResume() {
         ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("继续训练").fetchSemanticsNodes().size == 1 }
-        ui.onNodeWithContentDescription("继续训练").performTouchInput { longClick() }
-        waitForLabel("已有训练进行中")
+        ui.waitUntil(5000) { ui.activity.hasWindowFocus() }
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("继续训练").assertIsDisplayed()
+            .performTouchInput { longClick(durationMillis = 900L) }
+        waitForLabel("训练进行中")
         ui.onNodeWithText("开新训练").assertDoesNotExist()
+    }
+
+    private fun requestEndFromTab(title: String, route: String = "home") {
+        ui.onNodeWithText("结束训练").performClick()
+        waitForLabel(title)
+        main { check(stack.single().route == route) }
+        ui.onNodeWithText("加一组").assertDoesNotExist()
+    }
+
+    private fun cancelEndFromHome() {
+        ui.onNodeWithText("取消").performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() && ui.activity.hasWindowFocus() }
+        main { check(stack.single().route == "home") }
+        ui.onNodeWithContentDescription("继续训练").assertIsDisplayed()
     }
 
     @Test fun longPressWithNoSetsRequiresConfirmationAndKeepsProgressOnContinue() = fixture {
         startFromHome(0)
         val before = main { readWorkout().encode() }
         longPressResume()
+        ui.onNodeWithText("中钮测试 · 已完成 0/2 组").assertIsDisplayed()
         capture("resume-choice")
         ui.onNodeWithText("继续上次").performClick()
         waitForLabel("加一组")
         ui.onNodeWithText("结束本次训练？").assertDoesNotExist()
-        main { back() }
-        longPressResume()
-        ui.onNodeWithText("结束训练").performClick()
-        waitForLabel("结束本次训练？")
-        ui.onNodeWithText("还没有完成任何一组，本次不会有记录，填的消耗也不会计入。确定结束吗？").assertExists()
-        capture("resume-end")
-        ui.onNodeWithText("继续").performClick()
-        waitForLabel("加一组")
         main {
-            check(readWorkout().encode() == before)
             check(stack.last().route == "session")
             back()
         }
         longPressResume()
-        ui.onNodeWithText("结束训练").performClick()
-        waitForLabel("结束本次训练？")
-        ui.onNodeWithText("结束").performClick()
-        ui.waitUntil(15000) { app.stack.last().route == "home" }
+        requestEndFromTab("结束本次训练？")
+        ui.onNodeWithText("还没完成任何一组。\n本次不记训练，也不计消耗。").assertExists()
+        capture("resume-end")
+        cancelEndFromHome()
+        main { check(readWorkout().encode() == before) }
+
+        ui.onNodeWithText("我的").performClick()
+        waitForLabel("动作库")
+        ui.onNode(hasText("我的") and isSelected()).assertIsDisplayed()
+        ui.waitForIdle()
+        longPressResume()
+        requestEndFromTab("结束本次训练？", "profile")
+        ui.onNodeWithText("确认结束").performClick()
+        ui.waitUntil(15000) { app.pref("activeWorkout").isEmpty() }
+        ui.onNodeWithContentDescription("开始训练").assertIsDisplayed()
         main {
+            check(stack.single().route == "profile")
             val after = readWorkout()
             check(after.active == null && after.abandoned.isEmpty() && after.result == null)
             check((get("/workouts?offset=0&limit=20") as Arr).length() == 0)
@@ -834,36 +855,60 @@ class LocalRoundTripTest : LocalAccountFixture() {
     @Test fun longPressSavesOnlyCompletedSetsAfterConfirmation() = fixture {
         startFromHome(1)
         longPressResume()
-        ui.onNodeWithText("结束训练").performClick()
-        waitForLabel("提前结束训练？")
-        ui.onNodeWithText("还有 1 组未完成，只保存已完成的 1 组。").assertExists()
+        ui.onNodeWithText("中钮测试 · 已完成 1/2 组").assertIsDisplayed()
+        requestEndFromTab("提前结束训练？")
+        ui.onNodeWithText("还有 1 组未完成。\n只保存已完成的 1 组。").assertExists()
+        ui.onNodeWithText("取消").assertIsDisplayed()
         capture("resume-partial")
-        ui.onNodeWithText("结束").performClick()
-        ui.waitUntil(15000) { app.stack.last().route == "summary" }
+        ui.onNodeWithText("保存并结束").performClick()
+        ui.waitUntil(15000) {
+            val route = app.stack.last().route
+            check(route != "session")
+            route == "summary"
+        }
         main {
-            val record = (get("/workouts?offset=0&limit=20") as Arr).objects().single()
+            check(stack.map { it.route } == listOf("home", "summary"))
+            val id = (get("/workouts?offset=0&limit=20") as Arr).objects().single().getLong("id")
+            check(stack.last().id == id)
+            val record = get("/workouts/$id") as Obj
+            check(record.arr("blocks").objects().single().arr("sets").length() == 1)
             val after = readWorkout()
-            check(after.active == null && after.abandoned.isEmpty() && after.result == record.getLong("id"))
+            check(after.active == null && after.abandoned.isEmpty() && after.result == id)
         }
     }
 
     @Test fun longPressStillAsksWhenAllSetsDone() = fixture {
         startFromHome(2)
+        val before = main { readWorkout().encode() }
         longPressResume()
-        ui.onNodeWithText("结束训练").performClick()
-        waitForLabel("共完成 2 组，保存到训练日志。")
+        requestEndFromTab("结束本次训练？")
+        ui.onNodeWithText("已完成全部 2 组。\n结束后将保存到训练日志。").assertExists()
+        ui.onNodeWithText("保存并结束").assertIsDisplayed()
         capture("resume-all")
-        ui.onNodeWithText("继续").performClick()
-        main { check(readWorkout().active?.doneCount == 2) }
+        cancelEndFromHome()
+        main {
+            val after = readWorkout()
+            check(after.active?.doneCount == 2 && after.encode() == before)
+        }
     }
 
     @Test fun longPressNeverResubmitsAnUnverifiedWorkout() = fixture {
         startFromHome(1, pending = true)
+        val before = main { readWorkout().encode() }
         longPressResume()
-        ui.onNodeWithText("结束训练").performClick()
-        waitForLabel("结果待核实")
+        requestEndFromTab("结果待核实")
         ui.onNodeWithText("结束").assertDoesNotExist()
-        main { check(readWorkout().pending != null) }
+        ui.onNodeWithText("保存并结束").assertDoesNotExist()
+        ui.onNodeWithText("确认结束").assertDoesNotExist()
+        ui.onNodeWithText("刷新记录").assertDoesNotExist()
+        ui.onNodeWithText("去核对").assertIsDisplayed().performClick()
+        waitForLabel("刷新记录")
+        main {
+            check(stack.last().route == "session")
+            val after = readWorkout()
+            check(after.pending != null && after.encode() == before)
+            check((get("/workouts?offset=0&limit=20") as Arr).length() == 0)
+        }
     }
 
     @Test fun cancellingConflictingPlanAndReturningFromExerciseKeepTheActiveSession() = fixture {

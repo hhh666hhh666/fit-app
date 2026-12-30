@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 fun TrainingScreen(app: FitApp, route: String, id: Long, arg: String) {
     when (route) {
         "start" -> TrainingEntry(app, id)
-        "session" -> SessionScreen(app, confirmEnd = arg == "confirmEnd")
+        "session" -> SessionScreen(app)
         "summary", "detail" -> WorkoutDetail(app, id, summary = route == "summary")
         "stats" -> TrainingStats(app)
         "log" -> TrainingLog(app)

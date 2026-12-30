@@ -21,7 +21,7 @@ class PressDrawingTest {
     @Test fun trainingChoiceButtonsKeepTheirBackgroundWhileHeld() {
         ui.setContent {
             FitTheme {
-                Confirm("已有训练进行中", "要继续上次训练，还是结束本次训练？", {},
+                Confirm("训练进行中", "中钮测试 · 已完成 1/2 组", {},
                     confirmText = "结束训练", dismissText = "继续上次", buttons = ConfirmButtons.TrainingChoice) {}
             }
         }
@@ -31,11 +31,11 @@ class PressDrawingTest {
     @Test fun endConfirmationButtonsKeepTheirBackgroundWhileHeld() {
         ui.setContent {
             FitTheme {
-                Confirm("结束本次训练？", "共完成 2 组，保存到训练日志。", {},
-                    confirmText = "结束", dismissText = "继续", buttons = ConfirmButtons.TrainingEnd) {}
+                Confirm("结束本次训练？", "已完成全部 2 组。\n结束后将保存到训练日志。", {},
+                    confirmText = "保存并结束", dismissText = "取消", buttons = ConfirmButtons.TrainingEnd) {}
             }
         }
-        checkButtonBackground("继续", "结束")
+        checkButtonBackground("取消", "保存并结束")
     }
 
     private fun checkButtonBackground(vararg labels: String) {
@@ -46,9 +46,12 @@ class PressDrawingTest {
             try {
                 ui.mainClock.advanceTimeBy(240)
                 val held = button.captureToImage().toPixelMap()
-                for (x in listOf(before.width / 8, before.width * 7 / 8)) {
-                    val y = before.height / 2
-                    assertEquals(before[x, y], held[x, y])
+                // 大字下五字按钮会占到左右八分之一处。只比较上下内边距，避开缩放的字形和描边。
+                for (y in listOf(before.height / 8, before.height * 7 / 8)) {
+                    for (x in listOf(before.width / 3, before.width / 2, before.width * 2 / 3)) {
+                        assertEquals("$label 底色", CanvasBottom, before[x, y])
+                        assertEquals("$label 按住", before[x, y], held[x, y])
+                    }
                 }
             } finally { button.performTouchInput { cancel() } }
         }

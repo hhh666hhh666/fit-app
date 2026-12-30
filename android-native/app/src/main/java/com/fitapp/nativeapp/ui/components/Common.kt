@@ -17,6 +17,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -508,7 +509,7 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
 private fun ConfirmButton(modifier: Modifier, scale: Boolean, click: () -> Unit, content: @Composable () -> Unit) {
     if (scale) {
         Box(modifier.fitClick(PressStyle.Scale, role = androidx.compose.ui.semantics.Role.Button, onClick = click)
-            .border(1.dp, LineColor, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
+            .border(1.dp, LineColor, CircleShape).padding(horizontal = 6.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center) { content() }
     } else {
         TextButton(onClick = click, modifier = modifier.border(1.dp, LineColor, CircleShape)) { content() }
@@ -521,9 +522,9 @@ enum class ConfirmButtons { Standard, TrainingChoice, TrainingEnd }
     title: String, message: String, onDismiss: () -> Unit,
     confirmText: String = "确认", destructive: Boolean = false, dismissText: String = "取消",
     onDismissAction: () -> Unit = onDismiss, buttons: ConfirmButtons = ConfirmButtons.Standard,
-    onConfirm: () -> Unit
+    progress: String? = null, onConfirm: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (progress == null) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(.32f) }
         Column(Modifier.padding(horizontal = 29.dp, vertical = 16.dp).widthIn(max = 420.dp)
@@ -536,10 +537,16 @@ enum class ConfirmButtons { Standard, TrainingChoice, TrainingEnd }
                 Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 18.sp,
                     lineHeight = 25.sp, textAlign = TextAlign.Center)
                 Text(message, color = Muted, fontSize = 15.sp, lineHeight = 23.sp,
+                    style = if (buttons == ConfirmButtons.Standard) LocalTextStyle.current
+                        else LocalTextStyle.current.copy(lineBreak = LineBreak.Heading),
                     textAlign = TextAlign.Center)
             }
             Spacer(Modifier.height(10.dp))
-            Line(Modifier.fillMaxWidth()) {
+            if (progress != null) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                    Label(progress, color = Muted)
+                }
+            } else Line(Modifier.fillMaxWidth()) {
                 val button = Modifier.weight(1f).heightIn(min = 48.dp)
                 val scale = buttons != ConfirmButtons.Standard
                 val ending = buttons == ConfirmButtons.TrainingEnd

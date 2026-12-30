@@ -274,13 +274,8 @@ private fun BottomTab(label: String, icon: Glyph, selected: Boolean, modifier: M
 
 @Composable private fun BottomBar(app:FitApp,current:String,modifier:Modifier,interactive:Boolean) {
     val active=app.pref("activeWorkout")=="1"
-    var ask by remember(active) { mutableStateOf(false) }
-    if (ask) Confirm("已有训练进行中", "要继续上次训练，还是结束本次训练？",
-        { ask = false }, confirmText = "结束训练", dismissText = "继续上次", buttons = ConfirmButtons.TrainingChoice,
-        onDismissAction = { ask = false; app.go("session") }) {
-        ask = false
-        app.go("session", arg = "confirmEnd")
-    }
+    var ask by remember(active, current, app.epoch) { mutableStateOf(false) }
+    if (ask && interactive) WorkoutQuickActions(app) { ask = false }
     val fx=app.pref("resumeFx","meteor")
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val animate = active && fx != "off" && interactive && !ask && LocalMotionEnabled.current &&

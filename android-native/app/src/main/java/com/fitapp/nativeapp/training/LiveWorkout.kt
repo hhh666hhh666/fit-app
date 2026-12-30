@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -158,13 +157,15 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
         transition(next, acknowledged)
     }
 
-    fun close() {
+    fun close(onFinished: (Long?) -> Unit = { id ->
+        if (id == null) app.home() else app.go("summary", id)
+    }) {
         if (dirty || locked) return
         submitting = true
         app.run {
             try {
                 val id = app.finishTraining(expected, now = System.currentTimeMillis())
-                if (id == null) app.home() else app.go("summary", id)
+                onFinished(id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -198,7 +199,7 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
 }
 
 @Composable
-internal fun SessionScreen(app: FitApp, confirmEnd: Boolean) {
+internal fun SessionScreen(app: FitApp) {
     var retry by remember { mutableIntStateOf(0) }
     var loadError by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf<TrainingState?>(null) }
@@ -224,8 +225,7 @@ internal fun SessionScreen(app: FitApp, confirmEnd: Boolean) {
         return
     }
     val model = remember(initial) { LiveDraft(app, initial) }
-    // 只在首次恢复这场训练时打开。取消、编辑返回或提交失败后都不能再次自动弹出。
-    var ending by rememberSaveable { mutableStateOf(confirmEnd && initial.pending == null) }
+    var ending by remember(model) { mutableStateOf(false) }
     if (model.submitting) {
         BackHandler { app.toast("正在提交，请稍候") }
         Page(app, "正在提交", back = false) { Label("正在保存「${model.work.title}」…") }
@@ -462,15 +462,88 @@ private fun ActiveSession(app: FitApp, model: LiveDraft, askToEnd: () -> Unit) {
         { discard = false }, "放弃", true) { app.back() }
 }
 
+// 两步都叠在发起操作的主页面上。只在用户主动继续或核对结果时才打开训练。
+@Composable
+internal fun WorkoutQuickActions(app: FitApp, dismiss: () -> Unit) {
+    val origin = remember { app.stack.last() }
+    var draft by remember { mutableStateOf<LiveDraft?>(null) }
+    LaunchedEffect(app) {
+        try {
+            val state = app.openTraining()
+            if (state.active == null) {
+                dismiss()
+                app.toast("当前没有进行中的训练")
+            } else draft = LiveDraft(app, state)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            dismiss()
+            app.toast("暂时无法读取训练，原进度仍保留")
+        }
+    }
+    val model = draft ?: return
+    var ending by remember { mutableStateOf(false) }
+    val work = model.state.active
+    if (work == null) {
+        LaunchedEffect(Unit) { dismiss() }
+        return
+    }
+    val pending = ending && model.state.pending != null
+    val resume = {
+        dismiss()
+        app.go("session")
+    }
+    val total = work.blocks.sumOf { it.sets.size }
+    val done = work.doneCount
+    val remaining = total - done
+    Confirm(
+        title = when {
+            !ending -> if (work.paused) "训练已暂停" else "训练进行中"
+            pending -> "结果待核实"
+            done > 0 && remaining > 0 -> "提前结束训练？"
+            else -> "结束本次训练？"
+        },
+        message = when {
+            !ending -> "${work.title} · 已完成 $done/$total 组"
+            pending -> "上次保存的结果还没确认，请先核对训练日志，避免重复记录。"
+            else -> endMessage(done, remaining)
+        },
+        onDismiss = dismiss,
+        dismissText = if (ending) "取消" else "继续上次",
+        onDismissAction = if (ending) dismiss else resume,
+        confirmText = when {
+            !ending -> "结束训练"
+            pending -> "去核对"
+            done == 0 -> "确认结束"
+            else -> "保存并结束"
+        },
+        buttons = if (ending) ConfirmButtons.TrainingEnd else ConfirmButtons.TrainingChoice,
+        progress = if (model.submitting) "正在结束训练…" else null
+    ) {
+        when {
+            !ending -> ending = true
+            pending -> resume()
+            else -> model.close { id ->
+                dismiss()
+                // 零组没有汇总。提交完成时也不要把用户从已切换的页面拉走。
+                if (id != null && app.stack.lastOrNull() === origin) app.go("summary", id)
+            }
+        }
+    }
+}
+
+private fun endMessage(done: Int, remaining: Int) = when {
+    done == 0 -> "还没完成任何一组。\n本次不记训练，也不计消耗。"
+    remaining > 0 -> "还有 $remaining 组未完成。\n只保存已完成的 $done 组。"
+    else -> "已完成全部 $done 组。\n结束后将保存到训练日志。"
+}
+
 @Composable
 private fun EndSessionConfirm(w: Workout, dismiss: () -> Unit, finish: () -> Unit) {
-    val remaining = w.blocks.sumOf { it.sets.size } - w.doneCount
-    val early = w.doneCount > 0 && remaining > 0
-    Confirm(if (early) "提前结束训练？" else "结束本次训练？", when {
-        w.doneCount == 0 -> "还没有完成任何一组，本次不会有记录，填的消耗也不会计入。确定结束吗？"
-        remaining > 0 -> "还有 $remaining 组未完成，只保存已完成的 ${w.doneCount} 组。"
-        else -> "共完成 ${w.doneCount} 组，保存到训练日志。"
-    }, dismiss, confirmText = "结束", dismissText = "继续",
+    val done = w.doneCount
+    val remaining = w.blocks.sumOf { it.sets.size } - done
+    Confirm(if (done > 0 && remaining > 0) "提前结束训练？" else "结束本次训练？",
+        endMessage(done, remaining), dismiss, confirmText = "结束", dismissText = "继续",
         buttons = ConfirmButtons.TrainingEnd, onConfirm = finish)
 }
 
