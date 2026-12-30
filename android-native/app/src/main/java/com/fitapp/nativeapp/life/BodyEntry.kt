@@ -13,18 +13,35 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeParseException
 
-internal class BodyEntryDraft(row: Obj, jin: Boolean, val girths: Map<String, String>) {
+internal class BodyEntryDraft(
+    row: Obj, jin: Boolean, val girths: Map<String, String>, private val latest: () -> Obj = { row }
+) {
     private val source = if (row.optLong("id") == 0L) row.str("prefilled") else ""
-    private val values = mutableStateMapOf<String, String>().apply {
-        (girths.keys + "bodyFat" + "note").forEach { put(it, row.str(it)) }
-    }
-    private var edited by mutableStateOf(emptySet<String>())
+    // 未动过的字段跟随上次写入的结果。空串表示本次主动清空，不能再取旧值。
+    private val changes = mutableStateMapOf<String, String>()
+    private val values get() = (girths.keys + "bodyFat" + "note").associateWith { value(it) }
+    private var unitJin by mutableStateOf(jin)
+    private var enteredWeight by mutableStateOf<BodyWeightInput?>(null)
+    val weight get() = enteredWeight ?: BodyWeightInput(latest().str("weight"), unitJin)
+    private val initialTime = row.str("date").toMinute()
+    private var day by mutableStateOf<LocalDate?>(null)
+    private var time by mutableStateOf<LocalTime?>(null)
+    var at: LocalDateTime
+        get() {
+            val original = latest().str("date").takeIf { it.isNotBlank() }?.toMinute() ?: initialTime
+            return (day ?: original.toLocalDate()).atTime(time ?: original.toLocalTime())
+        }
+        set(value) {
+            if (saving.value) return
+            val previous = at
+            if (previous.toLocalDate() != value.toLocalDate()) day = value.toLocalDate()
+            if (previous.toLocalTime() != value.toLocalTime()) time = value.toLocalTime()
+        }
     val saving = mutableStateOf(false)
-    var at by mutableStateOf(row.str("date").toMinute())
-    var weight by mutableStateOf(BodyWeightInput(row.str("weight"), jin))
-        private set
     var error by mutableStateOf("")
         private set
 
@@ -32,30 +49,30 @@ internal class BodyEntryDraft(row: Obj, jin: Boolean, val girths: Map<String, St
     val hint: String?
         get() {
             if (source.isBlank()) return null
+            val edited = (changes.keys - "note") + if (enteredWeight == null) emptySet() else setOf("weight")
             val detail = bodyPrefillHint(source, values + ("weight" to weight.text), edited) ?: return null
             if (edited.isNotEmpty()) return detail
             val day = try { LocalDate.parse(source) } catch (_: DateTimeParseException) { return detail }
             return "上次 ${day.monthValue}月${day.dayOfMonth}日的数据已预填，没量的项清空即可"
         }
 
-    fun value(key: String) = if (key == "weight") weight.text else values[key].orEmpty()
+    fun value(key: String) = if (key == "weight") weight.text else changes[key] ?: latest().str(key)
 
     fun change(key: String, text: String) {
-        if (saving.value) return
+        if (saving.value || text == value(key)) return
         if (key == "note") {
-            values[key] = text.take(64)
+            changes[key] = text.take(64)
             return
         }
-        if (text == value(key)) return
-        edited = edited + key
-        if (key == "weight") weight = weight.copy(typed = text) else values[key] = text
+        if (key == "weight") enteredWeight = weight.copy(typed = text) else changes[key] = text
         error = ""
     }
 
     fun switchUnit(jin: Boolean, onUnitChanged: (Boolean) -> Unit) {
         if (saving.value || weight.jin == jin) return
         try {
-            weight = weight.switchTo(jin)
+            enteredWeight = enteredWeight?.switchTo(jin)
+            unitJin = jin
         } catch (e: IllegalArgumentException) {
             error = e.message.orEmpty()
             return
@@ -80,7 +97,7 @@ internal fun BodyEntryFields(draft: BodyEntryDraft, onUnitChanged: (Boolean) -> 
     BodyGroup {
         BodyDateRow("日期", at.toLocalDate().toString(), enabled) {
             DatePickerDialog(context, { _, y, m, d ->
-                if (!draft.saving.value) draft.at = LocalDate.of(y, m + 1, d).atTime(at.toLocalTime())
+                draft.at = LocalDate.of(y, m + 1, d).atTime(draft.at.toLocalTime())
             }, at.year, at.monthValue - 1, at.dayOfMonth).apply {
                 datePicker.maxDate = System.currentTimeMillis()
             }.show()
@@ -88,7 +105,7 @@ internal fun BodyEntryFields(draft: BodyEntryDraft, onUnitChanged: (Boolean) -> 
         BodyRule()
         BodyDateRow("时刻", at.toLocalTime().toString().take(5), enabled) {
             TimePickerDialog(context, { _, h, m ->
-                if (!draft.saving.value) draft.at = at.toLocalDate().atTime(h, m)
+                draft.at = draft.at.toLocalDate().atTime(h, m)
             }, at.hour, at.minute, true).show()
         }
     }

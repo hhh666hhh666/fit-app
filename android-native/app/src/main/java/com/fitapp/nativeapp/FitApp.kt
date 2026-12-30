@@ -70,6 +70,8 @@ class FitApp(val context:Context) {
     internal val sheetHosts=mutableStateListOf<Any>()
     val uploads=mutableStateListOf<Upload>()
     internal val crops=mutableMapOf<String,Obj>()
+    internal var bodyUpdates = BodyRecordUpdates()
+        private set
     private val prefs=mutableStateMapOf<String,String>()
     private val writes=Mutex()
     private val cache=mutableMapOf<String,Any?>()
@@ -133,6 +135,7 @@ class FitApp(val context:Context) {
         scope.cancel()
         scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         clearDiaryMemory()
+        bodyUpdates = BodyRecordUpdates()
         sheetHosts.clear()
         uploads.clear()
         crops.clear()

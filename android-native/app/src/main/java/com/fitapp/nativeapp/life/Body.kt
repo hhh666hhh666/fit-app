@@ -26,6 +26,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.time.*
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -141,6 +143,56 @@ internal fun measuredDays(rows:List<Obj>,key:String):List<Pair<String,Float>> {
     }
 }
 
+// 编辑弹层可以关闭，写入仍在当前账号的协程里继续。相同记录共享已确认的值，不共享草稿。
+internal class BodyRecordUpdates {
+    class Record(initial: Obj) {
+        val id = initial.optLong("id")
+        var row by mutableStateOf(initial)
+        var writing by mutableStateOf(false)
+        var uncertain by mutableStateOf(false)
+        var completedAt = 0L
+    }
+
+    private val outstanding = mutableMapOf<Long, Record>()
+    private var version = 0L
+
+    fun open(row: Obj) = outstanding[row.optLong("id")] ?: Record(row)
+
+    // 只有写入结束后发起的回读才能取代保存结果。列表加载失败时，旧行仍可能被点开。
+    suspend fun read(load: suspend () -> List<Obj>): List<Obj> {
+        val started = version
+        val rows = load()
+        currentCoroutineContext().ensureActive()
+        for (row in rows) {
+            val record = outstanding[row.optLong("id")] ?: continue
+            if (record.writing || record.completedAt > started) continue
+            record.row = row
+            record.uncertain = false
+            outstanding.remove(record.id)
+        }
+        return rows
+    }
+
+    suspend fun save(record: Record, payload: Obj, write: suspend (Long, Obj) -> Any?) {
+        val id = record.id
+        check(!record.writing && !record.uncertain)
+        record.writing = true
+        outstanding[id] = record
+        try {
+            val result = write(id, payload) as? Obj
+            // 兼容成功但无响应体的写入，提交的空字段同样要生效。
+            record.row = result?.takeIf { it.optLong("id") == id && !it.isNull("date") }
+                ?: Obj(payload.toString()).put("id", id).put("date", payload.getString("measuredAt"))
+        } catch (e: ApiError) {
+            record.uncertain = e.code == -1
+            throw e
+        } finally {
+            record.completedAt = ++version
+            record.writing = false
+        }
+    }
+}
+
 internal class BodyRecordEditor(adding: Boolean = false) {
     // 同一行关闭后立即重开，也要让上一次保存和关闭动画的回调失效。
     class Form(val row: Obj)
@@ -252,7 +304,9 @@ internal fun BodyPage(app: FitApp, arg: String) {
                 Label(hint, size = 12, color = Muted)
             }
             LoadLife(app, page, {
-                (app.get("/body/records?limit=21&offset=${page * 20}") as Arr).objects()
+                app.bodyUpdates.read {
+                    (app.get("/body/records?limit=21&offset=${page * 20}") as Arr).objects()
+                }
             }) { rows ->
                 if (rows.isEmpty()) Label("还没有记录", color = Muted)
                 val visible=rows.take(20).mapTo(mutableSetOf()) { it.getLong("id") }
@@ -285,7 +339,8 @@ internal fun BodyPage(app: FitApp, arg: String) {
     energy?.let { BodyEnergySheet(it) { energy = null } }
     BodyForm(editor, jin, app::run, write = { id, payload ->
         if (id > 0) app.put("/body/$id", payload) else app.post("/body", payload)
-    }, onUnitChanged = { app.setPref("weightUnit", if (it) "jin" else "kg") }, saved = { page = 0 })
+    }, onUnitChanged = { app.setPref("weightUnit", if (it) "jin" else "kg") },
+        updates = app.bodyUpdates, refresh = app::refresh, saved = { page = 0 })
     if (delete) Confirm("删除 ${selected.size} 条测量记录？", "移入回收站，30 天内可恢复。", { delete = false }, "删除", true) {
         delete = false
         val ids = selected.toList()
@@ -567,18 +622,27 @@ private fun SeriesCard(overview: Obj, fields: Map<String,String>, jin: Boolean) 
 @Composable
 internal fun BodyForm(
     editor: BodyRecordEditor, jin: Boolean, runSave: (suspend () -> Unit) -> Unit,
-    write: suspend (Long, Obj) -> Unit, onUnitChanged: (Boolean) -> Unit, saved: () -> Unit
+    write: suspend (Long, Obj) -> Any?, onUnitChanged: (Boolean) -> Unit,
+    updates: BodyRecordUpdates = remember { BodyRecordUpdates() }, refresh: () -> Unit = {}, saved: () -> Unit
 ) {
     val form = editor.form ?: return
     key(form) {
-        val id = form.row.optLong("id")
-        val draft = remember { BodyEntryDraft(form.row, jin, girths) }
+        val record = remember { updates.open(form.row) }
+        val id = record.id
+        val draft = remember { BodyEntryDraft(record.row, jin, girths) { record.row } }
         BodyFormSheet(if (id > 0) "编辑记录" else "记录身体数据", { editor.dismiss(form) }, draft.hint, footer = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (draft.error.isNotEmpty()) Label(draft.error, color = Danger, size = 13)
-                SaveAction(runSave, draft.saving, "保存", enabled = true, inHeader = false) {
+                if (record.uncertain) {
+                    Label("上次保存结果未确认，请重新读取并核对后再保存", color = Danger, size = 13)
+                    Chip("重新读取", onClick = refresh)
+                } else if (record.writing && !draft.saving.value) {
+                    Label("上次保存中，可以继续编辑，完成后再保存", size = 13, color = Muted)
+                }
+                SaveAction(runSave, draft.saving, "保存", enabled = !record.writing && !record.uncertain, inHeader = false) {
+                    if (record.writing || record.uncertain || editor.form !== form) return@SaveAction
                     val payload = draft.payload() ?: return@SaveAction
-                    write(id, payload)
+                    if (id > 0) updates.save(record, payload, write) else write(id, payload)
                     if (editor.dismiss(form)) saved()
                 }
             }
