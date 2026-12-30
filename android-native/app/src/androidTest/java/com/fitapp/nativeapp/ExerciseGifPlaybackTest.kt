@@ -1,10 +1,13 @@
 package com.fitapp.nativeapp
 
+import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.captureToImage
@@ -47,11 +50,15 @@ class ExerciseGifPlaybackTest {
             "21f90404320000002c00000000010001000002024c01003b").decodeHex()
         val model = request(gif.toByteArray())
         val exercise = json("media" to true, "preset" to true, "name" to "演示动作")
+        // 旧版 GifDecoder 持续重绘，先在播放前完成 setContent 和节点定位。
+        val legacy = Build.VERSION.SDK_INT < 28
+        val playing = mutableStateOf(!legacy)
         ui.setContent {
             FitTheme {
                 Column(Modifier.width(160.dp).verticalScroll(rememberScrollState())) {
                     ExerciseDetails(exercise) { frame ->
-                        AsyncImage(model = model, imageLoader = loader, contentDescription = "演示动图",
+                        AsyncImage(model = if (playing.value) model else null,
+                            imageLoader = loader, contentDescription = "演示动图",
                             modifier = frame, contentScale = ContentScale.Fit)
                     }
                 }
@@ -60,11 +67,34 @@ class ExerciseGifPlaybackTest {
 
         // 不依赖首帧时序或解码器的包装类型，直接检查画面确实发生变化。
         val demo = ui.onNodeWithContentDescription("演示动图")
+        if (legacy) {
+            val center = demo.fetchSemanticsNode().boundsInWindow.center
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            try {
+                ui.runOnUiThread { playing.value = true }
+                assertBothFrames {
+                    val screen = automation.takeScreenshot()
+                    try {
+                        Color(screen.getPixel(center.x.toInt(), center.y.toInt()))
+                    } finally { screen.recycle() }
+                }
+            } finally {
+                ui.runOnUiThread { playing.value = false }
+                ui.mainClock.advanceTimeByFrame()
+            }
+        } else {
+            assertBothFrames {
+                val pixels = demo.captureToImage().toPixelMap()
+                pixels[pixels.width / 2, pixels.height / 2]
+            }
+        }
+    }
+
+    private fun assertBothFrames(sample: () -> Color) {
         var red = false
         var blue = false
         ui.waitUntil(5000) {
-            val pixels = demo.captureToImage().toPixelMap()
-            val center = pixels[pixels.width / 2, pixels.height / 2]
+            val center = sample()
             red = red || (center.red > .9f && center.blue < .1f)
             blue = blue || (center.blue > .9f && center.red < .1f)
             red && blue

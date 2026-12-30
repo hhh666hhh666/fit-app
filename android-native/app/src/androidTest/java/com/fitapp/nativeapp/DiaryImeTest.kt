@@ -1,8 +1,6 @@
 package com.fitapp.nativeapp
 
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -23,17 +21,14 @@ import org.junit.Rule
 import org.junit.Test
 
 class DiaryImeTest {
-    @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+    private val ui = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val rules = org.junit.rules.RuleChain.outerRule(InsetsWindowRule()).around(ui)
     @Volatile private var ime = 0
 
     @Test fun keyboardAndSaveKeepHeaderDateAndToolsInPlace() {
         val app = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
         // 合成空草稿只接收焦点。直接切换 dirty 显示保存按钮，不读写账号草稿。
         val draft = Draft(app, 0L, json("writtenAt" to "2026-01-08T10:30:00"), restored = false)
-        ui.activityRule.scenario.onActivity {
-            it.enableEdgeToEdge()
-            it.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        }
         ui.setContent {
             val bottom = WindowInsets.ime.getBottom(LocalDensity.current)
             SideEffect { ime = bottom }

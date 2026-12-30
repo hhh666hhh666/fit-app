@@ -85,7 +85,7 @@ internal fun FoodChoiceSheet(dismiss: () -> Unit, choices: List<Pair<String, () 
         scrimColor = Ink.copy(alpha = .32f),
         dragHandle = null
     ) {
-        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+        Column(Modifier.fillMaxWidth().sheetBottomPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(8.dp)) {
             Column(Modifier.fillMaxWidth().clip(FitRound).background(CanvasBottom)) {

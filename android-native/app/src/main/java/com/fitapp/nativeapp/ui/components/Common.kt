@@ -448,6 +448,14 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
     layout(panel.width, panel.height) { panel.placeRelative(0, 0) }
 }
 
+// Android 8–10 的弹窗可能没有收到三键导航栏高度。保留宿主的底栏，嵌套弹层也能取到。
+// 只补足窗口还没避让的部分，键盘以及弹层已有的边距不叠加。
+internal val LocalSheetNavigation = staticCompositionLocalOf { WindowInsets(0) }
+
+@Composable
+internal fun Modifier.sheetBottomPadding(insets: WindowInsets = WindowInsets.safeDrawing): Modifier =
+    windowInsetsPadding(insets.union(LocalSheetNavigation.current).only(WindowInsetsSides.Bottom))
+
 @Composable fun Sheet(
     title: String, onDismiss: () -> Unit, footer: (@Composable () -> Unit)? = null,
     header: (@Composable RowScope.() -> Unit)? = null, compactClose: Boolean = false,
@@ -473,7 +481,7 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
             else -> .93f
         }
         Column(Modifier.fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            .sheetBottomPadding()
             .heightIn(max=limit)
             .padding(horizontal=horizontalPadding)) {
             Line(Modifier.fillMaxWidth()) {

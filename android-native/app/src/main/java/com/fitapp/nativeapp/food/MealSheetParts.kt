@@ -90,7 +90,7 @@ internal fun MealPanel(
     ) {
         // 旧端滚动区末尾 40rpx 加面板外侧 24rpx，系统导航栏由内容容器另行避让。
         val panelWidth = minOf(LocalConfiguration.current.screenWidthDp.dp, BottomSheetDefaults.SheetMaxWidth)
-        Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().testTag("meal-content")
+        Column(Modifier.fillMaxSize().sheetBottomPadding(WindowInsets.navigationBars).imePadding().testTag("meal-content")
             .padding(horizontal = PageGutter)) {
             MealHeading(date, meal, time, clearable, exit.close, changeTime)
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())

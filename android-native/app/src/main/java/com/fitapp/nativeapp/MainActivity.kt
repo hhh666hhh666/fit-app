@@ -46,14 +46,17 @@ import kotlinx.coroutines.delay
 internal val LocalViewerVisible = staticCompositionLocalOf<MutableState<Boolean>?> { null }
 
 @Composable
-private fun MainActivity.SystemBarFrame(content: @Composable BoxScope.() -> Unit) {
+internal fun ComponentActivity.SystemBarFrame(content: @Composable BoxScope.() -> Unit) {
     val viewer = remember { mutableStateOf(false) }
     val status = WindowInsets.statusBars
     val controller = remember { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView) }
     LaunchedEffect(viewer.value) {
         controller.isAppearanceLightStatusBars = !viewer.value
     }
-    CompositionLocalProvider(LocalViewerVisible provides viewer) {
+    val navigation = if (android.os.Build.VERSION.SDK_INT < 30) {
+        WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+    } else WindowInsets(0)
+    CompositionLocalProvider(LocalViewerVisible provides viewer, LocalSheetNavigation provides navigation) {
         Box(Modifier.fillMaxSize().drawBehind {
             if (viewer.value) drawRect(Viewer, size = androidx.compose.ui.geometry.Size(
                 size.width, status.getTop(this).toFloat()

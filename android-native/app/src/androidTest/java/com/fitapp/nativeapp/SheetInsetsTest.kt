@@ -1,8 +1,6 @@
 package com.fitapp.nativeapp
 
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,7 +16,8 @@ import org.junit.Test
 
 /** 真实的弹层窗口和软键盘。仅挂载合成表单，不发起识别、读取账号或写业务数据。 */
 class SheetInsetsTest {
-    @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+    private val ui = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val rules = org.junit.rules.RuleChain.outerRule(InsetsWindowRule()).around(ui)
 
     @Test fun mealHeightUsesWebViewportAndIncludesBottomBarOnce() {
         // 同机实测 1440 × 3200，顶栏 144、底栏 173。顶栏不应被扣进 vh 的基准。
@@ -31,7 +30,6 @@ class SheetInsetsTest {
     @Test fun mealSurfaceIncludesHandleAndContentEndsAtSafeBottom() {
         var safeTop = 0
         var safeBottom = 0
-        ui.activityRule.scenario.onActivity { it.enableEdgeToEdge() }
         ui.setContent {
             val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
             val top = bars.getTop(LocalDensity.current)
@@ -39,7 +37,9 @@ class SheetInsetsTest {
             SideEffect { safeTop = top; safeBottom = bottom }
             FitTheme {
                 Box(Modifier.fillMaxSize().testTag("host")) {
-                    MealPanel("2026-12-26", "breakfast", "08:00", false, {}, {}) { Label("这一餐") }
+                    CompositionLocalProvider(LocalSheetNavigation provides bars.only(WindowInsetsSides.Bottom)) {
+                        MealPanel("2026-12-26", "breakfast", "08:00", false, {}, {}) { Label("这一餐") }
+                    }
                 }
             }
         }
@@ -50,6 +50,30 @@ class SheetInsetsTest {
             val expected = host.height - mealPanelHeight(content.width.toInt(), host.height.toInt(), safeBottom)
             assertEquals(maxOf(expected, safeTop.toFloat()), handle.top, 2f)
             assertEquals(host.height - safeBottom, content.bottom, 2f)
+        }
+    }
+
+    @Test fun submitButtonEndsAboveSystemNavigation() {
+        val activity = ui.activity
+        var bottom = 0
+        ui.setContent {
+            val nav = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+            SideEffect { bottom = nav }
+            FitTheme {
+                Box(Modifier.fillMaxSize().testTag("screen")) {
+                    activity.SystemBarFrame {
+                        Sheet("记录身体数据", {}, footer = {
+                            Action("保存", Modifier.fillMaxWidth().testTag("submit")) {}
+                        }) { Label("体重") }
+                    }
+                }
+            }
+        }
+        val screen = ui.onNodeWithTag("screen").fetchSemanticsNode().boundsInRoot
+        val button = ui.onNodeWithTag("submit").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        ui.runOnIdle {
+            assertTrue("按钮底边 ${button.bottom} 越过安全区 ${screen.bottom - bottom}",
+                button.bottom <= screen.bottom - bottom + 1f)
         }
     }
 
@@ -76,6 +100,7 @@ class SheetInsetsTest {
 
     @Volatile private var ime = 0
     @Volatile private var status = 0
+    @Volatile private var hostIme = 0
 
     @Composable
     private fun TrackKeyboard() {
@@ -88,13 +113,11 @@ class SheetInsetsTest {
         val title = if (common) "目标组数" else "早餐"
         var acted = false
         var closed = false
-        ui.activityRule.scenario.onActivity {
-            it.enableEdgeToEdge()
-            it.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        }
         ui.setContent {
             val top = WindowInsets.safeDrawing.getTop(LocalDensity.current)
-            SideEffect { status = top }
+            // Android 8–10 的 Popup 可能只改变大小。与面板外层相同，另读宿主的输入法高度。
+            val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+            SideEffect { status = top; hostIme = keyboard }
             FitTheme {
                 var text by remember { mutableStateOf("") }
                 if (common) {
@@ -122,7 +145,9 @@ class SheetInsetsTest {
         }
         val field = ui.onNode(hasSetTextAction())
         field.performScrollTo().assertIsDisplayed().performTouchInput { click() }
-        ui.waitUntil(5000) { ime > 0 && status > 0 }
+        ui.waitUntil(5000) {
+            status > 0 && (ime > 0 || (android.os.Build.VERSION.SDK_INT < 30 && hostIme > 0))
+        }
         field.performTextInput("abc")
         field.assertIsFocused().assertTextContains("abc").assertIsDisplayed()
         val close = ui.onNodeWithContentDescription("关闭")
