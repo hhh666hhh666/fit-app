@@ -276,7 +276,7 @@ private fun BottomTab(label: String, icon: Glyph, selected: Boolean, modifier: M
     val active=app.pref("activeWorkout")=="1"
     var ask by remember(active) { mutableStateOf(false) }
     if (ask) Confirm("已有训练进行中", "要继续上次训练，还是结束本次训练？",
-        { ask = false }, confirmText = "结束训练", dismissText = "继续上次", scaleButtons = true,
+        { ask = false }, confirmText = "结束训练", dismissText = "继续上次", buttons = ConfirmButtons.TrainingChoice,
         onDismissAction = { ask = false; app.go("session") }) {
         ask = false
         app.go("session", arg = "confirmEnd")

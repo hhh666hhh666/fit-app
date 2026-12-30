@@ -18,14 +18,28 @@ import org.junit.Test
 class PressDrawingTest {
     @get:Rule val ui = createComposeRule()
 
-    @Test fun trainingConfirmationButtonsKeepTheirBackgroundWhileHeld() {
+    @Test fun trainingChoiceButtonsKeepTheirBackgroundWhileHeld() {
         ui.setContent {
             FitTheme {
                 Confirm("已有训练进行中", "要继续上次训练，还是结束本次训练？", {},
-                    confirmText = "结束训练", dismissText = "继续上次", scaleButtons = true) {}
+                    confirmText = "结束训练", dismissText = "继续上次", buttons = ConfirmButtons.TrainingChoice) {}
             }
         }
-        for (label in listOf("继续上次", "结束训练")) {
+        checkButtonBackground("继续上次", "结束训练")
+    }
+
+    @Test fun endConfirmationButtonsKeepTheirBackgroundWhileHeld() {
+        ui.setContent {
+            FitTheme {
+                Confirm("结束本次训练？", "共完成 2 组，保存到训练日志。", {},
+                    confirmText = "结束", dismissText = "继续", buttons = ConfirmButtons.TrainingEnd) {}
+            }
+        }
+        checkButtonBackground("继续", "结束")
+    }
+
+    private fun checkButtonBackground(vararg labels: String) {
+        for (label in labels) {
             val button = ui.onNodeWithText(label).assertHasClickAction()
             val before = button.captureToImage().toPixelMap()
             button.performTouchInput { down(center) }

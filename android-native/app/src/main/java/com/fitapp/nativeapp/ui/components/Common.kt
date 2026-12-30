@@ -515,10 +515,12 @@ private fun ConfirmButton(modifier: Modifier, scale: Boolean, click: () -> Unit,
     }
 }
 
+enum class ConfirmButtons { Standard, TrainingChoice, TrainingEnd }
+
 @Composable fun Confirm(
     title: String, message: String, onDismiss: () -> Unit,
     confirmText: String = "确认", destructive: Boolean = false, dismissText: String = "取消",
-    onDismissAction: () -> Unit = onDismiss, emphasizeDismiss: Boolean = false, scaleButtons: Boolean = false,
+    onDismissAction: () -> Unit = onDismiss, buttons: ConfirmButtons = ConfirmButtons.Standard,
     onConfirm: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -539,12 +541,18 @@ private fun ConfirmButton(modifier: Modifier, scale: Boolean, click: () -> Unit,
             Spacer(Modifier.height(10.dp))
             Line(Modifier.fillMaxWidth()) {
                 val button = Modifier.weight(1f).heightIn(min = 48.dp)
-                ConfirmButton(button, scaleButtons, onDismissAction) {
-                    Text(dismissText, color = Ink, style = FitType.body,
-                        fontWeight = if (emphasizeDismiss) FontWeight.SemiBold else FontWeight.Normal)
+                val scale = buttons != ConfirmButtons.Standard
+                val ending = buttons == ConfirmButtons.TrainingEnd
+                ConfirmButton(button, scale, onDismissAction) {
+                    Text(dismissText, color = if (ending) Muted else Ink, style = FitType.body,
+                        fontWeight = if (ending) FontWeight.SemiBold else FontWeight.Normal)
                 }
-                ConfirmButton(button, scaleButtons, onConfirm) {
-                    Label(confirmText, color = if (destructive) Danger else Deep, bold = true)
+                ConfirmButton(button, scale, onConfirm) {
+                    Label(confirmText, color = when {
+                        destructive -> Danger
+                        ending -> Ink
+                        else -> Deep
+                    }, bold = true)
                 }
             }
         }

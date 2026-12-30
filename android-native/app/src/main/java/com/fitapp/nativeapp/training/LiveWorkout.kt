@@ -470,8 +470,8 @@ private fun EndSessionConfirm(w: Workout, dismiss: () -> Unit, finish: () -> Uni
         w.doneCount == 0 -> "还没有完成任何一组，本次不会有记录，填的消耗也不会计入。确定结束吗？"
         remaining > 0 -> "还有 $remaining 组未完成，只保存已完成的 ${w.doneCount} 组。"
         else -> "共完成 ${w.doneCount} 组，保存到训练日志。"
-    }, dismiss, confirmText = "结束", dismissText = "继续", emphasizeDismiss = early,
-        scaleButtons = true, onConfirm = finish)
+    }, dismiss, confirmText = "结束", dismissText = "继续",
+        buttons = ConfirmButtons.TrainingEnd, onConfirm = finish)
 }
 
 @Composable
