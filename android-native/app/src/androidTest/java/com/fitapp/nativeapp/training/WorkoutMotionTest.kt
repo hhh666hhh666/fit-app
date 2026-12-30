@@ -36,7 +36,16 @@ class WorkoutMotionTest {
 
     @Test fun stairCheckMovesTheHighlightAndDoesNotAdvanceTwice() {
         val move = Move(null, "爬楼", "cardio", metric = "floors", sets = List(4) { Lift(floors = "10") })
-        var work by mutableStateOf(Workout("爬楼", 1000L, listOf(move.asSessionMove())))
+        verifyCheckTravel(move, "stairs")
+    }
+
+    @Test fun strengthCheckTravelsBetweenInputsAndSettlesOnLastSet() {
+        val move = Move(null, "杠铃卧推", "chest", sets = listOf(Lift("32.5", "10"), Lift("30", "8")))
+        verifyCheckTravel(move, "strength")
+    }
+
+    private fun verifyCheckTravel(move: Move, sample: String) {
+        var work by mutableStateOf(Workout(move.name, 1000L, listOf(move.asSessionMove())))
         var now = 5000L
         val feedback = SetFeedback { now }
         ui.setContent {
@@ -58,32 +67,69 @@ class WorkoutMotionTest {
                 }
             }
         }
-        val floor = ui.onNode(hasSetTextAction() and hasText("10")).assertIsDisplayed().getUnclippedBoundsInRoot()
-        val unit = ui.onNodeWithText("层", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        fun input(value: String) = ui.onNode(hasSetTextAction() and hasText(value))
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        fun checkInputs(index: Int, button: SemanticsNodeInteraction) {
+            val check = button.getUnclippedBoundsInRoot()
+            val lift = move.sets[index]
+            if (move.stairs) {
+                val floor = input(lift.floors)
+                val unit = ui.onNodeWithText("层", useUnmergedTree = true).getUnclippedBoundsInRoot()
+                assertTrue(floor.right - floor.left <= 90.dp && floor.right < unit.left && unit.right < check.left)
+            } else {
+                val weight = input(lift.weight)
+                val reps = input(lift.reps)
+                // 常规屏并排，窄屏大字上下排列，均须给勾选按钮留出空间。
+                assertTrue(weight.right < reps.left || weight.bottom < reps.top)
+                assertTrue(maxOf(weight.right, reps.right) < check.left)
+            }
+        }
         val first = ui.onNodeWithContentDescription("完成第 1 组").assertIsEnabled()
-        val check = first.getUnclippedBoundsInRoot()
-        assertTrue(floor.right - floor.left <= 90.dp && floor.right < unit.left && unit.right < check.left)
-        ui.onNodeWithText("4 组 × 10 层", substring = true).assertExists()
+        checkInputs(0, first)
+        if (move.stairs) ui.onNodeWithText("4 组 × 10 层", substring = true).assertExists()
+        val start = first.getUnclippedBoundsInRoot().top
         ui.waitForIdle()
-        captureWorkoutSample("stairs")
+        captureWorkoutSample(sample)
         ui.mainClock.autoAdvance = false
         try {
             first.performClick()
             ui.mainClock.advanceTimeBy(80)
             ui.waitForIdle()
             val next = ui.onNodeWithContentDescription("完成第 2 组").assertIsNotEnabled()
-            val during = next.getUnclippedBoundsInRoot().top
-            captureWorkoutSample("stairs-in")
-            ui.mainClock.advanceTimeBy(240)
+            val early = next.getUnclippedBoundsInRoot().top
+            captureWorkoutSample("$sample-in")
+            ui.mainClock.advanceTimeBy(80)
+            ui.waitForIdle()
+            val later = next.getUnclippedBoundsInRoot().top
+            ui.mainClock.advanceTimeBy(160)
             ui.waitForIdle()
             val settled = next.getUnclippedBoundsInRoot().top
-            assertTrue("下一行应平稳上移", during > settled && settled > check.top)
+            assertTrue("勾选按钮应连续下移，实测 $start、$early、$later、$settled",
+                start < early && early < later && later < settled)
             ui.onNodeWithContentDescription("已完成").assertExists()
-            captureWorkoutSample("stairs-done")
+            checkInputs(1, next)
+            captureWorkoutSample("$sample-done")
             next.performTouchInput { click() }
             ui.runOnIdle { assertEquals(1, work.doneCount); now += 500 }
             ui.mainClock.advanceTimeBy(500)
             next.assertIsEnabled()
+            if (move.sets.size == 2) {
+                ui.runOnIdle { now += 4500 }
+                next.performClick()
+                ui.mainClock.advanceTimeBy(144)
+                ui.waitForIdle()
+                captureWorkoutSample("last-in")
+                ui.mainClock.advanceTimeBy(192)
+                ui.waitForIdle()
+                ui.onAllNodesWithContentDescription("已完成", useUnmergedTree = true).assertCountEquals(2)
+                ui.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+                next.assertDoesNotExist()
+                ui.runOnIdle {
+                    assertTrue(work.allSetsDone)
+                    assertEquals(565.0, work.volume, 0.0)
+                }
+                captureWorkoutSample("last-done")
+            }
         } finally {
             now += 500
             ui.mainClock.autoAdvance = true

@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -647,7 +649,9 @@ internal fun SessionMoveCard(
             }, Modifier.padding(start = 3.dp, top = 5.dp, bottom = 8.dp),
                 color = Muted, fontSize = 13.sp, lineHeight = 17.68.sp)
             // 可提前填写当前动作的首个未完成组。能否完成仍由整组循环的顺序决定。
-            val inputRow = if (active < 0 && move.circuit != null) move.sets.indexOfFirst { !it.done } else active
+            // 跨动作时旧卡暂留展示回执，此时不要把按钮移向尚未轮到的预填组。
+            val inputRow = if (active < 0 && move.circuit != null && flash == null)
+                move.sets.indexOfFirst { !it.done } else active
             @Composable fun undoRemovalAt(position: Int) {
                 val item = removed ?: return
                 if (position != item.index.coerceAtMost(move.sets.size)) return
@@ -661,21 +665,33 @@ internal fun SessionMoveCard(
                     }) { Label("撤销", color = if (editable) Deep else Muted) }
                 }
             }
-            move.sets.forEachIndexed { i, lift ->
-                undoRemovalAt(i)
-                val selected = inputRow == i
+            WorkoutSetList(move.sets.size, inputRow, flash, paused, move.stairs, undo = { undoRemovalAt(it) },
+                button = { finishing ->
+                    val control = if (finishing) Modifier else Modifier
+                        .semantics { contentDescription = "完成第 ${inputRow + 1} 组" }
+                        .fitClick(PressStyle.Scale, enabled = active >= 0 && editable && saved && !coolingDown) {
+                            onComplete(inputRow)
+                        }
+                    Box(Modifier.size(54.dp).then(control)
+                        .shadow(if (finishing) 7.dp else completeShadow, CircleShape, spotColor = accentColor)
+                        .clip(CircleShape).background(if (finishing) Ember else completeBrush)
+                        .background(Muted.copy(alpha = dim)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Check, null, Modifier.size(24.dp), tint = Surface)
+                    }
+                }
+            ) { i, selected, previous, mark, values ->
+                val lift = move.sets[i]
                 fun change(s: Lift) { if (editable) onChange(move.copy(sets = move.sets.changing(i, s))) }
-                val menu = if (editable) Modifier.pointerInput(i) {
+                val menu = if (!previous && editable) Modifier.pointerInput(i) {
                     detectTapGestures(onLongPress = { action = i })
                 }.semantics(mergeDescendants = true) {
                     onLongClick("第 ${i + 1} 组操作") { action = i; true }
                 } else Modifier.semantics(mergeDescendants = true) { }
                 Line(Modifier.fillMaxWidth().clip(if (move.stairs) RoundedCornerShape(18.dp) else FormRound)
-                    .setRowTransition(selected && !paused, flash == i && i in records && !paused)
                     .then(menu)
                     .padding(start = 12.dp, end = if (move.stairs) 12.dp else 10.dp)
                     .padding(vertical = if (selected) 12.dp else 8.dp)) {
-                    Num("${i + 1}", Modifier.widthIn(min = 19.dp), size = 14, color = if (selected) deepColor else Muted)
+                    Num("${i + 1}", Modifier.widthIn(min = 19.dp).then(if (previous) Modifier.graphicsLayer { alpha = 0f } else Modifier), size = 14, color = if (selected) deepColor else Muted)
                     if (selected) {
                         if (move.stairs) {
                             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
@@ -683,57 +699,51 @@ internal fun SessionMoveCard(
                                 val width = 64.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
                                 SetInput(lift.floors, "层数", Modifier.weight(1f, fill = false).width(width)
                                     .graphicsLayer { alpha = fieldAlpha }, editable, lerp(inputBorder, Surface, .45f),
-                                    inputBg) { change(lift.copy(floors = it)) }
-                                Label("层", size = 12, color = deepColor)
+                                    inputBg, previous = previous, values = values) { change(lift.copy(floors = it)) }
+                                Label("层", Modifier.setToken(values, "层"), size = 12, color = deepColor)
                             }
                         } else if (compactForm()) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Line {
                                     SetInput(lift.weight, "重量", Modifier.weight(1f).graphicsLayer { alpha = fieldAlpha },
-                                        editable, inputBorder, inputBg, compact = true) { change(lift.copy(weight = it)) }
-                                    Label("kg", size = 12, color = deepColor)
+                                        editable, inputBorder, inputBg, compact = true, previous = previous, values = values) { change(lift.copy(weight = it)) }
+                                    Label("kg", Modifier.setToken(values, "kg"), size = 12, color = deepColor)
                                 }
                                 Line {
                                     SetInput(lift.reps, "次数", Modifier.weight(1f).graphicsLayer { alpha = fieldAlpha },
-                                        editable, inputBorder, inputBg, compact = true) { change(lift.copy(reps = it)) }
-                                    Label("次", size = 12, color = deepColor)
+                                        editable, inputBorder, inputBg, compact = true, previous = previous, values = values) { change(lift.copy(reps = it)) }
+                                    Label("次", Modifier.setToken(values, "次"), size = 12, color = deepColor)
                                 }
                             }
                         } else {
                             SetInput(lift.weight, "重量", Modifier.weight(1.25f, fill = false).width(64.dp),
-                                editable, inputBorder, inputBg) { change(lift.copy(weight = it)) }
+                                editable, inputBorder, inputBg, previous = previous, values = values) { change(lift.copy(weight = it)) }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Label("kg", size = 12, color = deepColor)
-                                Label("×", size = 12, color = Muted)
+                                Label("kg", Modifier.setToken(values, "kg"), size = 12, color = deepColor)
+                                Label("×", Modifier.setToken(values, "×"), size = 12, color = Muted)
                             }
                             SetInput(lift.reps, "次数", Modifier.weight(1f, fill = false).width(52.dp),
-                                editable, inputBorder, inputBg) { change(lift.copy(reps = it)) }
-                            Label("次", size = 12, color = deepColor)
+                                editable, inputBorder, inputBg, previous = previous, values = values) { change(lift.copy(reps = it)) }
+                            Label("次", Modifier.setToken(values, "次"), size = 12, color = deepColor)
                             Spacer(Modifier.weight(.24f))
                         }
-                        Box(Modifier.size(54.dp)
-                            .semantics { contentDescription = "完成第 ${i + 1} 组" }
-                            .fitClick(PressStyle.Scale, enabled = active == i && editable && saved && !coolingDown) {
-                                onComplete(i)
-                            }
-                            .nextCheckArrival(flash != null && active == i)
-                            .shadow(completeShadow, CircleShape, spotColor = accentColor)
-                            .clip(CircleShape).background(completeBrush).background(Muted.copy(alpha = dim)),
-                            contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Check, null, Modifier.size(24.dp), tint = Surface)
-                        }
+                        Spacer(Modifier.size(54.dp))
                     } else {
-                        if (lift.done) Label(lift.display(move.stairs), Modifier.weight(1f), bold = true)
-                        else Num(lift.display(move.stairs), Modifier.weight(1f), size = 17, color = Muted)
-                        if (i in records) Label("PR", Modifier.setCheckIn(flash == i, record = true),
+                        val display = lift.display(move.stairs)
+                        if (values != null) {
+                            val size = if (lift.done) 15 else 17
+                            Text(display, with(values) { Modifier.weight(1f).label() }, color = if (lift.done) Ink else Muted,
+                                style = if (lift.done) FitType.body else FitType.number, fontSize = size.sp,
+                                fontWeight = FontWeight.Bold, lineHeight = (size * 1.36f).sp, onTextLayout = values::measure)
+                        } else if (lift.done) Label(display, Modifier.weight(1f), bold = true)
+                        else Num(display, Modifier.weight(1f), size = 17, color = Muted)
+                        if (i in records) Label("PR", Modifier.recordArrival(flash == i),
                             size = 13, bold = true, color = accentColor)
-                        lift.seconds?.let { Num(workoutClock(it), size = 14, color = Muted) }
+                        val extra = values?.run { Modifier.extra() } ?: Modifier
+                        lift.seconds?.let { Num(workoutClock(it), extra, size = 14, color = Muted) }
                         if (lift.done) {
-                            Box(Modifier.size(32.dp).setCheckIn(flash == i).background(Wash, CircleShape),
-                                contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Check, "已完成", Modifier.size(19.dp), tint = accentColor)
-                            }
-                        } else Canvas(Modifier.size(30.dp).semantics { contentDescription = "未完成" }) {
+                            CompletedSetMark(mark, accentColor)
+                        } else Canvas(extra.size(30.dp).semantics { contentDescription = "未完成" }) {
                             val width = 1.dp.toPx()
                             drawCircle(Muted.copy(alpha = .48f), radius = size.minDimension / 2 - width,
                                 style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2 * width, 2 * width))))
@@ -793,16 +803,32 @@ internal fun SessionMoveCard(
 @Composable
 private fun SetInput(
     value: String, hint: String, modifier: Modifier, enabled: Boolean,
-    borderColor: Color, containerColor: Color, compact: Boolean = false, change: (String) -> Unit
+    borderColor: Color, containerColor: Color, compact: Boolean = false, previous: Boolean = false,
+    values: SetValueMotion? = null, change: (String) -> Unit
 ) {
-    BasicTextField(value, change, modifier.heightIn(min = 46.dp).background(containerColor, FormRound)
-        .border(1.dp, borderColor, FormRound).semantics { contentDescription = hint }.padding(horizontal = 4.dp),
+    val base = modifier.setToken(values, hint, compact).heightIn(min = 46.dp)
+    val field = if (values == null) base.background(containerColor, FormRound).border(1.dp, borderColor, FormRound)
+    else base.drawBehind {
+        val amount = values.borderAlpha
+        val outline = FormRound.createOutline(size, layoutDirection, this)
+        drawOutline(outline, containerColor, alpha = amount)
+        drawOutline(outline, borderColor, alpha = amount, style = Stroke(1.dp.toPx()))
+    }
+    val style = TextStyle(color = Ink, fontSize = if (compact) 16.sp else 20.sp, fontFamily = Digits,
+        fontWeight = FontWeight.ExtraBold, textAlign = if (compact) TextAlign.Start else TextAlign.Center)
+    val alignment = if (compact) Alignment.CenterStart else Alignment.Center
+    if (previous) {
+        Box(field.padding(horizontal = 4.dp), contentAlignment = alignment) {
+            Text(value, style = style, maxLines = 1, softWrap = false)
+        }
+        return
+    }
+    BasicTextField(value, change, field.semantics { contentDescription = hint }.padding(horizontal = 4.dp),
         enabled = enabled, singleLine = true, cursorBrush = SolidColor(Accent),
         keyboardOptions = KeyboardOptions(keyboardType = if (hint == "层数") KeyboardType.Number else KeyboardType.Decimal,
             imeAction = if (compact) ImeAction.Default else if (hint == "重量") ImeAction.Next else ImeAction.Done),
-        textStyle = TextStyle(color = Ink, fontSize = if (compact) 16.sp else 20.sp, fontFamily = Digits,
-            fontWeight = FontWeight.ExtraBold, textAlign = if (compact) TextAlign.Start else TextAlign.Center),
-        decorationBox = { input -> Box(contentAlignment = if (compact) Alignment.CenterStart else Alignment.Center) {
+        textStyle = style,
+        decorationBox = { input -> Box(contentAlignment = alignment) {
             if (compact && value.isEmpty()) Text(hint, fontSize = 14.sp, color = Muted, maxLines = 1)
             input()
         } })
