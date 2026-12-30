@@ -1,5 +1,6 @@
 package com.fitapp.nativeapp
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -71,13 +72,18 @@ class BodyRecordUpdatesTest {
         assertEquals("练后", draft.value("note"))
     }
 
+    private suspend fun uncertainSave(payload: Obj = submitted) {
+        val failure = ApiError(-1, "写入结果未确认")
+        val result = runCatching { updates.save(record, payload) { _, _ -> throw failure } }
+        assertSame(failure, result.exceptionOrNull())
+        assertTrue(record.uncertain)
+    }
+
     @Test fun uncertainWriteNeedsAMatchingReadStartedAfterItFinished() = runBlocking {
         val draft = draft()
         draft.change("note", "保留草稿")
-        val failure = ApiError(-1, "写入结果未确认")
         updates.read {
-            val result = runCatching { updates.save(record, submitted) { _, _ -> throw failure } }
-            assertSame(failure, result.exceptionOrNull())
+            uncertainSave()
             listOf(original)
         }
         updates.read { listOf(json("id" to 2)) }
@@ -89,5 +95,66 @@ class BodyRecordUpdatesTest {
         val payload = checkNotNull(draft.payload())
         assertEquals(72.53, payload.getDouble("weight"), 0.0)
         assertEquals("保留草稿", payload.str("note"))
+    }
+
+    private val others = List(210) { json("id" to it + 2) }
+
+    @Test fun recoveryFindsAnOlderMeasurementAcrossBatchesWithoutLosingTheNewNote() = runBlocking {
+        val draft = draft()
+        draft.change("note", "只改备注")
+        val date = "2026-01-01T07:40:00"
+        uncertainSave(json("measuredAt" to date, "weight" to 72.5))
+        val rows = others + json("id" to 1, "date" to date, "weight" to 72.5)
+        val offsets = mutableSetOf<Int>()
+        assertTrue(updates.recover(record) { limit, offset ->
+            assertTrue(offsets.add(offset))
+            rows.drop(offset).take(limit)
+        })
+        assertTrue(offsets.size > 1)
+        assertFalse(record.uncertain)
+        assertEquals("145.0", draft.value("weight"))
+        val payload = checkNotNull(draft.payload())
+        assertEquals(date, payload.str("measuredAt"))
+        assertEquals(72.5, payload.getDouble("weight"), 0.0)
+        assertEquals("只改备注", payload.str("note"))
+    }
+
+    @Test fun recoveryStopsAtTheFirstBatchWhenTheDateMovesForward() = runBlocking {
+        uncertainSave()
+        val offsets = mutableListOf<Int>()
+        assertTrue(updates.recover(record) { limit, offset ->
+            offsets.add(offset)
+            (listOf(confirmed) + others).drop(offset).take(limit)
+        })
+        assertEquals(listOf(0), offsets)
+        assertEquals(confirmed.str("date"), record.row.str("date"))
+    }
+
+    @Test fun missingFailedAndCancelledLookupsKeepTheDraftAndAllowRetry() = runBlocking {
+        val draft = draft()
+        draft.change("note", "保留草稿")
+        uncertainSave()
+        assertFalse(updates.recover(record) { limit, offset -> others.drop(offset).take(limit) })
+        assertTrue(record.uncertain)
+        for (failure in listOf(ApiError(-2, "读取失败"), CancellationException())) {
+            val result = runCatching { updates.recover(record) { _, _ -> throw failure } }
+            assertSame(failure, result.exceptionOrNull())
+            assertTrue(record.uncertain)
+            assertSame(original, record.row)
+        }
+        assertTrue(updates.recover(record) { _, _ -> listOf(confirmed) })
+        assertFalse(record.uncertain)
+        assertEquals("保留草稿", draft.value("note"))
+    }
+
+    @Test fun lateRecoveryCannotResolveANewerUncertainWrite() = runBlocking {
+        uncertainSave()
+        assertFalse(updates.recover(record) { _, _ ->
+            updates.read { listOf(confirmed) }
+            uncertainSave()
+            listOf(original)
+        })
+        assertTrue(record.uncertain)
+        assertSame(confirmed, record.row)
     }
 }

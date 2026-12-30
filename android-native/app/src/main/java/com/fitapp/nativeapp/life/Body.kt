@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import java.time.*
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -173,6 +174,29 @@ internal class BodyRecordUpdates {
         return rows
     }
 
+    // 测量时间可编辑，保存后记录可能移到原页之前或之后。接口只支持按时间倒序分页。
+    suspend fun recover(record: Record, load: suspend (limit: Int, offset: Int) -> List<Obj>): Boolean {
+        val attempt = record.completedAt
+        val limit = 100
+        var offset = 0
+        while (record.uncertain && record.completedAt == attempt) {
+            val rows = load(limit, offset)
+            currentCoroutineContext().ensureActive()
+            if (!record.uncertain || record.completedAt != attempt) return false
+            val match = rows.firstOrNull { it.optLong("id") == record.id }
+            if (match != null) {
+                // 原页尚未刷新，立即关闭再打开时仍需使用本次确认值。
+                record.row = match
+                record.completedAt = ++version
+                record.uncertain = false
+                return true
+            }
+            if (rows.size < limit) return false
+            offset += rows.size
+        }
+        return false
+    }
+
     suspend fun save(record: Record, payload: Obj, write: suspend (Long, Obj) -> Any?) {
         val id = record.id
         check(!record.writing && !record.uncertain)
@@ -244,6 +268,9 @@ internal class BodyRecordEditor(adding: Boolean = false) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BodyPage(app: FitApp, arg: String) {
+    suspend fun records(limit: Int, offset: Int) =
+        (app.get("/body/records?limit=$limit&offset=$offset") as Arr).objects()
+
     var page by rememberSaveable { mutableIntStateOf(0) }
     var selected by remember(app.userId) { mutableStateOf(setOf<Long>()) }
     var selecting by remember { mutableStateOf(false) }
@@ -283,8 +310,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
                 val owner = app.userId
                 LaunchedEffect(owner, request) {
                     val last = try {
-                        (app.get("/body/records?limit=20&offset=0") as Arr)
-                            .objects().firstOrNull { !it.isNull("weight") }
+                        records(20, 0).firstOrNull { !it.isNull("weight") }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) { null }
@@ -304,9 +330,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
                 Label(hint, size = 12, color = Muted)
             }
             LoadLife(app, page, {
-                app.bodyUpdates.read {
-                    (app.get("/body/records?limit=21&offset=${page * 20}") as Arr).objects()
-                }
+                app.bodyUpdates.read { records(21, page * 20) }
             }) { rows ->
                 if (rows.isEmpty()) Label("还没有记录", color = Muted)
                 val visible=rows.take(20).mapTo(mutableSetOf()) { it.getLong("id") }
@@ -340,7 +364,7 @@ internal fun BodyPage(app: FitApp, arg: String) {
     BodyForm(editor, jin, app::run, write = { id, payload ->
         if (id > 0) app.put("/body/$id", payload) else app.post("/body", payload)
     }, onUnitChanged = { app.setPref("weightUnit", if (it) "jin" else "kg") },
-        updates = app.bodyUpdates, refresh = app::refresh, saved = { page = 0 })
+        updates = app.bodyUpdates, readPage = ::records, refresh = app::refresh, saved = { page = 0 })
     if (delete) Confirm("删除 ${selected.size} 条测量记录？", "移入回收站，30 天内可恢复。", { delete = false }, "删除", true) {
         delete = false
         val ids = selected.toList()
@@ -620,10 +644,33 @@ private fun SeriesCard(overview: Obj, fields: Map<String,String>, jin: Boolean) 
 }
 
 @Composable
+private fun BodyReadRetry(recover: suspend () -> Boolean) {
+    val scope = rememberCoroutineScope()
+    var reading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("上次保存结果未确认，请重新读取并核对后再保存") }
+    Label(message, color = Danger, size = 13)
+    Chip(if (reading) "读取中…" else "重新读取", enabled = !reading) {
+        if (reading) return@Chip
+        reading = true
+        scope.launch {
+            try {
+                if (!recover()) message = "未找到这条记录，已保留输入，请稍后重试"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                message = "读取失败，已保留输入，请重试"
+            } finally {
+                reading = false
+            }
+        }
+    }
+}
+
+@Composable
 internal fun BodyForm(
     editor: BodyRecordEditor, jin: Boolean, runSave: (suspend () -> Unit) -> Unit,
     write: suspend (Long, Obj) -> Any?, onUnitChanged: (Boolean) -> Unit,
-    updates: BodyRecordUpdates = remember { BodyRecordUpdates() }, refresh: () -> Unit = {}, saved: () -> Unit
+    updates: BodyRecordUpdates, readPage: suspend (Int, Int) -> List<Obj>, refresh: () -> Unit, saved: () -> Unit
 ) {
     val form = editor.form ?: return
     key(form) {
@@ -634,8 +681,11 @@ internal fun BodyForm(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (draft.error.isNotEmpty()) Label(draft.error, color = Danger, size = 13)
                 if (record.uncertain) {
-                    Label("上次保存结果未确认，请重新读取并核对后再保存", color = Danger, size = 13)
-                    Chip("重新读取", onClick = refresh)
+                    BodyReadRetry {
+                        val found = updates.recover(record, readPage)
+                        if (found) refresh()
+                        found
+                    }
                 } else if (record.writing && !draft.saving.value) {
                     Label("上次保存中，可以继续编辑，完成后再保存", size = 13, color = Muted)
                 }

@@ -25,19 +25,28 @@ class BodySaveTest {
 
     private fun weight() = ui.onNodeWithContentDescription("体重 斤")
 
-    private fun startSaving() {
+    private fun startSaving(
+        uncertain: Boolean = false, readPage: suspend (Int, Int) -> List<Obj> = { _, _ -> error("不应回读") }
+    ) {
         editor.edit(first)
         ui.setContent {
             // 与 app.run 一样，写入不随弹层关闭而取消。
             val scope = rememberCoroutineScope()
             FitTheme {
-                BodyForm(editor, jin = true, runSave = { block -> request = scope.launch { block() } },
+                BodyForm(editor, jin = true, runSave = { block ->
+                    request = scope.launch {
+                        try { block() } catch (e: ApiError) {
+                            if (!uncertain || e.code != -1 || writes.size != 1) throw e
+                        }
+                    }
+                },
                     write = { id, payload ->
                         writes.add(id to payload)
                         response.await()
                         stored = Obj(payload.toString()).put("id", id).put("date", payload.getString("measuredAt"))
+                        if (uncertain && writes.size == 1) throw ApiError(-1, "写入结果未确认")
                         stored
-                    }, onUnitChanged = {}, updates = updates, saved = { page = 0 })
+                    }, onUnitChanged = {}, updates = updates, readPage = readPage, refresh = {}, saved = { page = 0 })
             }
         }
         weight().performScrollTo().performTextReplacement("145.0")
@@ -122,6 +131,48 @@ class BodySaveTest {
         }
         weight().performScrollTo().assertTextContains("145.0")
         note.performScrollTo().assertTextContains("只改备注")
+    }
+
+    @Test fun failedAndMissingRereadsKeepTheNoteUntilTheMovedRecordIsFound() {
+        val responsePage = CompletableDeferred<Unit>()
+        var attempt = 0
+        startSaving(uncertain = true) { limit, offset ->
+            if (offset == 0) attempt++
+            when {
+                attempt == 1 -> throw ApiError(-2, "网络异常")
+                attempt == 2 -> emptyList()
+                offset == 0 -> List(limit) { json("id" to it + 2) }
+                else -> {
+                    responsePage.await()
+                    listOf(stored)
+                }
+            }
+        }
+        ui.runOnIdle {
+            editor.dismiss()
+            editor.edit(first)
+        }
+        val note = ui.onNodeWithContentDescription("备注")
+        note.performScrollTo().performTextReplacement("保留备注")
+        finishSaving()
+        for (message in listOf("读取失败", "未找到这条记录")) {
+            ui.onNodeWithText("重新读取").performClick()
+            ui.onNodeWithText(message, substring = true).assertIsDisplayed()
+            ui.onNodeWithText("保存").assertIsNotEnabled()
+            note.assertTextContains("保留备注")
+        }
+        ui.onNodeWithText("重新读取").performClick()
+        ui.onNodeWithText("读取中…").assertIsNotEnabled()
+        ui.onNodeWithText("保存").assertIsNotEnabled()
+        ui.runOnIdle { responsePage.complete(Unit) }
+        weight().performScrollTo().assertTextContains("145.0")
+        ui.onNodeWithText("保存").assertIsEnabled().performClick()
+        ui.runOnIdle {
+            assertEquals(2, writes.size)
+            assertEquals(1L, writes.last().first)
+            assertEquals(72.5, stored.getDouble("weight"), 0.0)
+            assertEquals("保留备注", stored.getString("note"))
+        }
     }
 
     private fun checkReplacement(id: Long, initial: String) {
