@@ -18,8 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -182,20 +184,43 @@ class FoodDetailGeometryTest {
             }
         }
 
-        val name = compose.onNodeWithText("MM巧克力*").getUnclippedBoundsInRoot()
-        val meta = listOf("来源：系统预置（只读）", "零食甜品", "以下数值均为每 100g", "营养数据来自公开资料补全，供参考")
-            .map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
-        (listOf(name) + meta).zipWithNext { a, b ->
-            val gap = b.top - a.bottom
-            assertTrue("名称与各行说明间距应接近 8dp，实际 $gap", abs(gap.value - 8f) <= 1f)
+        // 字体度量随系统版本而变。检查实际文本边界之间的留白，逐项按屏幕密度取整。
+        fun singleLine(text: String): DpRect {
+            val node = compose.onNodeWithText(text)
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertEquals("$text 应显示为一行", 1, layouts.single().lineCount)
+            return node.getUnclippedBoundsInRoot()
+        }
+        fun distance(label: String, actual: Dp, expected: Dp) = with(compose.density) {
+            assertEquals("$label 应为 $expected，实际 $actual", expected.roundToPx(), actual.roundToPx())
         }
 
+        val hero = compose.onNodeWithTag("food_detail_hero").getUnclippedBoundsInRoot()
+        val name = singleLine("MM巧克力*")
+        val meta = listOf("来源：系统预置（只读）", "零食甜品", "以下数值均为每 100g", "营养数据来自公开资料补全，供参考")
+            .map(::singleLine)
+        distance("名称卡上内边距", name.top - hero.top, 19.dp)
+        (listOf(name) + meta).zipWithNext { a, b ->
+            distance("名称与各行说明间距", b.top - a.bottom, 8.dp)
+        }
+        distance("名称卡下内边距", hero.bottom - meta.last().bottom, 19.dp)
+
+        val mainCard = compose.onNodeWithTag("food_detail_section_主要营养").getUnclippedBoundsInRoot()
+        val giCard = compose.onNodeWithTag("food_detail_section_升糖指数（GI）").getUnclippedBoundsInRoot()
         val main = compose.onNodeWithTag("food_detail_title_主要营养").getUnclippedBoundsInRoot()
         val gi = compose.onNodeWithTag("food_detail_title_升糖指数（GI）").getUnclippedBoundsInRoot()
-        val nameToMain = main.top - name.top
-        val mainToGi = gi.top - main.top
-        assertTrue("四行说明下名称到主要营养应约 171dp，实际 $nameToMain", abs(nameToMain.value - 171f) <= 6f)
-        assertTrue("五行营养下主要营养到 GI 应约 286dp，实际 $mainToGi", abs(mainToGi.value - 286f) <= 4f)
+        val rows = chocolateMainRows().map {
+            compose.onNodeWithTag("food_detail_row_主要营养_${it.label}").getUnclippedBoundsInRoot()
+        }
+        distance("名称卡到主要营养卡间距", mainCard.top - hero.bottom, 12.dp)
+        distance("主要营养标题上内边距", main.top - mainCard.top, 16.dp)
+        distance("主要营养标题到首行间距", rows.first().top - main.bottom, 7.dp)
+        rows.forEach { distance("营养行高度", it.boxHeight(), 44.dp) }
+        rows.zipWithNext { a, b -> distance("营养行分隔线高度", b.top - a.bottom, 0.5.dp) }
+        distance("主要营养卡下内边距", mainCard.bottom - rows.last().bottom, 8.dp)
+        distance("主要营养卡到 GI 卡间距", giCard.top - mainCard.bottom, 12.dp)
+        distance("GI 标题上内边距", gi.top - giCard.top, 16.dp)
         compose.onNodeWithText("g").assertDoesNotExist()
         compose.onNodeWithText("试算").performScrollTo().assertHasClickAction().performClick()
         compose.onNodeWithText("g").performScrollTo().assertIsSelected()

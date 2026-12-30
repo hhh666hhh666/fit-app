@@ -72,6 +72,8 @@ class FitApp(val context:Context) {
     internal val crops=mutableMapOf<String,Obj>()
     internal var bodyUpdates = BodyRecordUpdates()
         private set
+    internal var foodUpdates = FoodUpdates(::get, ::put)
+        private set
     private val prefs=mutableStateMapOf<String,String>()
     private val writes=Mutex()
     private val cache=mutableMapOf<String,Any?>()
@@ -136,6 +138,7 @@ class FitApp(val context:Context) {
         scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         clearDiaryMemory()
         bodyUpdates = BodyRecordUpdates()
+        foodUpdates = FoodUpdates(::get, ::put)
         sheetHosts.clear()
         uploads.clear()
         crops.clear()

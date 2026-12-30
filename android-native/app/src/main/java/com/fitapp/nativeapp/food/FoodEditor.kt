@@ -20,8 +20,58 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 private const val RecognizedFood = "recognize:"
+
+// 保存任务随账号运行，返回再打开时，新编辑页仍要等这条食物的写入和回读。
+internal class FoodUpdates(
+    private val get: suspend (String) -> Any?,
+    private val put: suspend (String, Obj) -> Any?
+) {
+    enum class Phase { Saving, Reading, Unconfirmed }
+    private class Request(val phase: Phase)
+    private val requests = mutableStateMapOf<Long, Request>()
+
+    fun phase(id: Long) = requests[id]?.phase
+
+    suspend fun save(id: Long, body: Obj): Obj {
+        check(id !in requests) { "请先核对上次保存的结果" }
+        requests[id] = Request(Phase.Saving)
+        try {
+            val result = put("/foods/$id", body) as Obj
+            // 成功的 PUT 会刷新页面。等详情返回后再开放提交，不能使用重开时的旧值。
+            requests[id] = Request(Phase.Reading)
+            return result
+        } catch (e: Exception) {
+            if (e is ApiError && e.code == -1) requests[id] = Request(Phase.Unconfirmed)
+            else requests.remove(id)
+            throw e
+        }
+    }
+
+    suspend fun read(id: Long): Obj {
+        val started = requests[id]
+        val row = try {
+            val food = get("/foods/$id") as Obj
+            currentCoroutineContext().ensureActive()
+            check(food.optLong("id") == id) { "食物编号不匹配，请重新读取" }
+            food
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (started?.phase == Phase.Reading && requests[id] === started) {
+                requests[id] = Request(Phase.Unconfirmed)
+            }
+            throw e
+        }
+        // 写入前或写入中发出的 GET，以及更早一轮的重试，都不能解锁当前请求。
+        if (started != null && started.phase != Phase.Saving && requests[id] === started) requests.remove(id)
+        return row
+    }
+}
 
 internal fun FitApp.openRecognizedFood(owner: Destination, result: Obj) {
     // 从列表离开到旧页面真正释放之间还有过渡帧，迟到的结果不能盖住新页面。
@@ -51,7 +101,7 @@ internal fun rememberFoodEditorClose(app: FitApp): () -> Unit {
 }
 
 @Composable
-internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
+internal fun FoodEditor(app: FitApp, id: Long, arg: String, updates: FoodUpdates = app.foodUpdates) {
     val closeIfCurrent = rememberFoodEditorClose(app)
     val copy = arg == "copy"
     val initialDraft = remember(id, arg) {
@@ -60,11 +110,14 @@ internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
     var hasDraft by rememberSaveable(id, arg) { mutableStateOf(initialDraft != null) }
     val title = foodEditorTitle(id, if (initialDraft != null) "recognize" else arg, hasDraft)
     Page(app, title) {
-        if (id <= 0) FoodForm(app, Obj(), false, closeIfCurrent, recognizeFirst = arg == "recognize",
+        if (id <= 0) FoodForm(app, Obj(), false, closeIfCurrent, updates, recognizeFirst = arg == "recognize",
             initialDraft = initialDraft, onDraftLoaded = { hasDraft = true })
-        else NutritionLoad(app, id, request = { app.get("/foods/$id") as Obj }) { existing ->
+        else NutritionLoad(app, id, request = {
+            if (copy) app.get("/foods/$id") as Obj
+            else updates.read(id)
+        }) { existing ->
             if (existing.optBoolean("preset") && !copy) Label("预置食物只能复制后修改")
-            else FoodForm(app, existing, copy, closeIfCurrent)
+            else FoodForm(app, existing, copy, closeIfCurrent, updates)
         }
     }
 }
@@ -155,17 +208,22 @@ private fun FoodForm(
     existing: Obj,
     copy: Boolean,
     closeIfCurrent: () -> Unit,
+    updates: FoodUpdates,
     recognizeFirst: Boolean = false,
     initialDraft: Obj? = null,
     onDraftLoaded: () -> Unit = {}
 ) {
     val existingId = existing.optLong("id")
     val creating = existingId == 0L || copy
-    // 只在首次进入确认页时填入，返回此页或重建后优先恢复用户已经修改的内容。
+    val phase = if (creating) null else updates.phase(existingId)
+    // 新增和复制保存整份初值。编辑已有食物只记主动修改的字段，空串也表示一次修改。
     var raw by rememberSaveable {
-        mutableStateOf(Obj((initialDraft?.obj("draft") ?: existing).foodFields()).toString())
+        mutableStateOf(if (creating) Obj((initialDraft?.obj("draft") ?: existing).foodFields()).toString() else "{}")
     }
-    val fields = remember(raw) { Obj(raw).foodFieldsFromStrings() }
+    val fields = remember(existing, raw) {
+        val edits = Obj(raw).foodFieldsFromStrings()
+        if (creating) edits else existing.foodFields() + edits
+    }
     var checkedFields by rememberSaveable { mutableStateOf(listOf<String>()) }
     fun edit(key: String, value: String) {
         raw = Obj(raw).put(key, value).toString()
@@ -379,13 +437,13 @@ private fun FoodForm(
         }
     }
     fun save(body: Obj) {
-        if (saving) return
+        if (saving || !creating && updates.phase(existingId) != null) return
         saving = true
         val next = image?.let(Uri::parse)
         val shouldDelete = removeImage && !creating && cover.isNotBlank()
         app.run {
             try {
-                val result = if (creating) app.post("/foods", body) else app.put("/foods/$existingId", body)
+                val result = if (creating) app.post("/foods", body) else updates.save(existingId, body)
                 val newId = (result as Obj).getLong("id")
                 // The food is committed already. A failed image operation must not resend the create.
                 closeIfCurrent()
@@ -395,7 +453,18 @@ private fun FoodForm(
             } finally { saving = false }
         }
     }
-    PageAction(if (saving) "保存中…" else "保存", !saving && !pending) {
+    val action = when {
+        saving -> "保存中…"
+        phase == FoodUpdates.Phase.Saving -> "等待上次保存…"
+        phase == FoodUpdates.Phase.Reading -> "等待更新食物信息…"
+        phase == FoodUpdates.Phase.Unconfirmed -> "重新读取"
+        else -> "保存"
+    }
+    PageAction(action, !saving && !pending && (phase == null || phase == FoodUpdates.Phase.Unconfirmed)) {
+        if (phase == FoodUpdates.Phase.Unconfirmed) {
+            app.refresh()
+            return@PageAction
+        }
         val from = existingId.takeIf { copy && image == null && !removeImage && cover.isNotBlank() }
         val body = runCatching { foodWritePayload(fields, from) }.getOrElse {
             app.toast(it.message ?: "请检查输入")
