@@ -70,11 +70,11 @@ class ContractTest {
 
     @Test fun idleConnectionIsRetiredBeforeTheNextRequest() {
         MockWebServer().use { server ->
-            val transport = Transport(server.url("/api").toString(), idleSeconds = 1)
+            val transport = Transport(server.startTestApi(), idleSeconds = 1)
             fun read(): Int {
                 server.enqueue(MockResponse().setBody("""{"code":0,"data":1}"""))
                 runBlocking { transport.execute("sample", "GET", "/plans", null, "test") }
-                return server.takeRequest().sequenceNumber
+                return server.awaitRecordedRequest().sequenceNumber
             }
             assertEquals(0, read())
             assertEquals(1, read())
@@ -86,14 +86,16 @@ class ContractTest {
 
     @Test fun lostResponsesAreNotReplayedAndExplicitReadCanRecover() {
         MockWebServer().use { server ->
-            val transport = Transport(server.url("/api").toString())
+            val transport = Transport(server.startTestApi())
             fun call(method: String, path: String): Any? = runBlocking {
                 transport.execute("sample", method, path, if (method == "POST") json().asBody() else null, "test")
             }
             for ((method, path) in listOf("POST" to "/workouts", "GET" to "/workouts/4")) {
                 server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
                 val failure = assertThrows(java.io.IOException::class.java) { call(method, path) }
-                assertEquals(method, server.takeRequest().method)
+                val request = server.awaitRecordedRequest(failure)
+                assertEquals(method, request.method)
+                assertEquals("/api$path", request.path)
                 val error = RequestKind.forRequest(method, path).failure(failure)
                 assertEquals(method == "POST", error.code == -1)
                 assertEquals(method == "POST", error.message.contains("写入"))
@@ -101,7 +103,7 @@ class ContractTest {
             assertEquals(2, server.requestCount)
             server.enqueue(MockResponse().setBody("""{"code":0,"data":{"id":4}}"""))
             assertEquals(4, (call("GET", "/workouts/4") as Obj).getInt("id"))
-            assertEquals("GET", server.takeRequest().method)
+            assertEquals("GET", server.awaitRecordedRequest().method)
             assertEquals(3, server.requestCount)
         }
     }
@@ -111,11 +113,11 @@ class ContractTest {
             server.enqueue(MockResponse().setHeader("Content-Type","application/json").setBody("""{"code":401}"""))
             val target=File.createTempFile("remote","part")
             try {
-                val api=Transport(server.url("/api").toString())
+                val api=Transport(server.startTestApi())
                 val error=assertThrows(ApiError::class.java) { runBlocking { api.download("test","/diet/photos/1",target) } }
                 assertEquals(401,error.code)
                 assertEquals(0L,target.length())
-                val request=server.takeRequest()
+                val request=server.awaitRecordedRequest()
                 assertEquals("/api/diet/photos/1",request.path)
                 assertEquals("Bearer test",request.getHeader("Authorization"))
                 assertEquals("ANDROID",request.getHeader("X-Client-Type"))

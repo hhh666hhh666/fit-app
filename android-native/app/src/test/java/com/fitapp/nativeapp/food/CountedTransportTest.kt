@@ -9,7 +9,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
 import java.time.LocalDateTime
-import java.util.concurrent.TimeUnit
 
 class CountedTransportTest {
     private val path = "/diet/meals/counted"
@@ -34,13 +33,10 @@ class CountedTransportTest {
         withTimeout(5000L) { execute("", method, url, body?.asBody(), "counted-$method") }
     }
 
-    private fun MockWebServer.recorded() = takeRequest(5, TimeUnit.SECONDS)
-        ?: throw AssertionError("未收到预期请求")
-
     private fun failedPost(server: MockWebServer, transport: Transport, payload: Obj): ApiError {
         val failure = assertThrows(IOException::class.java) { transport.call("POST", path, payload) }
         assertEquals(1, server.requestCount)
-        val request = server.recorded()
+        val request = server.awaitRecordedRequest(failure)
         assertEquals("POST", request.method)
         assertEquals("/api$path", request.path)
         assertEquals("counted-POST", request.getHeader("X-Operation-Id"))
@@ -73,7 +69,7 @@ class CountedTransportTest {
         val payload = dinner.request()
         val snapshot = dinner.copy(pending = true).snapshot()
         MockWebServer().use { server ->
-            val transport = Transport(server.url("/api").toString())
+            val transport = Transport(server.startTestApi())
             server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
             // 预先排入次日核对的响应，若误重发 POST 会立即暴露。
             server.enqueue(MockResponse().setBody("""{"code":0,"data":{"date":"2026-12-31","meals":[
@@ -92,7 +88,7 @@ class CountedTransportTest {
             assertEquals(listOf(105.0, 111.0),
                 day.dayMeal(pending.meal).arr("items").objects().map { it.getDouble("grams") })
             assertEquals(2, server.requestCount)
-            val read = server.recorded()
+            val read = server.awaitRecordedRequest()
             assertEquals("GET", read.method)
             assertEquals("/api/diet?date=2026-12-31", read.path)
             assertEquals("counted-GET", read.getHeader("X-Operation-Id"))
@@ -102,7 +98,7 @@ class CountedTransportTest {
     @Test(timeout = 20000) fun explicitRejectionPreservesServerCodeAndMessageWithoutReplay() {
         for ((status, code) in listOf(200 to 1000, 400 to 400)) {
             MockWebServer().use { server ->
-                val transport = Transport(server.url("/api").toString())
+                val transport = Transport(server.startTestApi())
                 server.enqueue(MockResponse().setResponseCode(status)
                     .setBody("""{"code":$code,"message":"该条目不可用"}"""))
                 server.enqueue(MockResponse().setBody("""{"code":0}"""))
