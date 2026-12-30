@@ -198,7 +198,7 @@ private class LiveDraft(private val app: FitApp, initial: TrainingState) {
 }
 
 @Composable
-internal fun SessionScreen(app: FitApp) {
+internal fun SessionScreen(app: FitApp, confirmEnd: Boolean) {
     var retry by remember { mutableIntStateOf(0) }
     var loadError by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf<TrainingState?>(null) }
@@ -224,11 +224,19 @@ internal fun SessionScreen(app: FitApp) {
         return
     }
     val model = remember(initial) { LiveDraft(app, initial) }
+    // 只在首次恢复这场训练时打开。取消、编辑返回或提交失败后都不能再次自动弹出。
+    var ending by rememberSaveable { mutableStateOf(confirmEnd && initial.pending == null) }
     if (model.submitting) {
         BackHandler { app.toast("正在提交，请稍候") }
         Page(app, "正在提交", back = false) { Label("正在保存「${model.work.title}」…") }
     } else if (model.state.pending != null) CheckWorkout(app, model)
-    else ActiveSession(app, model)
+    else {
+        ActiveSession(app, model) { ending = true }
+        if (ending) EndSessionConfirm(model.work, dismiss = { ending = false }) {
+            ending = false
+            model.close()
+        }
+    }
 }
 
 @Composable
@@ -360,8 +368,7 @@ internal fun SessionMoveChip(move: Move, active: Boolean, compact: Boolean, enab
 }
 
 @Composable
-private fun ActiveSession(app: FitApp, model: LiveDraft) {
-    var ending by remember { mutableStateOf(false) }
+private fun ActiveSession(app: FitApp, model: LiveDraft, askToEnd: () -> Unit) {
     var discard by remember { mutableStateOf(false) }
     val w = model.work
     val feedback = LocalHapticFeedback.current
@@ -448,23 +455,23 @@ private fun ActiveSession(app: FitApp, model: LiveDraft) {
         }
         if (!keyboard) SessionDock(w, compact, !model.dirty && !model.locked) {
             model.setFeedback.dismiss()
-            if (model.work.allSetsDone) model.close() else ending = true
-        }
-    }
-    if (ending) {
-        val remaining = w.blocks.sumOf { it.sets.size } - w.doneCount
-        val early = w.doneCount > 0 && remaining > 0
-        Confirm(if (early) "提前结束训练？" else "结束本次训练？", when {
-            w.doneCount == 0 -> "还没有完成任何一组，本次不会有记录，填的消耗也不会计入。确定结束吗？"
-            remaining > 0 -> "还有 $remaining 组未完成，只保存已完成的 ${w.doneCount} 组。"
-            else -> "共完成 ${w.doneCount} 组，保存到训练日志。"
-        }, { ending = false }, confirmText = "结束", dismissText = "继续", emphasizeDismiss = early) {
-            ending = false
-            model.close()
+            if (model.work.allSetsDone) model.close() else askToEnd()
         }
     }
     if (discard) Confirm("放弃未保存的输入？", "离开后只能恢复到上一次已保存的状态。",
         { discard = false }, "放弃", true) { app.back() }
+}
+
+@Composable
+private fun EndSessionConfirm(w: Workout, dismiss: () -> Unit, finish: () -> Unit) {
+    val remaining = w.blocks.sumOf { it.sets.size } - w.doneCount
+    val early = w.doneCount > 0 && remaining > 0
+    Confirm(if (early) "提前结束训练？" else "结束本次训练？", when {
+        w.doneCount == 0 -> "还没有完成任何一组，本次不会有记录，填的消耗也不会计入。确定结束吗？"
+        remaining > 0 -> "还有 $remaining 组未完成，只保存已完成的 ${w.doneCount} 组。"
+        else -> "共完成 ${w.doneCount} 组，保存到训练日志。"
+    }, dismiss, confirmText = "结束", dismissText = "继续", emphasizeDismiss = early,
+        scaleButtons = true, onConfirm = finish)
 }
 
 @Composable

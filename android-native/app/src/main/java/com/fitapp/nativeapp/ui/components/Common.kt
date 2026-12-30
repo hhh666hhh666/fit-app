@@ -504,10 +504,21 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
     }
 }
 
+@Composable
+private fun ConfirmButton(modifier: Modifier, scale: Boolean, click: () -> Unit, content: @Composable () -> Unit) {
+    if (scale) {
+        Box(modifier.fitClick(PressStyle.Scale, role = androidx.compose.ui.semantics.Role.Button, onClick = click)
+            .border(1.dp, LineColor, CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center) { content() }
+    } else {
+        TextButton(onClick = click, modifier = modifier.border(1.dp, LineColor, CircleShape)) { content() }
+    }
+}
+
 @Composable fun Confirm(
     title: String, message: String, onDismiss: () -> Unit,
     confirmText: String = "确认", destructive: Boolean = false, dismissText: String = "取消",
-    onDismissAction: () -> Unit = onDismiss, emphasizeDismiss: Boolean = false,
+    onDismissAction: () -> Unit = onDismiss, emphasizeDismiss: Boolean = false, scaleButtons: Boolean = false,
     onConfirm: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -527,12 +538,12 @@ internal fun Modifier.limitSheetHeight(safe: WindowInsets, topClearance: Dp = 0.
             }
             Spacer(Modifier.height(10.dp))
             Line(Modifier.fillMaxWidth()) {
-                val button = Modifier.weight(1f).heightIn(min = 48.dp).border(1.dp, LineColor, CircleShape)
-                TextButton(onClick = onDismissAction, modifier = button) {
+                val button = Modifier.weight(1f).heightIn(min = 48.dp)
+                ConfirmButton(button, scaleButtons, onDismissAction) {
                     Text(dismissText, color = Ink, style = FitType.body,
                         fontWeight = if (emphasizeDismiss) FontWeight.SemiBold else FontWeight.Normal)
                 }
-                TextButton(onClick = onConfirm, modifier = button) {
+                ConfirmButton(button, scaleButtons, onConfirm) {
                     Label(confirmText, color = if (destructive) Danger else Deep, bold = true)
                 }
             }

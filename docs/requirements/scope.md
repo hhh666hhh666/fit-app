@@ -44,7 +44,7 @@ fit-app 用于个人记录和复盘训练、饮食、身体变化及日记。数
 |---|---|---|
 | 6 | 训练按会话记录，可查看同动作上次数据，临时增删动作。详情可就地编辑，日志支持长按多选删除。 | [ADR 0007](../adr/0007-session-set-flow-and-target-weight.md)、[ADR 0010](../adr/0010-session-free-switch-and-early-finish.md)、[ADR 0011](../adr/0011-session-early-finish-and-leave-guard.md) |
 | 15 | 随时可结束训练。尚有未完成组时先确认。零组完成时明确提示不生成记录，确认后不提交。返回只最小化会话。 | [ADR 0011](../adr/0011-session-early-finish-and-leave-guard.md)、[ADR 0020](../adr/0020-session-local-persistence-and-wall-clock-timer.md) |
-| 22 | 会话随修改保存在本机，无固定过期时间。重启不自动跳回，可从四个主页面的底栏中央继续。长按可选继续或开新训练，放弃的会话按第 39 条恢复。 | [ADR 0020](../adr/0020-session-local-persistence-and-wall-clock-timer.md)、[ADR 0041](../adr/0041-design-language-qingchuang.md) |
+| 22 | 会话随修改保存在本机，无固定过期时间。重启不自动跳回，可从四个主页面的底栏中央继续。原生端长按可继续或确认结束本次训练。旧端长按可继续或开新训练。放弃的会话按第 39 条恢复。 | [ADR 0020](../adr/0020-session-local-persistence-and-wall-clock-timer.md)、[ADR 0041](../adr/0041-design-language-qingchuang.md) |
 | 23 | 长按组行可删除或取消完成。取消前需确认，并撤销同动作后续已完成组。每个动作至少保留一行。循环组顺序见第 13 条。 | [ADR 0021](../adr/0021-session-set-order-and-undo.md)、[ADR 0028](../adr/0028-plan-circuit-groups.md) |
 | 24 | 暂停时冻结计时和录入。净时长按实际经过时间扣除暂停，组次用时按完成间隔扣除暂停，含组间休息。详情可改或清空组次用时。暂停合计不单独保存或展示。 | [ADR 0022](../adr/0022-session-pause-and-set-duration.md) |
 | 7 | 力量动作的个人纪录（PR）先比重量，同重再比次数，完全相同不刷新。有氧不参与，不估算单次最大重量。 | [ADR 0024](../adr/0024-pr-definition-heaviest-set.md) |
