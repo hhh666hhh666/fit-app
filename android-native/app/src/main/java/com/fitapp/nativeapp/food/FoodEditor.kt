@@ -26,50 +26,58 @@ import kotlinx.coroutines.ensureActive
 
 private const val RecognizedFood = "recognize:"
 
-// 保存任务随账号运行，返回再打开时，新编辑页仍要等这条食物的写入和回读。
+// 同一账号的编辑页共享写入进度。每份详情保留发起读取时的版本，
+// 退场页读到新数据，不代表当前表单也已经用上了它。
 internal class FoodUpdates(
     private val get: suspend (String) -> Any?,
     private val put: suspend (String, Obj) -> Any?
 ) {
     enum class Phase { Saving, Reading, Unconfirmed }
-    private class Request(val phase: Phase)
-    private val requests = mutableStateMapOf<Long, Request>()
+    class Detail(val food: Obj, val version: Long = 0) {
+        val id = food.optLong("id")
+    }
+    private class Write(val version: Long, val phase: Phase)
+    private val writes = mutableStateMapOf<Long, Write>()
 
-    fun phase(id: Long) = requests[id]?.phase
+    fun phase(detail: Detail): Phase? {
+        val latest = writes[detail.id] ?: return null
+        return latest.phase.takeIf { it == Phase.Saving || detail.version != latest.version }
+    }
 
-    suspend fun save(id: Long, body: Obj): Obj {
-        check(id !in requests) { "请先核对上次保存的结果" }
-        requests[id] = Request(Phase.Saving)
+    suspend fun save(detail: Detail, body: Obj): Obj {
+        check(phase(detail) == null) { "请先核对上次保存的结果" }
+        val id = detail.id
+        val previous = writes[id]
+        writes[id] = Write(detail.version, Phase.Saving)
         try {
             val result = put("/foods/$id", body) as Obj
-            // 成功的 PUT 会刷新页面。等详情返回后再开放提交，不能使用重开时的旧值。
-            requests[id] = Request(Phase.Reading)
+            writes[id] = Write(detail.version + 1, Phase.Reading)
             return result
         } catch (e: Exception) {
-            if (e is ApiError && e.code == -1) requests[id] = Request(Phase.Unconfirmed)
-            else requests.remove(id)
+            when {
+                e is ApiError && e.code == -1 -> writes[id] = Write(detail.version + 1, Phase.Unconfirmed)
+                previous != null -> writes[id] = previous
+                else -> writes.remove(id)
+            }
             throw e
         }
     }
 
-    suspend fun read(id: Long): Obj {
-        val started = requests[id]
-        val row = try {
+    suspend fun read(id: Long): Detail {
+        val started = writes[id]
+        try {
             val food = get("/foods/$id") as Obj
             currentCoroutineContext().ensureActive()
             check(food.optLong("id") == id) { "食物编号不匹配，请重新读取" }
-            food
+            return Detail(food, started?.version ?: 0)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (started?.phase == Phase.Reading && requests[id] === started) {
-                requests[id] = Request(Phase.Unconfirmed)
+            if (started?.phase == Phase.Reading && writes[id] === started) {
+                writes[id] = Write(started.version, Phase.Unconfirmed)
             }
             throw e
         }
-        // 写入前或写入中发出的 GET，以及更早一轮的重试，都不能解锁当前请求。
-        if (started != null && started.phase != Phase.Saving && requests[id] === started) requests.remove(id)
-        return row
     }
 }
 
@@ -110,14 +118,14 @@ internal fun FoodEditor(app: FitApp, id: Long, arg: String, updates: FoodUpdates
     var hasDraft by rememberSaveable(id, arg) { mutableStateOf(initialDraft != null) }
     val title = foodEditorTitle(id, if (initialDraft != null) "recognize" else arg, hasDraft)
     Page(app, title) {
-        if (id <= 0) FoodForm(app, Obj(), false, closeIfCurrent, updates, recognizeFirst = arg == "recognize",
+        if (id <= 0) FoodForm(app, FoodUpdates.Detail(Obj()), false, closeIfCurrent, updates, recognizeFirst = arg == "recognize",
             initialDraft = initialDraft, onDraftLoaded = { hasDraft = true })
         else NutritionLoad(app, id, request = {
-            if (copy) app.get("/foods/$id") as Obj
+            if (copy) FoodUpdates.Detail(app.get("/foods/$id") as Obj)
             else updates.read(id)
-        }) { existing ->
-            if (existing.optBoolean("preset") && !copy) Label("预置食物只能复制后修改")
-            else FoodForm(app, existing, copy, closeIfCurrent, updates)
+        }) { detail ->
+            if (detail.food.optBoolean("preset") && !copy) Label("预置食物只能复制后修改")
+            else FoodForm(app, detail, copy, closeIfCurrent, updates)
         }
     }
 }
@@ -205,7 +213,7 @@ internal fun ServingChoices(value: String, change: (String) -> Unit) {
 @Composable
 private fun FoodForm(
     app: FitApp,
-    existing: Obj,
+    detail: FoodUpdates.Detail,
     copy: Boolean,
     closeIfCurrent: () -> Unit,
     updates: FoodUpdates,
@@ -213,9 +221,10 @@ private fun FoodForm(
     initialDraft: Obj? = null,
     onDraftLoaded: () -> Unit = {}
 ) {
-    val existingId = existing.optLong("id")
+    val existing = detail.food
+    val existingId = detail.id
     val creating = existingId == 0L || copy
-    val phase = if (creating) null else updates.phase(existingId)
+    val phase = if (creating) null else updates.phase(detail)
     // 新增和复制保存整份初值。编辑已有食物只记主动修改的字段，空串也表示一次修改。
     var raw by rememberSaveable {
         mutableStateOf(if (creating) Obj((initialDraft?.obj("draft") ?: existing).foodFields()).toString() else "{}")
@@ -237,7 +246,7 @@ private fun FoodForm(
     var review by rememberSaveable { mutableStateOf("") }
     var draftRaw by rememberSaveable { mutableStateOf(initialDraft?.toString().orEmpty()) }
     var kj by rememberSaveable { mutableStateOf(false) }
-    var kjValue by rememberSaveable { mutableStateOf("") }
+    var kjInput by rememberSaveable { mutableStateOf<String?>(null) }
     val draft = remember(draftRaw) { if (draftRaw.isBlank()) Obj() else Obj(draftRaw) }
     val uncertain = remember(draft) { draft.arr("uncertain").texts() }
     val uncertainSet = remember(uncertain, checkedFields) { uncertain.toSet() - checkedFields.toSet() }
@@ -269,7 +278,7 @@ private fun FoodForm(
         draftRaw = source.toString()
         checkedFields = emptyList()
         kj = false
-        kjValue = ""
+        kjInput = null
         suggest = null
         onDraftLoaded()
     }
@@ -385,9 +394,9 @@ private fun FoodForm(
         val hintLine = nutrientHintLine(key, input, serving, portionLabel, energy && kj)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (energy) {
-                FoodEnergyRow(input, kj, kjValue, annotation, editKcal = { edit(key, it) }) { next, text ->
+                FoodEnergyRow(input, kj, kjInput, annotation, editKcal = { edit(key, it) }) { next, text ->
                     kj = next
-                    kjValue = text
+                    kjInput = text
                 }
             } else Line {
                 Label(title, Modifier.weight(1f), size = 14)
@@ -437,13 +446,13 @@ private fun FoodForm(
         }
     }
     fun save(body: Obj) {
-        if (saving || !creating && updates.phase(existingId) != null) return
+        if (saving || !creating && updates.phase(detail) != null) return
         saving = true
         val next = image?.let(Uri::parse)
         val shouldDelete = removeImage && !creating && cover.isNotBlank()
         app.run {
             try {
-                val result = if (creating) app.post("/foods", body) else updates.save(existingId, body)
+                val result = if (creating) app.post("/foods", body) else updates.save(detail, body)
                 val newId = (result as Obj).getLong("id")
                 // The food is committed already. A failed image operation must not resend the create.
                 closeIfCurrent()

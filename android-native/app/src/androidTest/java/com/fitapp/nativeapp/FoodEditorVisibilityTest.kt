@@ -75,7 +75,7 @@ class FoodEditorVisibilityTest {
         var viewportHeight by mutableStateOf(250.dp)
         var kcal by mutableStateOf("")
         var kj by mutableStateOf(false)
-        var kjText by mutableStateOf("")
+        var kjText by mutableStateOf<String?>(null)
         compose.setContent {
             val config = Configuration(LocalConfiguration.current).apply { screenWidthDp = width }
             CompositionLocalProvider(

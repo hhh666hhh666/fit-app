@@ -73,7 +73,7 @@ class FoodEditorControlsTest {
         var cooked by mutableIntStateOf(0)
         var kcal by mutableStateOf("42.125")
         var kj by mutableStateOf(false)
-        var kjText by mutableStateOf("")
+        var kjText by mutableStateOf<String?>(null)
         val writes = mutableListOf<String>()
         var covers = 0
         ui.setContent {

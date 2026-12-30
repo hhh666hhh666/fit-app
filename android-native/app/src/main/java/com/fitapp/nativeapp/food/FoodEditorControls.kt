@@ -101,8 +101,8 @@ internal fun EmptyFoodCover(onClick: () -> Unit) {
 
 @Composable
 internal fun FoodEnergyRow(
-    kcal: String, kilojoules: Boolean, kjText: String, annotation: String,
-    editKcal: (String) -> Unit, display: (Boolean, String) -> Unit
+    kcal: String, kilojoules: Boolean, kjInput: String?, annotation: String,
+    editKcal: (String) -> Unit, display: (Boolean, String?) -> Unit
 ) {
     val unit = if (kilojoules) "千焦" else "大卡"
     var expanded by remember { mutableStateOf(false) }
@@ -113,7 +113,10 @@ internal fun FoodEnergyRow(
     @Composable fun RowScope.amount() {
         // 记录包含内边距的完整输入区域，用于核对键盘与固定保存栏的避让。
         Box(Modifier.weight(1f).testTag("food_energy_frame")) {
-            FoodEditorField(if (kilojoules) kjText else kcal, { value ->
+            // null 表示仅切换单位，预览随大卡值更新。空串表示用户主动清空。
+            val text = if (!kilojoules) kcal else kjInput
+                ?: kcal.foodValue()?.let { (it * KjPerKcal).foodNumber(2) }.orEmpty()
+            FoodEditorField(text, { value ->
                 if (kilojoules) {
                     display(true, value)
                     editKcal(value.foodValue()?.let { (it / KjPerKcal).foodNumber(4) }.orEmpty())
@@ -136,11 +139,7 @@ internal fun FoodEnergyRow(
                         onClick = {
                             expanded = false
                             // 切换时只换显示值，不用四舍五入后的千焦反写大卡。
-                            if (unit != option) {
-                                val next = option == "千焦"
-                                val preview = if (next) kcal.foodValue()?.let { (it * KjPerKcal).foodNumber(2) }.orEmpty() else ""
-                                display(next, preview)
-                            }
+                            if (unit != option) display(option == "千焦", null)
                         }
                     )
                 }

@@ -43,9 +43,16 @@ class FoodRecognitionSheetTest : LocalAccountFixture() {
         val title = ui.onNodeWithText("拍营养成分表").assertIsDisplayed().getUnclippedBoundsInRoot()
         val sub = ui.onNodeWithText("拍包装上的营养成分表，识别后在确认页核对")
             .assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue("标题与说明应紧邻且不重叠", sub.top - title.bottom in 0.dp..8.dp)
+        val close = ui.onNode(hasContentDescription("关闭") and hasClickAction())
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
         val heading = ui.onNodeWithText("给 AI 一点提示（选填）").assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertEquals("补充提示和说明之间保留分组间距", 12f, (heading.top - sub.bottom).value, 1f)
+        // 说明短时关闭按钮撑高标题行，说明换行时以文字底部为准。
+        val headerBottom = maxOf(sub.bottom, close.bottom)
+        with(ui.density) {
+            assertEquals("标题与说明间距", 3.dp.roundToPx(), (sub.top - title.bottom).roundToPx())
+            assertEquals("关闭按钮触控区高度", 48.dp.roundToPx(), close.height.roundToPx())
+            assertEquals("提示区上内边距", 12.dp.roundToPx(), (heading.top - headerBottom).roundToPx())
+        }
         ui.onNodeWithText("照片将发送给识别服务，结果需自行核对。").assertDoesNotExist()
         // 在输入和滚动前按外框测量，避免把文字的内边距算进控件间距。
         val field = ui.onNode(hasSetTextAction() and inSheet).assertIsDisplayed().assertIsEnabled().assertIsNotFocused()
