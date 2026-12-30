@@ -15,6 +15,56 @@ import org.junit.Test
 class BowelWriteTest {
     @get:Rule val ui = createComposeRule()
 
+    @Test fun quickAddOpensItsNewRecord() = quickAdd(editExisting = false)
+    @Test fun delayedQuickAddDoesNotReplaceTheOpenDraft() = quickAdd(editExisting = true)
+    @Test fun delayedQuickAddDoesNotReopenAfterEditingAnotherRecord() =
+        quickAdd(editExisting = true, closeEditor = true)
+
+    private fun quickAdd(editExisting: Boolean, closeEditor: Boolean = false) {
+        val app = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
+        ui.waitUntil(15_000) { app.ready }
+        val old = json("id" to 1, "occurredAt" to "2020-01-02T08:00:00", "kind" to "urine", "note" to "原备注")
+        val added = json("id" to 2, "occurredAt" to "2020-01-03T08:00:00", "kind" to "stool")
+        val release = CompletableDeferred<Unit>()
+        val requests = mutableListOf<String>()
+        ui.setContent {
+            FitTheme {
+                BowelPage(app, "", get = { path ->
+                    if (path.startsWith("/bowel/stats")) json()
+                    else Arr().apply { if (release.isCompleted) put(added); put(old) }
+                }) { kind ->
+                    requests.add(kind)
+                    withTimeout(15_000L) { release.await() }
+                    app.refresh()
+                    added
+                }
+            }
+        }
+        val quick = hasText("大便") and hasText("按现在记一次")
+        try {
+            ui.onNode(quick).performScrollTo().performClick()
+            ui.onNode(quick).assertIsNotEnabled()
+            val note = ui.onNode(hasSetTextAction())
+            if (editExisting) {
+                ui.onNodeWithText("原备注").performScrollTo().performClick()
+                note.performScrollTo().performTextReplacement("尚未保存的备注")
+                if (closeEditor) ui.onNodeWithContentDescription("关闭").performClick()
+            }
+            ui.runOnIdle { release.complete(Unit) }
+            ui.onNode(quick).assertIsEnabled()
+            ui.runOnIdle { assertEquals(listOf("stool"), requests) }
+            if (!editExisting) {
+                ui.onNodeWithText("已记一次大便").assertIsDisplayed()
+            } else {
+                ui.onNodeWithText("已记一次大便").assertDoesNotExist()
+                if (closeEditor) note.assertDoesNotExist()
+                else note.performScrollTo().assertTextContains("尚未保存的备注").assertIsEnabled()
+            }
+        } finally {
+            release.cancel()
+        }
+    }
+
     @Test fun backDuringSaveKeepsFailedEditVisibleForRetry() = retryAfterFailure(delete = false, drag = false)
     @Test fun swipeDuringSaveKeepsFailedEditVisibleForRetry() = retryAfterFailure(delete = false, drag = true)
     @Test fun backDuringDeleteKeepsFailedEditVisibleForRetry() = retryAfterFailure(delete = true, drag = false)

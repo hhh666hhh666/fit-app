@@ -12,12 +12,58 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
 class FoodEditorControlsTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun lateSaveOnlyClosesTheOriginalMountedEditor() {
+        val app = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FitApplication).app
+        ui.waitUntil(10_000) { app.ready }
+        val original = ui.runOnIdle { app.stack.toList() }
+        var mounted by mutableStateOf(true)
+        lateinit var close: () -> Unit
+        try {
+            ui.runOnIdle { app.go("food-edit", 7) }
+            ui.setContent {
+                if (mounted) {
+                    val callback = rememberFoodEditorClose(app)
+                    SideEffect { close = callback }
+                }
+            }
+            val late = ui.runOnIdle { close }
+            ui.runOnIdle {
+                // 手动返回后，退场帧内收到保存成功，既不能误退新页面，也不能误退同一食物的新编辑页。
+                app.back()
+                for (route in listOf("food-detail", "food-edit")) {
+                    app.go(route, 7)
+                    val next = app.stack.last()
+                    late()
+                    assertSame(next, app.stack.last())
+                    app.back()
+                }
+                mounted = false
+            }
+            ui.runOnIdle { app.go("food-edit", 7); mounted = true }
+            val disposed = ui.runOnIdle { close }
+            ui.runOnIdle { mounted = false }
+            ui.runOnIdle {
+                val owner = app.stack.last()
+                disposed()
+                assertSame(owner, app.stack.last())
+                mounted = true
+            }
+            ui.runOnIdle {
+                close()
+                assertEquals(original, app.stack.toList())
+            }
+        } finally {
+            ui.runOnIdle { app.stack.clear(); app.stack.addAll(original) }
+        }
+    }
 
     @Test fun regularGroupsKeepSelectionsAndEnergyPrecision() = checkControls(390, 1f)
     @Test fun narrowLargeTypeKeepsUnitsBesideAmount() = checkControls(320, 1.5f)

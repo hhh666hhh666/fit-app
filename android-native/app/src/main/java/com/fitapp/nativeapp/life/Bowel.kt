@@ -50,20 +50,25 @@ private val colors = listOf("无色透明","浅黄","黄","深黄","琥珀","茶
 
 @Composable
 internal fun BowelPage(app: FitApp, arg: String) {
+    BowelPage(app, arg, app::get) { kind -> app.post("/bowel", json("kind" to kind)) as Obj }
+}
+
+@Composable
+internal fun BowelPage(app: FitApp, arg: String, get: suspend (String) -> Any?, add: suspend (String) -> Obj) {
     var adding by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<Obj?>(null) }
     var ask by rememberSaveable { mutableStateOf(arg == "new") }
     var period by rememberSaveable { mutableIntStateOf(30) }
-    var fresh by remember { mutableStateOf(false) }
+    var openAdded by remember { mutableStateOf(false) }
     val quick: (String) -> Unit = { kind ->
-        if (!adding) {
+        if (!adding && edit == null) {
             adding = true
+            openAdded = true
             ask = false
             app.run {
                 try {
-                    val row = app.post("/bowel", json("kind" to kind)) as Obj
-                    fresh = true
-                    edit = row
+                    val row = add(kind)
+                    if (openAdded && edit == null) edit = row
                     app.toast("已记一次${bowelKinds[kind]}")
                 } finally { adding = false }
             }
@@ -101,7 +106,7 @@ internal fun BowelPage(app: FitApp, arg: String) {
             var chartHeight by remember(app.userId, density) { mutableIntStateOf(0) }
             Column(Modifier.fillMaxWidth().heightIn(min = with(density) { chartHeight.toDp() })) {
                 val range = period
-                LoadLife(app, range to app.day, { app.get("/bowel/stats?days=$range") as Obj }) { stats ->
+                LoadLife(app, range to app.day, { get("/bowel/stats?days=$range") as Obj }) { stats ->
                     Column(Modifier.fillMaxWidth().onSizeChanged { chartHeight = it.height },
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         BowelStats(stats)
@@ -109,15 +114,16 @@ internal fun BowelPage(app: FitApp, arg: String) {
                 }
             }
         }
-        BowelRecords(app) { item ->
-            fresh = false
+        BowelRecords(app, get) { item ->
+            // 打开已有记录即取消自动弹出，即使用户在快捷请求返回前已关掉编辑表单。
+            openAdded = false
             edit = item
         }
     }
     if (ask) Sheet("按现在记一次", { ask = false }) {
         bowelKinds.forEach { (k, v) -> Action(v,Modifier.fillMaxWidth()) { quick(k) } }
     }
-    edit?.let { BowelEditor(app,it,fresh) { edit = null } }
+    edit?.let { BowelEditor(app, it, openAdded) { edit = null } }
 }
 
 @Composable

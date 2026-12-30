@@ -40,7 +40,19 @@ internal fun FitApp.openRecognizedFood(owner: Destination, result: Obj) {
 }
 
 @Composable
+internal fun rememberFoodEditorClose(app: FitApp): () -> Unit {
+    // 页面退场时仍可能收到响应。即使重新编辑同一食物，也只能关闭提交时的页面实例。
+    val owner = remember(app) { app.stack.lastOrNull() }
+    var active by remember(app) { mutableStateOf(true) }
+    DisposableEffect(app) { onDispose { active = false } }
+    return {
+        if (active && owner?.route == "food-edit" && app.stack.lastOrNull() === owner) app.back()
+    }
+}
+
+@Composable
 internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
+    val closeIfCurrent = rememberFoodEditorClose(app)
     val copy = arg == "copy"
     val initialDraft = remember(id, arg) {
         if (id <= 0 && arg.startsWith(RecognizedFood)) Obj(arg.removePrefix(RecognizedFood)) else null
@@ -48,11 +60,11 @@ internal fun FoodEditor(app: FitApp, id: Long, arg: String) {
     var hasDraft by rememberSaveable(id, arg) { mutableStateOf(initialDraft != null) }
     val title = foodEditorTitle(id, if (initialDraft != null) "recognize" else arg, hasDraft)
     Page(app, title) {
-        if (id <= 0) FoodForm(app, Obj(), false, recognizeFirst = arg == "recognize",
+        if (id <= 0) FoodForm(app, Obj(), false, closeIfCurrent, recognizeFirst = arg == "recognize",
             initialDraft = initialDraft, onDraftLoaded = { hasDraft = true })
         else NutritionLoad(app, id, request = { app.get("/foods/$id") as Obj }) { existing ->
             if (existing.optBoolean("preset") && !copy) Label("预置食物只能复制后修改")
-            else FoodForm(app, existing, copy)
+            else FoodForm(app, existing, copy, closeIfCurrent)
         }
     }
 }
@@ -142,6 +154,7 @@ private fun FoodForm(
     app: FitApp,
     existing: Obj,
     copy: Boolean,
+    closeIfCurrent: () -> Unit,
     recognizeFirst: Boolean = false,
     initialDraft: Obj? = null,
     onDraftLoaded: () -> Unit = {}
@@ -206,7 +219,7 @@ private fun FoodForm(
         if (leaving) return
         leaving = true
         app.cancelUploads(aiGroup)
-        app.back()
+        closeIfCurrent()
     }
     if (discard) Confirm("放弃本次填写？", "返回食物库后，未保存的内容会丢失。",
         { discard = false }, "放弃", true) {
@@ -375,7 +388,7 @@ private fun FoodForm(
                 val result = if (creating) app.post("/foods", body) else app.put("/foods/$existingId", body)
                 val newId = (result as Obj).getLong("id")
                 // The food is committed already. A failed image operation must not resend the create.
-                app.back()
+                closeIfCurrent()
                 if (next != null) app.upload("/foods/$newId/image", next, "食物封面", group = "cover-$newId") {}
                 else if (shouldDelete) app.delete("/foods/$newId/image")
                 app.toast("食物已保存")

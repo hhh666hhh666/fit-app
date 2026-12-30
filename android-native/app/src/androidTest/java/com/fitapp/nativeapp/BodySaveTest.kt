@@ -135,16 +135,20 @@ class BodySaveTest {
 
     @Test fun failedAndMissingRereadsKeepTheNoteUntilTheMovedRecordIsFound() {
         val responsePage = CompletableDeferred<Unit>()
+        first.put("waist", 81)
+        val others = List(121) { json("id" to it + 2) }
+        val offsets = mutableListOf<Int>()
         var attempt = 0
         startSaving(uncertain = true) { limit, offset ->
+            offsets.add(offset)
             if (offset == 0) attempt++
             when {
+                offset == 0 -> others.take(limit)
                 attempt == 1 -> throw ApiError(-2, "网络异常")
-                attempt == 2 -> emptyList()
-                offset == 0 -> List(limit) { json("id" to it + 2) }
+                attempt == 2 -> others.drop(offset).take(limit)
                 else -> {
                     responsePage.await()
-                    listOf(stored)
+                    (others + stored).drop(offset).take(limit)
                 }
             }
         }
@@ -153,6 +157,8 @@ class BodySaveTest {
             editor.edit(first)
         }
         val note = ui.onNodeWithContentDescription("备注")
+        val waist = ui.onNodeWithContentDescription("腰围 cm")
+        waist.performScrollTo().assertTextContains("81").performTextClearance()
         note.performScrollTo().performTextReplacement("保留备注")
         finishSaving()
         for (message in listOf("读取失败", "未找到这条记录")) {
@@ -160,6 +166,7 @@ class BodySaveTest {
             ui.onNodeWithText(message, substring = true).assertIsDisplayed()
             ui.onNodeWithText("保存").assertIsNotEnabled()
             note.assertTextContains("保留备注")
+            ui.runOnIdle { assertEquals(1, writes.size) }
         }
         ui.onNodeWithText("重新读取").performClick()
         ui.onNodeWithText("读取中…").assertIsNotEnabled()
@@ -168,10 +175,14 @@ class BodySaveTest {
         weight().performScrollTo().assertTextContains("145.0")
         ui.onNodeWithText("保存").assertIsEnabled().performClick()
         ui.runOnIdle {
+            assertEquals(listOf(0, 100, 0, 100, 0, 100), offsets)
             assertEquals(2, writes.size)
             assertEquals(1L, writes.last().first)
-            assertEquals(72.5, stored.getDouble("weight"), 0.0)
-            assertEquals("保留备注", stored.getString("note"))
+            assertEquals(81, writes.first().second.getInt("waist"))
+            val row = runBlocking { updates.read { listOf(stored) } }.single()
+            assertEquals(72.5, row.getDouble("weight"), 0.0)
+            assertEquals("保留备注", row.getString("note"))
+            assertTrue(row.isNull("waist"))
         }
     }
 

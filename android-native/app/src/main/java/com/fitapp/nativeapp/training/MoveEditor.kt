@@ -103,8 +103,12 @@ internal fun PlanForm(
     var edit by rememberSaveable { mutableIntStateOf(-1) }
     var locate by remember { mutableIntStateOf(-1) }
     var picker by remember { mutableIntStateOf(-2) } // -1 新增，非负为替换
+    var saving by remember { mutableStateOf(false) }
+    // 重组前仍可能收到上一帧的点击或键盘输入，改动草稿时再核对一次保存状态。
+    val editable = !saving
     val focus = LocalFocusManager.current
     fun openPicker(slot: Int) {
+        if (saving) return
         // Restoring focus to the name or set field would reopen the keyboard over the new row.
         focus.clearFocus()
         picker = slot
@@ -112,6 +116,7 @@ internal fun PlanForm(
     var grouping by rememberSaveable { mutableStateOf(false) }
     var replacement by remember { mutableStateOf<Pair<Int, Move>?>(null) }
     fun applyPick(slot: Int, selected: Move) {
+        if (saving) return
         val old = rows.getOrNull(slot)
         val move = if (old != null) old.replacedWith(selected, live)
             else selected.copy(sets = if (live) listOf(Lift()) else emptyList())
@@ -120,12 +125,13 @@ internal fun PlanForm(
         edit = if (slot < 0) rows.lastIndex else slot
         locate = edit
     }
-    var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var cancel by remember { mutableStateOf(false) }
     val dirty = title != name || original != rows
     BackHandler(saving || dirty) { if (!saving) cancel = true }
-    if (cancel) Confirm("放弃修改？", "尚未应用的调整将丢失。", { cancel = false }, "放弃", true) { app.back() }
+    if (cancel) Confirm("放弃修改？", "尚未应用的调整将丢失。", { cancel = false }, "放弃", true) {
+        if (!saving) app.back()
+    }
     var removing by remember { mutableStateOf(false) }
     if (delete != null && registerDelete != null) DisposableEffect(saving) {
         registerDelete { if (!saving) removing = true }
@@ -135,11 +141,11 @@ internal fun PlanForm(
         Line {
             Label(if (live) "本次训练名称" else "计划名称", Modifier.weight(1f), size = 13, color = Muted)
             if (delete != null && registerDelete == null) Label("删除计划",
-                Modifier.fitClick(PressStyle.Text, enabled = !saving) { removing = true }.padding(10.dp),
+                Modifier.fitClick(PressStyle.Text, enabled = editable) { if (!saving) removing = true }.padding(10.dp),
                 size = 13, color = Danger)
         }
-        Field(name, { name = it.take(if (live) 64 else 32) }, if (live) "本次训练名称" else "计划名称",
-            Modifier.fillMaxWidth(), bold = !live)
+        Field(name, { if (!saving) name = it.take(if (live) 64 else 32) }, if (live) "本次训练名称" else "计划名称",
+            Modifier.fillMaxWidth(), enabled = editable, bold = !live)
         if (!live) Label("${rows.size} 个动作 · 共 ${rows.sumOf { it.sets.size }} 组", size = 13, color = Muted)
         if (live) Label("仅调整这次训练，已完成组和原计划不变。", size = 13, color = Muted)
     }
@@ -165,11 +171,13 @@ internal fun PlanForm(
             if (rows.any { !it.cardio }) {
                 val groupLabel = if (linked == 0) "循环组" else "循环组  $linked"
                 val editGroups = {
-                    focus.clearFocus()
-                    grouping = true
+                    if (!saving) {
+                        focus.clearFocus()
+                        grouping = true
+                    }
                 }
-                if (live) Chip(groupLabel, onClick = editGroups)
-                else PlanToolButton(onClick = editGroups) {
+                if (live) Chip(groupLabel, enabled = editable, onClick = editGroups)
+                else PlanToolButton(enabled = editable, onClick = editGroups) {
                     FitIcon(Glyph.Adjust, Muted, Modifier.size(14.dp))
                     Label(groupLabel, size = 13)
                 }
@@ -179,7 +187,7 @@ internal fun PlanForm(
             Label(if (live) "请至少保留一个动作才能应用。" else "填写计划名称并添加至少一个动作后即可保存。",
                 size = 13, color = Muted)
         }
-        val add = Modifier.fitClick(PressStyle.Scale, role = Role.Button) { openPicker(-1) }
+        val add = Modifier.fitClick(PressStyle.Scale, enabled = editable, role = Role.Button) { openPicker(-1) }
         val addFrame = when {
             rows.isEmpty() -> add.border(1.dp, Accent, FormRound)
             live -> add.border(1.dp, LineColor, FormRound)
@@ -192,7 +200,7 @@ internal fun PlanForm(
         }
         if (rows != rows.renumber()) Line {
             Label("循环组编号有间隔或未按顺序排列", Modifier.weight(1f), size = 13, color = Muted)
-            Chip("重新编号") { rows = rows.renumber() }
+            Chip("重新编号", enabled = editable) { if (!saving) rows = rows.renumber() }
         }
         rows.take(if (expanded) rows.size else 3).forEachIndexed { i, move ->
             if (!live && i > 0) HorizontalDivider(thickness = .5.dp, color = LineColor)
@@ -205,37 +213,45 @@ internal fun PlanForm(
                         locate = -1
                     }
                 }
-                fun change(m: Move) { rows = rows.changing(i, m) }
+                fun change(m: Move) { if (!saving) rows = rows.changing(i, m) }
                 fun reorder(to: Int) {
+                    if (saving) return
                     rows = rows.toMutableList().apply { add(to, removeAt(i)) }
                     edit = to
                     expanded = true
                     locate = to
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PlanMoveSummary(i, move, live) {
+                    PlanMoveSummary(i, move, live, enabled = editable) {
+                        if (saving) return@PlanMoveSummary
                         edit = if (edit == i) -1 else i
                         locate = edit
                     }
                     if (edit == i) {
                         Row(Modifier.bringIntoViewRequester(requester).horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (i > 0) Chip("上移") { reorder(i - 1) }
-                            if (i < rows.lastIndex) Chip("下移") { reorder(i + 1) }
+                            if (i > 0) Chip("上移", enabled = editable) { reorder(i - 1) }
+                            if (i < rows.lastIndex) Chip("下移", enabled = editable) { reorder(i + 1) }
                             if (move.completed == 0) {
-                                Chip("替换") { openPicker(i) }
-                                Chip("移除") { rows = rows.filterIndexed { idx, _ -> idx != i }; edit = -1 }
+                                Chip("替换", enabled = editable) { openPicker(i) }
+                                Chip("移除", enabled = editable) {
+                                    if (saving) return@Chip
+                                    rows = rows.filterIndexed { idx, _ -> idx != i }
+                                    edit = -1
+                                }
                             } else if (move.completed < move.sets.size) {
-                                Chip("只保留已完成组") { change(move.copy(sets = move.sets.filter { it.done })) }
+                                Chip("只保留已完成组", enabled = editable) {
+                                    change(move.copy(sets = move.sets.filter { it.done }))
+                                }
                             }
                         }
                         if (!move.cardio) {
                             Label("循环组 · 同号动作依次轮换", color = Muted, size = 13)
-                            CircuitChips(move.circuit ?: 0) { n ->
+                            CircuitChips(move.circuit ?: 0, enabled = editable) { n ->
                                 change(move.copy(circuit = n.takeIf { it > 0 }))
                             }
                         }
-                        TargetSets(move, live, ::change)
+                        TargetSets(move, live, { !saving }, ::change)
                     }
                 }
             }
@@ -243,11 +259,13 @@ internal fun PlanForm(
         if (rows.size > 3) {
             val text = if (expanded) "收起" else "展开全部 ${rows.size} 个动作"
             val toggle: () -> Unit = {
-                expanded = !expanded
-                if (!expanded && edit >= 3) edit = -1
+                if (!saving) {
+                    expanded = !expanded
+                    if (!expanded && edit >= 3) edit = -1
+                }
             }
-            if (live) Chip(text, modifier = Modifier.fillMaxWidth(), onClick = toggle)
-            else PlanToolButton(Modifier.fillMaxWidth(), toggle) {
+            if (live) Chip(text, modifier = Modifier.fillMaxWidth(), enabled = editable, onClick = toggle)
+            else PlanToolButton(Modifier.fillMaxWidth(), enabled = editable, onClick = toggle) {
                 Label(text, size = 13)
                 Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                     contentDescription = null, modifier = Modifier.size(16.dp), tint = Muted)
@@ -271,7 +289,7 @@ internal fun PlanForm(
         existing = rows.mapNotNull { it.id }.toSet(),
         pickMany = if (picker == -1) ({ selected ->
             val additions = selected.distinctBy { it.id }.filter { move -> rows.none { it.id == move.id } }
-            if (additions.isNotEmpty()) {
+            if (!saving && additions.isNotEmpty()) {
                 rows = rows + additions.map { it.copy(sets = if (live) listOf(Lift()) else emptyList()) }
                 expanded = true
                 edit = rows.lastIndex
@@ -280,6 +298,7 @@ internal fun PlanForm(
             }
         }) else null
     ) { selected ->
+        if (saving) return@ExercisePicker
         if (rows.any { it.id == selected.id }) app.toast("该动作已在计划中")
         else {
             val slot = picker
@@ -297,16 +316,16 @@ internal fun PlanForm(
         }
     }
     if (grouping) CircuitEditor(rows, { grouping = false }) {
-        rows = it
+        if (!saving) rows = it
         grouping = false
     }
 }
 
 @Composable
 private fun PlanToolButton(
-    modifier: Modifier = Modifier, onClick: () -> Unit, content: @Composable RowScope.() -> Unit
+    modifier: Modifier = Modifier, enabled: Boolean, onClick: () -> Unit, content: @Composable RowScope.() -> Unit
 ) {
-    Row(modifier.fitClick(PressStyle.Scale, role = Role.Button, onClick = onClick).clip(CircleShape).background(Tint)
+    Row(modifier.fitClick(PressStyle.Scale, enabled = enabled, role = Role.Button, onClick = onClick).clip(CircleShape).background(Tint)
         .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically, content = content)
@@ -321,9 +340,9 @@ private fun Modifier.planAddOutline() = clip(FormRound).drawWithCache {
 private val targetUnitSpace = Regex(" (?=组|次|层|kg)")
 
 @Composable
-internal fun PlanMoveSummary(index: Int, move: Move, live: Boolean, onClick: () -> Unit) {
+internal fun PlanMoveSummary(index: Int, move: Move, live: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val compact = compactForm()
-    val row = Modifier.fillMaxWidth().fitClick(onClick = onClick)
+    val row = Modifier.fillMaxWidth().fitClick(enabled = enabled, onClick = onClick)
     val targets = move.targets()
     @Composable fun RowScope.heading() {
         Num((index + 1).toString(), Modifier.padding(end = if (live) 0.dp else 6.dp), color = Muted, size = 13)
@@ -384,10 +403,10 @@ internal fun Move.replacedWith(selected: Move, live: Boolean): Move {
 }
 
 @Composable
-private fun CircuitChips(code: Int, change: (Int) -> Unit) {
+private fun CircuitChips(code: Int, enabled: Boolean = true, change: (Int) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         (0..9).forEach { n ->
-            Chip(if (n == 0) "不参与" else cycleLabel(n), code == n) { change(n) }
+            Chip(if (n == 0) "不参与" else cycleLabel(n), code == n, enabled = enabled) { change(n) }
         }
     }
 }
@@ -433,7 +452,8 @@ internal fun Move.resizedTo(count: Int): Move {
 }
 
 @Composable
-private fun TargetSets(move: Move, live: Boolean, apply: (Move) -> Unit) {
+private fun TargetSets(move: Move, live: Boolean, canEdit: () -> Boolean, apply: (Move) -> Unit) {
+    val editable = canEdit()
     val sets = move.sets
     val min = if (live) maxOf(move.completed, 1) else 0
     // Live workouts can already have more than the plan editor's 20-set limit.
@@ -442,13 +462,15 @@ private fun TargetSets(move: Move, live: Boolean, apply: (Move) -> Unit) {
     val focus = LocalFocusManager.current
     Line {
         Label("目标组数", Modifier.weight(1f), bold = true)
-        if (sets.size > min) Chip("−") { apply(move.resizedTo(sets.size - 1)) }
+        if (sets.size > min) Chip("−", enabled = editable) { apply(move.resizedTo(sets.size - 1)) }
         Num(sets.size.toString(), Modifier
-            .fitClick(PressStyle.Scale, role = Role.Button) { focus.clearFocus(); setting = true }
+            .fitClick(PressStyle.Scale, enabled = editable, role = Role.Button) {
+                if (canEdit()) { focus.clearFocus(); setting = true }
+            }
             .clip(CircleShape).background(Tint)
             .semantics { contentDescription = "输入目标组数" }
             .padding(horizontal = 14.dp, vertical = 8.dp), size = 18)
-        if (sets.size < 20) Chip("＋") { apply(move.resizedTo(sets.size + 1)) }
+        if (sets.size < 20) Chip("＋", enabled = editable) { apply(move.resizedTo(sets.size + 1)) }
     }
     if (setting) {
         var count by rememberSaveable { mutableStateOf(sets.size.toString()) }
@@ -457,8 +479,8 @@ private fun TargetSets(move: Move, live: Boolean, apply: (Move) -> Unit) {
         Sheet("目标组数", { setting = false }, footer = {
             Line(Modifier.fillMaxWidth()) {
                 Chip("取消") { setting = false }
-                Action("应用组数", Modifier.weight(1f), valid) {
-                    if (value != null && value in min..max) {
+                Action("应用组数", Modifier.weight(1f), valid && editable) {
+                    if (canEdit() && value != null && value in min..max) {
                         apply(move.resizedTo(value))
                         setting = false
                     }
@@ -466,8 +488,8 @@ private fun TargetSets(move: Move, live: Boolean, apply: (Move) -> Unit) {
             }
         }) {
             Label("${move.name} · $min 至 $max 组", bold = true)
-            Field(count, { count = it }, "输入组数",
-                Modifier.fillMaxWidth().semantics { contentDescription = "目标组数输入框" }, numeric = true)
+            Field(count, { if (canEdit()) count = it }, "输入组数",
+                Modifier.fillMaxWidth().semantics { contentDescription = "目标组数输入框" }, numeric = true, enabled = editable)
             if (!valid) Label("请输入 $min 至 $max 的整数", size = 13, color = Danger)
             else if (value < sets.size) {
                 Label("将从末尾移除 ${sets.size - value} 组未完成目标，已完成组保留。", size = 13, color = Danger)
@@ -481,20 +503,22 @@ private fun TargetSets(move: Move, live: Boolean, apply: (Move) -> Unit) {
             Num((index + 1).toString(), size = 14)
             when {
                 s.done -> Label("✓  ${s.display(move.stairs)}", Modifier.weight(1f), color = Muted)
-                move.stairs -> Field(s.floors, { change(s.copy(floors = it)) }, "层", Modifier.weight(1f), true)
+                move.stairs -> Field(s.floors, { change(s.copy(floors = it)) }, "层", Modifier.weight(1f), true, enabled = editable)
                 move.cardio && !live -> Label("仅记录组数", Modifier.weight(1f), color = Muted)
                 else -> {
-                    Field(s.weight, { change(s.copy(weight = it)) }, "kg", Modifier.weight(1f), true)
-                    Field(s.reps, { change(s.copy(reps = it)) }, "次", Modifier.weight(1f), true)
+                    Field(s.weight, { change(s.copy(weight = it)) }, "kg", Modifier.weight(1f), true, enabled = editable)
+                    Field(s.reps, { change(s.copy(reps = it)) }, "次", Modifier.weight(1f), true, enabled = editable)
                 }
             }
-            if (!s.done && sets.size > min) Chip("移除") {
+            if (!s.done && sets.size > min) Chip("移除", enabled = editable) {
                 apply(move.copy(sets = sets.filterIndexed { j, _ -> j != index }))
             }
         }
     }
     val first = sets.firstOrNull { !it.done }
     if (first != null && sets.count { !it.done } > 1 && (!move.cardio || move.stairs)) {
-        Chip("首组目标应用到余下各组") { apply(move.copy(sets = sets.map { if (it.done) it else first })) }
+        Chip("首组目标应用到余下各组", enabled = editable) {
+            apply(move.copy(sets = sets.map { if (it.done) it else first }))
+        }
     }
 }
