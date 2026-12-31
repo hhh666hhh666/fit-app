@@ -21,8 +21,13 @@ internal interface Service {
     @Streaming @GET suspend fun stream(@Url url:String,@HeaderMap headers:Map<String,String>):retrofit2.Response<ResponseBody>
 }
 
-internal class Transport(private val base:String) {
+internal class Transport(
+    private val base: String,
+    idleSeconds: Long = 20
+) {
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        // Retire idle sockets before the server closes them. Never replay a write on failure.
+        .connectionPool(ConnectionPool(5, idleSeconds, TimeUnit.SECONDS))
         .retryOnConnectionFailure(false).connectTimeout(15,TimeUnit.SECONDS)
         .readTimeout(120,TimeUnit.SECONDS).writeTimeout(90,TimeUnit.SECONDS).build()
     private val api = Retrofit.Builder().baseUrl("$base/").client(client).build().create(Service::class.java)

@@ -71,10 +71,11 @@ class EatCountTest {
         assertFalse(CountFood(temp).sameFood(CountFood(custom)))
     }
 
-    @Test fun savePortionIsOnlyOfferedForOwnFoodsWithoutAnExistingPortion() {
-        assertFalse(CountFood(custom).canSave)
+    @Test fun savePortionIsOptInForOwnFoodsEvenWithAnExistingPortion() {
+        assertTrue(CountFood(custom).canSave)
+        assertFalse(CountFood(custom).savePortion)
         assertFalse(CountFood(temp).canSave)
         assertFalse(CountFood(json("id" to 2, "preset" to true)).canSave)
-        assertTrue(CountFood(json("id" to 2)).savePortion)
+        assertFalse(CountFood(json("id" to 2)).savePortion)
     }
 }

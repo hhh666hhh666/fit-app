@@ -1,7 +1,6 @@
 package com.fitapp.nativeapp
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import java.time.LocalDate
@@ -46,7 +45,11 @@ internal fun <T:Any> Dashboard.read(app:FitApp,key:String,loader:suspend ()->T):
     DisposableEffect(this,key) {
         onDispose { failures.remove(key); loading.remove(key) }
     }
-    LaunchedEffect(this,key,revision,attempt) {
+    // The retained home is never a background fetcher. Re-entering the tab
+    // revalidates each card while its last value remains available.
+    val active = LocalHomeActive.current
+    LaunchedEffect(this,key,revision,attempt,active) {
+        if (!active) return@LaunchedEffect
         failures.remove(key)
         loading.add(key)
         try {
@@ -64,7 +67,7 @@ internal fun Dashboard.Feedback() {
     if(failures.isNotEmpty()) Line {
         Label("部分数据暂未更新",Modifier.weight(1f),13,Danger)
         Chip("重试") { attempt++ }
-    } else if(loading.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth(),color=Accent,trackColor=Wash)
+    }
 }
 
 internal fun byteLabel(bytes:Long?):String {

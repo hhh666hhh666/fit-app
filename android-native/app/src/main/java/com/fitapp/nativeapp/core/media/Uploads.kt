@@ -1,28 +1,7 @@
 package com.fitapp.nativeapp
 
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.*
-import androidx.compose.material3.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.text.font.*
-import androidx.compose.ui.unit.*
-import androidx.compose.ui.platform.*
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import kotlinx.coroutines.launch
 import android.net.Uri
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.*
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
-import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.runtime.*
 import kotlinx.coroutines.*
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
@@ -34,6 +13,8 @@ class Upload internal constructor(
     val onRemove:()->Unit,val onResult:(Any?)->Unit
 ) {
     val id=sequence.incrementAndGet()
+    // 仅供悬浮窗在页面与弹层间交接，随队列释放。
+    internal var panelState: UploadBarState? = null
     var job:Job?=null
     var state by mutableStateOf("等待")
     var percent by mutableIntStateOf(0)
@@ -140,22 +121,11 @@ private fun FitApp.retry(task:Upload) {
     drain()
 }
 
-@Composable private fun Meter(scan:Boolean,value:Int) {
-    if(scan && !android.animation.ValueAnimator.areAnimatorsEnabled()) {
-        Box(Modifier.fillMaxWidth().height(4.dp).background(Teal,CircleShape))
-    } else if(scan) LinearProgressIndicator(modifier=Modifier.fillMaxWidth(),color=Teal,trackColor=Water.copy(.24f))
-    else LinearProgressIndicator(progress={value/100f},modifier=Modifier.fillMaxWidth(),
-        color=if(value==100)Teal else Accent,trackColor=Tint)
-}
-
 internal val LocalPanelApp=staticCompositionLocalOf<FitApp?> { null }
-private object PanelPosition:PopupPositionProvider {
-    override fun calculatePosition(anchorBounds:IntRect,windowSize:IntSize,layoutDirection:LayoutDirection,
-                                   popupContentSize:IntSize)=IntOffset((windowSize.width-popupContentSize.width)/2,0)
-}
 
-// A modal sheet has its own Android window. Only its topmost host presents the queue.
-@Composable internal fun SheetUploads() {
+// Material 3 的普通底部弹层和页面共用 applicationWindowToken。上传 Popup 在其上层，
+// 开关弹层时保留原窗口和过渡。只有独立 Dialog 需要在自己的窗口内接管上传控件。
+@Composable internal fun DialogUploads() {
     val app=LocalPanelApp.current ?: return
     val owner=remember { Any() }
     DisposableEffect(app,owner) {
@@ -165,50 +135,6 @@ private object PanelPosition:PopupPositionProvider {
     if(app.sheetHosts.lastOrNull()===owner) UploadPanel(app)
 }
 
-@Composable fun UploadPanel(app:FitApp) {
-    val tasks=app.uploads
-    if(tasks.isEmpty()) return
-    var open by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf<Upload?>(null) }
-    val scanning=tasks.any { it.scanning }
-    val failed=tasks.count { it.failure.isNotEmpty() }
-    val done=tasks.all { it.success }
-    val percent=tasks.sumOf { it.percent }/tasks.size
-    val title=when {
-        done -> "✓ 全部完成"
-        scanning -> "正在识别"
-        failed>0 -> "$failed 项待处理"
-        else -> "上传 ${tasks.count { it.success }}/${tasks.size} · $percent%"
-    }
-    Popup(popupPositionProvider=PanelPosition,onDismissRequest={open=false},
-        properties=PopupProperties(focusable=open,dismissOnClickOutside=true)) {
-        Column(Modifier.statusBarsPadding().padding(top=52.dp).width(if(open) 316.dp else 152.dp)
-            .shadow(9.dp,FitRound).background(Surface,FitRound).padding(horizontal=16.dp,vertical=10.dp),
-            Arrangement.spacedBy(6.dp)) {
-            Label(title,Modifier.fillMaxWidth().clickable { open=!open }.padding(vertical=3.dp),14,
-                if(done || scanning) Teal else if(failed>0) Danger else Ink,true)
-            Meter(scanning,percent)
-            if(open) Column(Modifier.heightIn(max=330.dp).verticalScroll(rememberScrollState())) {
-                tasks.forEach { t ->
-                    Line {
-                        Label(t.label+" · "+t.state+if(t.scanning)"" else " ${t.percent}%",Modifier.weight(1f),13)
-                        if(t.failure.isNotEmpty()) TextButton(onClick={
-                            if(t.uncertain || t.ai) confirm=t else app.retry(t)
-                        }) { Text("重试") }
-                        if(!t.success && (t.failure.isNotEmpty() || t.state!="保存中"))
-                            IconButton(onClick={app.discard(t)}) { Icon(Icons.Rounded.Close,"移除任务",tint=Muted) }
-                    }
-                    if(t.failure.isNotBlank()) Label(t.failure,size=12,color=Danger)
-                    Meter(t.scanning,t.percent)
-                }
-                Label("取消仅停止本机任务，服务端可能已处理。",Modifier.padding(top=12.dp),12,Muted)
-            }
-        }
-    }
-    confirm?.let { task ->
-        Confirm("重新上传？","请先核对结果。重复识别可能再次消耗额度，重复上传会新增照片。",{confirm=null}) {
-            confirm=null
-            app.retry(task)
-        }
-    }
+@Composable fun UploadPanel(app: FitApp) {
+    UploadBar(app.uploads, onRetry = { app.retry(it) }, onDiscard = { app.discard(it) })
 }

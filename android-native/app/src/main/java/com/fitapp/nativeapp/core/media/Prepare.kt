@@ -4,11 +4,15 @@ import android.content.Context
 import android.graphics.*
 import android.provider.OpenableColumns
 import androidx.exifinterface.media.ExifInterface
+import java.io.EOFException
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okio.BufferedSink
+import okio.buffer
 import okio.source
 
 internal fun originalMode(options:Obj,bytes:Long,canKeep:Boolean):String? = when {
@@ -18,24 +22,44 @@ internal fun originalMode(options:Obj,bytes:Long,canKeep:Boolean):String? = when
     else -> null
 }
 
-private fun Dimensions.jpeg(source:File,out:File,edge:Int,quality:Int) {
-    val max=maxOf(width,height)
-    var sample=1
-    while(max/sample/2>=edge) sample*=2
-    require(width.toLong()*height/sample/sample<=Runtime.getRuntime().maxMemory()/12) { "图片分辨率过高，请选小图或无损上传" }
-    val decoded=BitmapFactory.decodeFile(source.path,BitmapFactory.Options().apply { inSampleSize=sample })
-        ?: error("图片解码失败")
+// 队列仍可并发传输两张图片，只在占用整张位图的解码和压缩阶段互斥。
+private val jpegMemory = Mutex()
+
+private suspend fun Dimensions.jpeg(source: File, out: File, edge: Int, quality: Int) = jpegMemory.withLock {
+    val max = maxOf(width, height)
+    var sample = 1
+    while (max / sample / 2 >= edge) sample *= 2
+    val direct = !flipped && rotation == 0 && max <= edge
+    val pixels = ((width.toLong() + sample - 1) / sample) * ((height.toLong() + sample - 1) / sample)
+    // 原尺寸正向图复用同一张 ARGB 位图，最多占一半堆预算。旋转、镜像或缩放仍按原预算预留副本。
+    val heap = Runtime.getRuntime().maxMemory()
+    val budget = if (direct) heap / 8 else heap / 12
+    require(pixels <= budget) { "图片分辨率过高，请选小图或无损上传" }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sample
+        // 新放行的大图按每像素 4 字节估算，不解码为半精度浮点宽色域位图。
+        if (pixels > heap / 12) inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
+    }
+    val decoded = BitmapFactory.decodeFile(source.path, options) ?: error("图片解码失败")
     try {
-        val factor=minOf(edge.toFloat()/max,1f)*sample
-        val matrix=Matrix().apply {
-            if(flipped) postScale(-1f,1f)
-            postRotate(rotation.toFloat())
-            postScale(factor,factor)
+        currentCoroutineContext().ensureActive()
+        val image = if (direct) decoded else {
+            val factor = minOf(edge.toFloat() / max, 1f) * sample
+            val matrix = Matrix().apply {
+                if (flipped) postScale(-1f, 1f)
+                postRotate(rotation.toFloat())
+                postScale(factor, factor)
+            }
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
         }
-        val image=Bitmap.createBitmap(decoded,0,0,decoded.width,decoded.height,matrix,true)
-        try { out.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG,quality,it)) } }
-        finally { if(image!==decoded) image.recycle() }
-    } finally { decoded.recycle() }
+        try {
+            out.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, quality, it)) }
+        } finally {
+            if (image !== decoded) image.recycle()
+        }
+    } finally {
+        decoded.recycle()
+    }
 }
 
 private fun animatedWebp(source:File):Boolean = source.inputStream().use { input ->
@@ -43,6 +67,44 @@ private fun animatedWebp(source:File):Boolean = source.inputStream().use { input
     if(input.read(header)!=header.size) return@use true
     String(header,12,4,Charsets.US_ASCII)=="VP8X" && (header[20].toInt() and 2)!=0
 }
+
+// BitmapFactory 只解首帧。按块跳过调色板、扩展和压缩数据，避免把内容中的 0x2C 当成新帧。
+private fun singleFrameGif(source:File):Boolean = try {
+    source.source().buffer().use { input ->
+        fun byte() = input.readByte().toInt() and 0xff
+        fun colorTable(flags:Int) {
+            if((flags and 0x80)!=0) input.skip(6L shl (flags and 7))
+        }
+        if(input.readUtf8(6) !in listOf("GIF87a","GIF89a")) return@use false
+        input.skip(4) // 画布宽高
+        val flags=byte()
+        input.skip(2)
+        colorTable(flags)
+        var seen=false
+        while(!input.exhausted()) {
+            val block=byte()
+            when(block) {
+                0x3b -> return@use seen && input.exhausted()
+                0x21 -> input.skip(1) // 扩展标签
+                0x2c -> {
+                    if(seen) return@use false
+                    seen=true
+                    input.skip(8) // 帧位置和宽高
+                    colorTable(byte())
+                    if(byte() !in 2..8) return@use false
+                }
+                else -> return@use false
+            }
+            var size=byte()
+            if(block==0x2c && size==0) return@use false
+            while(size>0) {
+                input.skip(size.toLong())
+                size=byte()
+            }
+        }
+        false
+    }
+} catch(_:EOFException) { false }
 
 private fun metadata(source:File,name:String,quality:String):Obj {
     val info=json("quality" to quality,"fileName" to name.take(255),"originalBytes" to source.length())
@@ -98,6 +160,9 @@ internal suspend fun prepare(context:Context,task:Upload,options:Obj?,dir:File,p
             info.put("action",mode)
             if(mode=="small") info.put("thresholdMb",options.optDouble("smallPhotoMb",2.0))
         } else {
+            require(mime!="image/gif" || singleFrameGif(source)) {
+                "不支持上传 GIF 动图或不完整的 GIF，请选择静态图片"
+            }
             val edge=if(quality=="low") 1600 else Int.MAX_VALUE
             val q=when(quality) { "low" -> 70; "medium" -> 80; else -> 90 }
             val motion=runCatching { inspectMotion(source) }
@@ -110,7 +175,7 @@ internal suspend fun prepare(context:Context,task:Upload,options:Obj?,dir:File,p
                     clip.pack(source,jpeg,packed)
                     dimensions { packed.inputStream() }
                     packed
-                }.getOrNull()
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                 else -> { dim.jpeg(source,jpeg,edge,q); jpeg }
             }
             when {

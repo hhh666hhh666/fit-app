@@ -3,7 +3,6 @@ package com.fitapp.nativeapp
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 internal data class WeighIn(val offset:Int,val kg:Double)
 internal data class OverviewMass(val points:List<WeighIn>,val change:Double?) {
@@ -58,7 +57,7 @@ internal fun lastMovement(block:Obj):LastMovement {
 
 internal fun sessionFooter(summary:Obj):String {
     val calories=if(summary.isNull("calories")) "—" else "${summary.str("calories")} 大卡"
-    val minutes=(summary.optInt("durationSec")/60.0).roundToInt().coerceAtLeast(1)
+    val minutes=workoutMinutes(summary.optInt("durationSec")).coerceAtLeast(1)
     return "消耗 $calories · $minutes 分钟"
 }
 

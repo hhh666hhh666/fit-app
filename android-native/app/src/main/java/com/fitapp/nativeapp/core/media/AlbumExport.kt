@@ -12,6 +12,8 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
 import kotlinx.coroutines.*
 import java.io.File
 import java.io.InputStream
@@ -113,7 +115,7 @@ private suspend fun FitApp.exportPhoto(request: AlbumExport, target: Uri?, activ
 }
 
 @Composable
-internal fun AlbumSave(app: FitApp, request: AlbumExport) {
+internal fun AlbumSave(app: FitApp, request: AlbumExport, stop: () -> Unit) {
     var confirming by remember { mutableStateOf(false) }
     var awaiting by remember { mutableStateOf<AlbumExport?>(null) }
     var writing by remember { mutableStateOf(false) }
@@ -139,8 +141,10 @@ internal fun AlbumSave(app: FitApp, request: AlbumExport) {
             else app.toast("没有可写入的文件")
         }
     }
-    Chip(if (writing) "保存中…" else "保存") {
-        if (awaiting == null && !writing) confirming = true
+    ViewerAction(if (writing) "保存中…" else "保存照片", Icons.Rounded.Download,
+        enabled = !writing && awaiting == null) {
+        stop()
+        confirming = true
     }
     if (confirming) Confirm("保存原件到设备？",
         "照片可能包含位置、拍摄信息和实况声音。设备副本可被有权限的其他应用读取。", { confirming = false }) {

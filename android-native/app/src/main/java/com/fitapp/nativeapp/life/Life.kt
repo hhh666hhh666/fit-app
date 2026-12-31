@@ -3,6 +3,10 @@ package com.fitapp.nativeapp
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -14,6 +18,7 @@ import android.app.TimePickerDialog
 import androidx.compose.ui.platform.LocalContext
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 
 internal val minuteFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:00")
 internal fun String.toMinute(): LocalDateTime =
@@ -21,9 +26,22 @@ internal fun String.toMinute(): LocalDateTime =
         .getOrElse { LocalDateTime.now().withSecond(0).withNano(0) }
 
 @Composable
-internal fun DayChip(day: LocalDate, onChange: (LocalDate) -> Unit) {
+private fun PickerChip(text: String, arrow: Boolean, open: () -> Unit) {
+    if (!arrow) {
+        Chip(text, onClick = open)
+        return
+    }
+    Row(Modifier.fitClick(PressStyle.Scale, onClick = open).clip(CircleShape).background(Tint)
+        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Num(text, size = 13)
+        FitIcon(Glyph.ChevronRight, Muted.copy(alpha = .78f), Modifier.padding(start = 3.dp).size(13.dp))
+    }
+}
+
+@Composable
+internal fun DayChip(day: LocalDate, arrow: Boolean = false, onChange: (LocalDate) -> Unit) {
     val ctx = LocalContext.current
-    Chip(day.toString()) {
+    PickerChip(day.toString(), arrow) {
         DatePickerDialog(ctx, { _, y, m, d -> onChange(LocalDate.of(y, m + 1, d)) },
             day.year, day.monthValue - 1, day.dayOfMonth).apply {
             datePicker.maxDate = System.currentTimeMillis()
@@ -32,11 +50,11 @@ internal fun DayChip(day: LocalDate, onChange: (LocalDate) -> Unit) {
 }
 
 @Composable
-internal fun DateLine(at: LocalDateTime, change: (LocalDateTime) -> Unit) {
+internal fun DateLine(at: LocalDateTime, arrows: Boolean = false, change: (LocalDateTime) -> Unit) {
     val ctx = LocalContext.current
     Line {
-        DayChip(at.toLocalDate()) { change(it.atTime(at.toLocalTime())) }
-        Chip(at.toLocalTime().toString().take(5)) {
+        DayChip(at.toLocalDate(), arrows) { change(it.atTime(at.toLocalTime())) }
+        PickerChip(at.toLocalTime().toString().take(5), arrows) {
             TimePickerDialog(ctx, { _, h, m -> change(at.toLocalDate().atTime(h, m)) },
                 at.hour, at.minute, true).show()
         }
@@ -49,36 +67,110 @@ internal fun LifeOptions(content: @Composable RowScope.() -> Unit) {
         modifier = Modifier.horizontalScroll(rememberScrollState()), content = content)
 }
 
+@Composable
+internal fun LifeLoading() {
+    LoadingListSection()
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(Modifier.size(18.dp), color = Muted, strokeWidth = 2.dp)
+    }
+}
+
 /** Keep the last page visible during refresh but never after switching users or filters. */
 @Composable
 internal fun <T : Any> LoadLife(
-    app: FitApp, key: Any, request: suspend () -> T, show: @Composable (T) -> Unit
+    app: FitApp, key: Any, request: suspend () -> T, retryLabel: String = "重试", show: @Composable (T) -> Unit
 ) {
-    var value by remember(app.userId, key) { mutableStateOf<T?>(null) }
-    var error by remember(app.userId, key) { mutableStateOf<String?>(null) }
-    var retry by remember { mutableIntStateOf(0) }
-    val revision = app.revision
     val owner = app.userId
-    LaunchedEffect(owner, key, revision, retry) {
+    val epoch = app.epoch
+    val revision = app.revision
+    var value by remember(owner, epoch, key) { mutableStateOf<T?>(null) }
+    var error by remember(owner, epoch, key) { mutableStateOf<String?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(owner, epoch, key, revision, retry) {
         error = null
         try {
             val response = request()
-            if (app.userId == owner && revision == app.revision) value = response
+            ensureActive()
+            if (app.userId == owner && app.epoch == epoch && revision == app.revision) value = response
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            ensureActive()
+            if (app.userId != owner || app.epoch != epoch || revision != app.revision) return@LaunchedEffect
             error = (e as? ApiError)?.message ?: "暂时无法读取，请重试"
         }
     }
     error?.let {
         Line {
             Label(it, Modifier.weight(1f), color = Danger)
-            Chip("重试") { retry++ }
+            Chip(retryLabel) { retry++ }
         }
     }
-    value?.let { show(it) } ?: if (error == null) {
-        LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Wash)
-    } else Unit
+    if (value == null && error == null) LifeLoading()
+    value?.let { show(it) }
+}
+
+/** Restore the loaded window after returning from details. Failed appends retain previous rows. */
+@Composable
+internal fun PagedRecords(
+    app: FitApp, filter: Any, size: Int, fetch: suspend (Int) -> List<Obj>,
+    onRefreshFailure: () -> Unit = {},
+    onWindowLoaded: (hasMore: Boolean) -> Unit = {},
+    content: @Composable (List<Obj>) -> Unit
+) {
+    val owner = app.userId
+    val epoch = app.epoch
+    val revision = app.revision
+    var requested by rememberSaveable(owner, epoch, filter) { mutableIntStateOf(1) }
+    var rows by remember(owner, epoch, filter) { mutableStateOf<List<Obj>?>(null) }
+    var loaded by remember(owner, epoch, filter, revision) { mutableIntStateOf(0) }
+    var more by remember(owner, epoch, filter) { mutableStateOf(false) }
+    var error by remember(owner, epoch, filter, revision) { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    val loading = loaded < requested && !error
+    val refreshing = loading && loaded == 0 && rows != null
+    if (refreshing) LoadingListSection()
+    LaunchedEffect(owner, epoch, filter, revision, requested, retry) {
+        error = false
+        try {
+            var result = if (loaded == 0) emptyList() else rows.orEmpty()
+            var hasNext = if (loaded < requested) true else more
+            var page = loaded
+            while (page < requested && hasNext) {
+                val batch = fetch(page * size)
+                ensureActive()
+                if (owner != app.userId || epoch != app.epoch || revision != app.revision) return@LaunchedEffect
+                result = (result + batch.take(size)).distinctBy { it.getLong("id") }
+                hasNext = batch.size > size
+                page++
+            }
+            rows = result
+            more = hasNext
+            loaded = page
+            onWindowLoaded(hasNext)
+            if (!hasNext && page < requested) requested = page
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ensureActive()
+            if (owner != app.userId || epoch != app.epoch || revision != app.revision) return@LaunchedEffect
+            // A failed append leaves the current revision intact. A failed reload may
+            // otherwise expose deleted records and keep their batch actions enabled.
+            if (loaded == 0) {
+                rows = null
+                more = false
+                onRefreshFailure()
+            }
+            error = true
+        }
+    }
+    rows?.let { content(it) }
+    when {
+        error -> Chip("加载失败，点此重试") { retry++ }
+        // A pull already has an indicator. Keep the current footer until the whole window arrives.
+        loading && !refreshing -> LifeLoading()
+        more -> LoadMoreAtBottom { if (requested == loaded && more) requested++ }
+    }
 }
 
 @Composable
@@ -92,16 +184,30 @@ internal fun Pages(index: Int, more: Boolean, jump: (Int) -> Unit) {
 }
 
 @Composable
-internal fun SaveAction(app: FitApp, title: String = "保存", enabled: Boolean = true, save: suspend () -> Unit) {
-    var busy by remember { mutableStateOf(false) }
-    Action(if (busy) "处理中…" else title, Modifier.fillMaxWidth(), enabled && !busy) {
-        if (!busy) {
+internal fun SaveAction(
+    app: FitApp, title: String = "保存", enabled: Boolean = true,
+    inHeader: Boolean = false, save: suspend () -> Unit
+) {
+    SaveAction(app::run, remember { mutableStateOf(false) }, title, enabled, inHeader, save)
+}
+
+@Composable
+internal fun SaveAction(
+    runSave: (suspend () -> Unit) -> Unit, saving: MutableState<Boolean>,
+    title: String, enabled: Boolean, inHeader: Boolean, save: suspend () -> Unit
+) {
+    var busy by saving
+    val text = if (busy) "处理中…" else title
+    val submit: () -> Unit = {
+        if (enabled && !busy) {
             busy = true
-            app.run {
+            runSave {
                 try { save() } finally { busy = false }
             }
         }
     }
+    if (inHeader) CompactAction(text, icon = Icons.Rounded.Check, enabled = enabled && !busy, onClick = submit)
+    else Action(text, Modifier.fillMaxWidth(), enabled && !busy, onClick = submit)
 }
 
 @Composable

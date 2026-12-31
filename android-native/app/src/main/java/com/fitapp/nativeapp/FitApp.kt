@@ -56,6 +56,9 @@ class FitApp(val context:Context) {
         private set
     var revision by mutableIntStateOf(0)
         private set
+    internal var pullRevision by mutableIntStateOf(-1)
+        private set
+    private var pullReads: MutableIntState? = null
     var day by mutableStateOf(LocalDate.now())
         private set
     var report by mutableStateOf<String?>(null)
@@ -67,6 +70,10 @@ class FitApp(val context:Context) {
     internal val sheetHosts=mutableStateListOf<Any>()
     val uploads=mutableStateListOf<Upload>()
     internal val crops=mutableMapOf<String,Obj>()
+    internal var bodyUpdates = BodyRecordUpdates()
+        private set
+    internal var foodUpdates = FoodUpdates(::get, ::put)
+        private set
     private val prefs=mutableStateMapOf<String,String>()
     private val writes=Mutex()
     private val cache=mutableMapOf<String,Any?>()
@@ -125,9 +132,13 @@ class FitApp(val context:Context) {
     }
     private fun reset() {
         epoch++
+        pullRevision = -1
+        pullReads = null
         scope.cancel()
         scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         clearDiaryMemory()
+        bodyUpdates = BodyRecordUpdates()
+        foodUpdates = FoodUpdates(::get, ::put)
         sheetHosts.clear()
         uploads.clear()
         crops.clear()
@@ -163,6 +174,26 @@ class FitApp(val context:Context) {
         val account=owner
         scope.launch { writes.withLock { records.expire(account) } }
     }
+    // Only user-initiated refreshes may retain the previous read-only snapshot.
+    // Writes and changes of account must never re-use it.
+    internal suspend fun refreshFromPull() {
+        val reads = mutableIntStateOf(0)
+        pullReads = reads
+        refresh()
+        val version = revision
+        pullRevision = version
+        try {
+            // Give the new composition and dependent loaders time to register.
+            withFrameNanos { }
+            do {
+                withFrameNanos { }
+                snapshotFlow { version != revision || reads.intValue == 0 }.first { it }
+                withFrameNanos { }
+            } while (version == revision && reads.intValue != 0)
+        } finally {
+            if (pullReads === reads) pullReads = null
+        }
+    }
     fun pref(key:String,default:String="")=prefs["$owner/$key"] ?: default
     fun setPref(key:String,value:String) {
         val name="$owner/$key"
@@ -193,6 +224,14 @@ class FitApp(val context:Context) {
         currentCoroutineContext().ensureActive()
         return records.load(owner,key)
     }
+    internal suspend fun storedDiaryPhotoIds():Set<Long> {
+        val account=owner
+        val issued=epoch
+        val snapshots=writes.withLock { records.diaryDrafts(account) }
+        val ids=withContext(Dispatchers.Default) { draftPhotoIds(snapshots) }
+        if(issued!=epoch || account!=owner) throw CancellationException()
+        return ids
+    }
     fun toast(message:String) {
         if(message.isNotBlank()) Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
     }
@@ -222,7 +261,7 @@ class FitApp(val context:Context) {
     }
     fun back() { if(stack.size>1) stack.removeAt(stack.lastIndex) else home() }
 
-    private suspend fun <T> checked(op:String, block:suspend (String)->T):T {
+    private suspend fun <T> checked(op:String, kind:RequestKind, block:suspend (String)->T):T {
         currentCoroutineContext().ensureActive()
         val issued=epoch
         return try {
@@ -231,9 +270,10 @@ class FitApp(val context:Context) {
             result
         } catch (e:IOException) {
             if(epoch!=issued) throw CancellationException()
-            val err=e as? ApiError ?: ApiError(-1,"网络异常，写入结果未确认，请先刷新核对")
+            currentCoroutineContext().ensureActive()
+            val err=kind.failure(e)
             if(err.code==401 && userId!=0L) { logout(); toast("登录已失效，请重新登录") }
-            else if(err.code==-1 && op.isNotEmpty()) report=diagnosticSummary(op)
+            else if(kind==RequestKind.WRITE && err.code==-1 && op.isNotEmpty()) report=diagnosticSummary(op)
             throw err
         }
     }
@@ -242,6 +282,12 @@ class FitApp(val context:Context) {
     internal suspend fun actionSettings() = request("GET","/settings") as Obj
 
     suspend fun get(path:String):Any? {
+        val reads = pullReads?.takeIf { revision == pullRevision } ?: return read(path)
+        reads.intValue++
+        return try { read(path) } finally { reads.intValue-- }
+    }
+
+    private suspend fun read(path:String):Any? {
         if(path !in cachedRoutes) return request("GET",path)
         val key="cache:${BuildConfig.VERSION_CODE}:$day:$path"
         if (cache.containsKey(key)) return cache[key]
@@ -275,7 +321,7 @@ class FitApp(val context:Context) {
     suspend fun put(path:String,body:Obj=json()):Any? = request("PUT",path,body.asBody())
     suspend fun delete(path:String):Any? = request("DELETE",path)
     internal suspend fun request(method:String,path:String,body:RequestBody?=null,op:String=if(path.startsWith("/auth/") || path=="/agent/docs") "" else operationId()):Any? {
-        val result=checked(op) { transport.execute(it,method,path,body,op) }
+        val result=checked(op,RequestKind.forRequest(method,path)) { transport.execute(it,method,path,body,op) }
         if(invalidatesSnapshots(method,path)) {
             if(path.startsWith("/account/avatars") || path.startsWith("/trash")) {
                 setPref("avatarVersion",operationId())
@@ -287,17 +333,21 @@ class FitApp(val context:Context) {
 
     internal val mediaDir get()=File(context.cacheDir,"media/$origin/$userId")
     private val imageLocks=Array(16){Mutex()}
-    internal suspend fun picture(path:String):File {
+    internal suspend fun picture(path:String,validateCached:(suspend ()->Unit)?=null):File {
         val name=fingerprint(path)
         val target=File(mediaDir,name)
         val issued=epoch
         return imageLocks[name.first().code%imageLocks.size].withLock {
             if(issued!=epoch) throw CancellationException()
-            if(target.isFile && target.length()>0) return@withLock target
+            if(target.isFile && target.length()>0) {
+                validateCached?.invoke()
+                if(issued!=epoch) throw CancellationException()
+                return@withLock target
+            }
             target.parentFile!!.mkdirs()
             val temp=File.createTempFile("load",".part",target.parentFile)
             try {
-                checked(operationId()) { transport.download(it,path,temp) }
+                checked("",RequestKind.PICTURE) { transport.download(it,path,temp) }
                 check(temp.renameTo(target)) { "无法保存图片缓存" }
                 target
             } finally { temp.delete() }

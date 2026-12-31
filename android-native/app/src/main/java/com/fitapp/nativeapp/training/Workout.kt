@@ -8,6 +8,8 @@ internal val muscleNames = linkedMapOf(
     "arm" to "手臂", "core" to "核心", "cardio" to "有氧"
 )
 
+internal fun workoutMinutes(seconds: Int) = (seconds / 60.0).roundToInt()
+
 internal fun workoutClock(seconds: Int): String = if (seconds >= 3600)
     String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
 else String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
@@ -15,6 +17,9 @@ else String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
 internal fun workoutDate(raw: String) = raw.replace('T', ' ').take(16)
 internal fun volumeText(amount: Double) = String.format(Locale.US, "%,.0f", amount)
 internal fun cycleLabel(number: Int?) = number?.let { ('A' + it - 1).toString() }.orEmpty()
+
+// Normalize server numbers only. A draft may intentionally end in a decimal point or zero.
+private fun String.apiWeight() = if (matches(Regex("""\d+\.0+"""))) substringBefore('.') else this
 
 internal data class Lift(
     val weight: String = "", val reps: String = "", val floors: String = "",
@@ -68,7 +73,7 @@ internal data class Lift(
     companion object {
         fun read(o: Obj) = Lift(o.str("w"), o.str("r"), o.str("f"), o.getBoolean("done"),
             o.str("doneAt").toLongOrNull(), o.str("dur").toIntOrNull())
-        fun fromApi(o: Obj, done: Boolean = false) = Lift(o.str("weight"), o.str("reps"),
+        fun fromApi(o: Obj, done: Boolean = false) = Lift(o.str("weight").apiWeight(), o.str("reps"),
             o.str("floors"), done, seconds = o.str("durationSec").toIntOrNull(), pr = o.optBoolean("pr"))
     }
 }
@@ -118,7 +123,7 @@ internal data class Move(
             o.str("circuitNo").toIntOrNull(),
             o.arr("sets").objects().map {
                 Lift.fromApi(it).copy(
-                    weight = it.str("weight", o.str("targetWeight")),
+                    weight = it.str("weight", o.str("targetWeight")).apiWeight(),
                     reps = it.str("reps", o.str("targetReps"))
                 )
             },
@@ -141,6 +146,16 @@ internal data class Move(
                 targetReps = o.str("targetReps").toIntOrNull(), targetWeight = o.str("targetWeight").toDoubleOrNull()
             ).also { require(it.sets.isNotEmpty() && (it.circuit == null || it.circuit in 1..9)) }
         }
+    }
+}
+
+/** 撤销只插回删除的输入，不覆盖用户在其他组上继续录入的内容。 */
+internal data class RemovedSet(val index: Int, val lift: Lift, val completedBefore: Int) {
+    fun restore(move: Move): Move {
+        // 回收站可能恢复出非连续完成的组，未经操作时应精确还原原来的顺序。
+        val afterDone = if (move.completed > completedBefore) move.sets.indexOfLast { it.done } + 1 else 0
+        val position = index.coerceIn(afterDone, move.sets.size)
+        return move.copy(sets = move.sets.toMutableList().apply { add(position, lift) })
     }
 }
 
@@ -183,13 +198,30 @@ internal data class Workout(
     fun seconds(now: Long) = (elapsed(startedAt, now) / 1000).toInt()
 
     // 轮次优先，再按动作出现顺序。组数少的动作在后续轮次自动跳过。
-    fun next(index: Int = current): Pair<Int, Int>? {
+    private fun pending(index: Int): Sequence<Pair<Int, Int>> = sequence {
         val no = blocks[index].circuit
         val group = blocks.indices.filter { i -> i == index || no != null && blocks[i].circuit == no }
         for (round in 0 until group.maxOf { blocks[it].sets.size }) {
-            for (i in group) if (blocks[i].sets.getOrNull(round)?.done == false) return i to round
+            for (i in group) if (blocks[i].sets.getOrNull(round)?.done == false) yield(i to round)
         }
-        return null
+    }
+
+    val allSetsDone get() = doneCount > 0 && blocks.all { it.sets.all(Lift::done) }
+
+    fun next(index: Int = current): Pair<Int, Int>? = pending(index).firstOrNull()
+
+    fun circuitHint(index: Int = current): String? {
+        val move = blocks[index]
+        val number = move.circuit ?: return null
+        val prefix = "循环 ${cycleLabel(number)} · "
+        val remaining = pending(index).take(2).toList()
+        fun describe(step: Pair<Int, Int>) = "${blocks[step.first].name} 第 ${step.second + 1} 组"
+        val first = remaining.firstOrNull()
+        if (first != null && first.first != index) return prefix + "轮到 ${describe(first)}"
+        val rounds = blocks.filter { it.circuit == number }.maxOf { it.sets.size }
+        val round = first?.let { it.second + 1 } ?: move.sets.size
+        val tail = remaining.getOrNull(1)?.let { "下一组 ${describe(it)}" } ?: "循环已走完"
+        return prefix + "第 $round/$rounds 轮 · $tail"
     }
 
     fun replace(move: Move) = copy(blocks = blocks.changing(current, move))
