@@ -49,14 +49,20 @@ public class JwtUtil {
     private static final String CLAIM_TOKEN_VERSION = "tv";
 
     /** 解析结果：用户 id ＋ 签发时的令牌版本（老令牌没有版本，按 0）。 */
-    public record TokenClaims(Long userId, int tokenVersion) {
+    public record TokenClaims(Long userId, int tokenVersion, String updateEpoch, long expiresAtMillis) {
     }
 
     public String generateToken(Long userId, Integer tokenVersion) {
+        return generateToken(userId, tokenVersion, null);
+    }
+
+    /** 只有密码登录能附加更新认证代次。注册、改密换发继续调用两参数方法。 */
+    public String generateToken(Long userId, Integer tokenVersion, String updateEpoch) {
         Date now = new Date();
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim(CLAIM_TOKEN_VERSION, tokenVersion == null ? 0 : tokenVersion)
+                .claim("updateEpoch", updateEpoch)
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + expireMillis))
                 .signWith(key)
@@ -78,7 +84,9 @@ public class JwtUtil {
                     .parseSignedClaims(token)
                     .getPayload();
             Number tv = claims.get(CLAIM_TOKEN_VERSION, Number.class);
-            return new TokenClaims(Long.valueOf(claims.getSubject()), tv == null ? 0 : tv.intValue());
+            return new TokenClaims(Long.valueOf(claims.getSubject()), tv == null ? 0 : tv.intValue(),
+                    claims.get("updateEpoch") instanceof String epoch ? epoch : null,
+                    claims.getExpiration() == null ? 0 : claims.getExpiration().getTime());
         } catch (JwtException | IllegalArgumentException e) {
             log.debug("JWT_REJECTED");
             return null;

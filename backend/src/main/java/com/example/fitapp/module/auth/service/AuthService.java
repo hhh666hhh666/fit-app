@@ -6,6 +6,7 @@ import com.example.fitapp.common.ResultCode;
 import com.example.fitapp.module.auth.dto.LoginDTO;
 import com.example.fitapp.module.auth.dto.RegisterDTO;
 import com.example.fitapp.module.auth.vo.LoginVO;
+import com.example.fitapp.module.nativeupdate.UpdateChannel;
 import com.example.fitapp.module.user.entity.User;
 import com.example.fitapp.module.user.mapper.UserMapper;
 import com.example.fitapp.security.JwtUtil;
@@ -24,6 +25,7 @@ public class AuthService {
 
     private final UserMapper userMapper;
     private final JwtUtil jwtUtil;
+    private final UpdateChannel updates;
 
     /** 注册：用户名唯一；注册成功即登录（直接发 token）。 */
     public LoginVO register(RegisterDTO dto) {
@@ -41,13 +43,17 @@ public class AuthService {
 
     /** 登录：用户名＋密码校验，通过后签发 JWT。 */
     public LoginVO login(LoginDTO dto) {
+        String epoch = updates.loginEpoch();
         User user = userMapper.selectOne(
                 Wrappers.<User>lambdaQuery().eq(User::getUsername, dto.getUsername().trim()));
         // 用户不存在与密码错误返回同一句提示，不泄露用户名是否存在
         if (user == null || !ENCODER.matches(dto.getPassword(), user.getPasswordHash())) {
             throw new BusinessException(ResultCode.BUSINESS_ERROR, "用户名或密码不正确");
         }
-        return toLoginVO(user);
+        // 验密期间暂停或恢复，仍可登录业务，旧请求绝不能签发新代次。
+        if (epoch == null || !epoch.equals(updates.loginEpoch())) return toLoginVO(user);
+        return new LoginVO(jwtUtil.generateToken(user.getId(), user.getTokenVersion(), epoch),
+                user.getId(), user.getUsername());
     }
 
     private LoginVO toLoginVO(User user) {

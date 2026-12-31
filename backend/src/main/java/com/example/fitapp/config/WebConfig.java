@@ -69,6 +69,20 @@ public class WebConfig implements WebMvcConfigurer {
     }
 
     @Bean
+    FilterRegistrationBean<jakarta.servlet.Filter> nativeUpdateHeaders() {
+        // 在跨域、IP 限制及 JWT 校验之前写头，拒绝响应也不能进入共享缓存。
+        var bean = new FilterRegistrationBean<jakarta.servlet.Filter>((request, response, chain) -> {
+            var http = (jakarta.servlet.http.HttpServletResponse) response;
+            http.setHeader("Cache-Control", "private, no-store");
+            http.setHeader("X-Content-Type-Options", "nosniff");
+            chain.doFilter(request, response);
+        });
+        bean.addUrlPatterns("/api/native-updates/*");
+        bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 5);
+        return bean;
+    }
+
+    @Bean
     FilterRegistrationBean<CorsFilter> apiCorsFilter() {
         String[] origins = allowedOrigins == null ? new String[0]
                 : Arrays.stream(allowedOrigins.split(","))

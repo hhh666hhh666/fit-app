@@ -1,0 +1,20 @@
+# Only merge with a disposable fit-app-server service. No private, staging or approval directories.
+services:
+  fit-app-server:
+    volumes:
+      - type: bind
+        source: ${FIT_TEST_UPDATE_PUBLIC:?需要隔离校验器的 public 目录}
+        target: /data/native-updates
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      SPRING_FLYWAY_ENABLED: "false"
+      FITAPP_LOGS_MIGRATE: "false"
+      FIT_NATIVE_UPDATES_ENABLED: "true"
+      FIT_NATIVE_UPDATES_DIR: /data/native-updates
+      FIT_NATIVE_UPDATES_APPLICATION_ID: com.fitapp.nativeapp.updateTest
+      FIT_NATIVE_UPDATES_API_ORIGIN: ${FIT_TEST_UPDATE_ORIGIN:?需要演练 HTTPS 源}
+      FIT_NATIVE_UPDATES_TRUST_EPOCH: "1"
+      FIT_NATIVE_UPDATES_SIGNER_SHA256: ${FIT_TEST_UPDATE_SIGNER:?需要演练证书指纹}
+      FIT_NATIVE_UPDATES_PUBLIC_KEYS: ${FIT_TEST_UPDATE_KEYS:?需要演练清单公钥和备用公钥}
