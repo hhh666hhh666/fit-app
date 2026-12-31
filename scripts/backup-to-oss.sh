@@ -57,6 +57,7 @@ finish_sync() {
   local status=$?
   trap - EXIT
   unlock_dump || status=1
+  unlock_batch || status=1
   if [[ -n $inflight ]]; then
     echo "在途结果未确认，禁止重传。请核查本机原件、异地对象及其历史版本：$inflight" >&2
     status=1
@@ -73,6 +74,8 @@ trap 'exit 129' HUP
 # 整批先验。记下原件和回执的文件身份，轮换后同名文件须等下一批重新核验。
 declare -A identities digests
 shopt -s nullglob
+lock_batch "$db_dir"
+batch_ready "$db_dir"
 business_ready=0
 for dump in "$db_dir"/*.sql.gz; do
   name=${dump##*/}
@@ -115,6 +118,7 @@ still_eligible() {
 for file in "$stage"/*.sql.gz; do
   name=${file##*/}
   dump="$db_dir/$name"
+  batch_ready "$db_dir"
   lock_dump "$dump"
   [[ ! -e $dump.inflight && ! -L $dump.inflight ]] && still_eligible ||
     { echo "待传备份已失去同步资格，停止上传：$name" >&2; exit 1; }
@@ -132,6 +136,7 @@ for file in "$stage"/*.sql.gz; do
   inflight=
   unlock_dump
 done
+unlock_batch
 shopt -u nullglob
 sync_dir "$SERVER_ROOT/uploads" "$PREFIX/uploads"
 

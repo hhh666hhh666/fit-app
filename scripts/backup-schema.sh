@@ -45,6 +45,37 @@ check_receipt() {
   [[ $value == "$digest" ]]
 }
 
+# 业务库与系统库共用目录。轮换与数据库同步整批互斥，争用时立即返回。
+# 不占用逐份锁等待网络，仍可发布新成品、复验和撤销资格。
+batch_lock=
+lock_batch() {
+  local dir=$1
+  [[ -z $batch_lock && -d $dir && -r $dir && -x $dir && ! -L $dir ]] || return 1
+  if ! (umask 077; mkdir -- "$dir/.backup-batch.lock" 2>/dev/null); then
+    echo '备份目录正忙或有遗留批次锁，本次不轮换或启动新批次，请核查运行状态' >&2
+    return 1
+  fi
+  batch_lock=$dir/.backup-batch.lock
+}
+
+unlock_batch() {
+  [[ -n $batch_lock ]] || return 0
+  rmdir -- "$batch_lock" || return 1
+  batch_lock=
+}
+
+# 只在持有批次锁且本批没有在途文件时检查。原件移走也不能隐藏未决记录。
+batch_ready() {
+  local dir=$1 mark
+  [[ $batch_lock == "$dir/.backup-batch.lock" && -d $batch_lock && ! -L $batch_lock &&
+     -r $dir && -x $dir ]] || return 1
+  for mark in "$dir"/*.inflight "$dir"/*.sql.gz.lock; do
+    [[ -e $mark || -L $mark ]] || continue
+    echo "存在未核清的上传或成品锁，暂停同步与轮换，请核查：${mark##*/}" >&2
+    return 1
+  done
+}
+
 # 发布先占用本次文件名再签出回执。已有文件、孤立回执或尚待核对的上传均不得覆盖。
 publish_once() (
   local tmp=$1 out=$2 digest=$3
@@ -77,23 +108,24 @@ rotate_one() (
   local old=$1
   lock_dump "$old" || exit 1
   trap unlock_dump EXIT
+  [[ ! -e $old.inflight && ! -L $old.inflight ]] || exit 1
   rm -f -- "$old.verified" || exit 1
-  if [[ -e $old.inflight || -L $old.inflight ]]; then
-    echo "轮换已撤回回执，保留在途原件，请核对异地副本：${old##*/}" >&2
-    exit 1
-  fi
   rm -f -- "$old"
 )
 
-rotate_dumps() {
-  local prefix=$1 keep=$2 old
-  [[ $keep =~ ^[1-9][0-9]*$ ]] || return 1
+rotate_dumps() (
+  local prefix=$1 keep=$2 old dir
+  [[ $keep =~ ^[1-9][0-9]*$ ]] || exit 1
+  dir=$(dirname -- "$prefix") || exit 1
+  lock_batch "$dir" || exit 1
+  trap 'unlock_batch || exit 1' EXIT
+  batch_ready "$dir" || exit 1
   ls -1t -- "$prefix"-????????-??????.sql.gz | tail -n +"$((keep + 1))" |
     while IFS= read -r old; do
-      [[ $old == "$prefix"-* && ${old#"$prefix"-} =~ ^[0-9]{8}-[0-9]{6}\.sql\.gz$ ]] || return 1
-      rotate_one "$old" || return 1
+      [[ $old == "$prefix"-* && ${old#"$prefix"-} =~ ^[0-9]{8}-[0-9]{6}\.sql\.gz$ ]] || exit 1
+      rotate_one "$old" || exit 1
     done
-}
+)
 
 # 业务和系统备份仅接受受控 mysqldump 输出。额外拒绝常见的 INSERT / REPLACE 等行数据；
 # 对含邀请表的转储还必须实际恢复、比对结构并检查零行。

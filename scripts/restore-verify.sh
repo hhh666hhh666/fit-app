@@ -46,8 +46,34 @@ require_zero() {
 }
 
 created=0
+interrupted=0
+receipt_state=pending
+# 锁目录本身就是阻断标记。先登记未决，再移走原回执。任一步结果不明都保留现场。
+settle_receipt() {
+  local status=$1 checksum
+  (( interrupted == 0 )) || return 1
+  [[ ! -e $DUMP.verified && ! -L $DUMP.verified ]] || return 1
+  case $receipt_state in
+    withdrawn)
+      [[ -f $dump_lock/receipt && ! -L $dump_lock/receipt ]] || return 1
+      if (( status == 0 )); then
+        checksum=$(sha256sum < "$DUMP") || return 1
+        check_receipt "$dump_lock/receipt" "${checksum%% *}" || return 1
+        mv -T -- "$dump_lock/receipt" "$DUMP.verified" || return 1
+        check_receipt "$DUMP.verified" "${checksum%% *}" || return 1
+      else
+        rm -- "$dump_lock/receipt" || return 1
+        echo "已撤下同步回执，请核查在途传输及异地副本：${DUMP##*/}" >&2
+      fi ;;
+    absent) ;; # 旧备份没有回执，禁止补发。
+    *) return 1 ;;
+  esac
+  rm -- "$dump_lock/verifying" || return 1
+  unlock_dump
+}
+
 finish_verify() {
-  local status=$? checksum
+  local status=$?
   trap - EXIT
   if (( created )); then
     if ! MY -e "DROP DATABASE IF EXISTS \`$VERIFY_DB\`;" >/dev/null 2>&1 ||
@@ -56,26 +82,17 @@ finish_verify() {
       status=1
     fi
   fi
-  if [[ -n $dump_lock ]]; then
-    if [[ -f $dump_lock/receipt ]]; then
-      if (( status == 0 )); then
-        checksum=$(sha256sum < "$DUMP") && check_receipt "$dump_lock/receipt" "${checksum%% *}" &&
-          mv -T -- "$dump_lock/receipt" "$DUMP.verified" || status=1
-      fi
-      if (( status != 0 )); then
-        rm -f -- "$dump_lock/receipt"
-        echo "已撤下同步回执，请核查在途传输及异地副本：${DUMP##*/}" >&2
-      fi
-    fi
-    unlock_dump || status=1
+  if [[ -n $dump_lock ]] && ! settle_receipt "$status"; then
+    echo "复验未决，保留成品锁并暂停同步与轮换，请人工核对原件及回执：${DUMP##*/}" >&2
+    status=1
   fi
   if (( status == 0 )); then echo "✅ 恢复演练通过：这份备份可以恢复成可用的库"; fi
   exit "$status"
 }
 trap finish_verify EXIT
-trap 'exit 143' TERM
-trap 'exit 130' INT
-trap 'exit 129' HUP
+trap 'interrupted=1; exit 143' TERM
+trap 'interrupted=1; exit 130' INT
+trap 'interrupted=1; exit 129' HUP
 
 # 按实际父目录识别受控成品，包括裸文件名、相对路径和带 ./ 的路径。
 # 同一份文件复验期间先收回回执，成功且字节仍匹配才原样归还。旧备份不补回执。
@@ -83,10 +100,15 @@ parent=$(dirname -- "$DUMP")
 if [[ $parent -ef $BACKUP_DIR && ${DUMP##*/} =~ ^[a-zA-Z0-9_]+-[0-9]{8}-[0-9]{6}\.sql\.gz$ ]]; then
   DUMP="$BACKUP_DIR/${DUMP##*/}"
   lock_dump "$DUMP"
+  printf '%s\n' pending > "$dump_lock/verifying"
   [[ -f $DUMP && ! -L $DUMP && ! -L $DUMP.verified ]] || exit 1
   if [[ -e $DUMP.verified ]]; then
     [[ -f $DUMP.verified ]] || exit 1
     mv -T -- "$DUMP.verified" "$dump_lock/receipt"
+    [[ ! -e $DUMP.verified && ! -L $DUMP.verified && -f $dump_lock/receipt && ! -L $dump_lock/receipt ]] || exit 1
+    receipt_state=withdrawn
+  else
+    receipt_state=absent
   fi
 fi
 ROOT_PW=$(sed -n 's/^MYSQL_ROOT_PASSWORD=//p' "$ENV_FILE" | head -1)
