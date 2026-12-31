@@ -76,6 +76,8 @@ npm run build
 
 要单独复测双层代理，在已缓存 `python:3.12-slim` 和 `nginx:1.30-alpine` 的本机 Docker 环境运行 [`python3 -B scripts/test-log-proxy.py`](../../scripts/test-log-proxy.py)。脚本使用三个共享回环的断网容器，不发布端口。测试会缩小两层请求体限额及超时，用模拟后端产生 502 和 504，并用对照站点验证容器输出和 syslog 接收正常。该测试不读取宿主站点配置。
 
+其中 12 次请求专测原生更新。清单和 APK 下载都要检查两层各自产生的 502、504，核对 JSON、禁止缓存和禁止嗅探响应头。另查上游 429 的 `Retry-After`、上游 502 和 504 的原始正文，以及 APK 断流后收到的字节。对照站点以外的请求标记不得进入日志。
+
 后端 `StartupDiagnosticsTest` 在独立 JVM 中触发两种启动故障，检查安全原因码、失败退出和合成标记排除。部署前按 [RFC 0002 第 7 节](../rfc/0002-logging.md) 分别记录容器、双层代理、真实浏览器、Android WebView 和资源对照测试的结果。
 
 本次日志首期发布采用 MuMu 模拟器中独立 APK 的 Android WebView 测试结果，实体手机差异留待日常使用观察。A7 采用 Docker 限额下的三轮开关对照，保留原性能预算。同规格整机未实测，启用后继续观察内存和磁盘竞争。详见[验收记录](../todo/archive/2026-12-13-TODO-日志首期验收.md)。
