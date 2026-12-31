@@ -57,6 +57,7 @@ finish_sync() {
   local status=$?
   trap - EXIT
   unlock_dump || status=1
+  unlock_transition || status=1
   unlock_batch || status=1
   if [[ -n $inflight ]]; then
     echo "在途结果未确认，禁止重传。请核查本机原件、异地对象及其历史版本：$inflight" >&2
@@ -75,7 +76,8 @@ trap 'exit 129' HUP
 declare -A identities digests
 shopt -s nullglob
 lock_batch "$db_dir"
-batch_ready "$db_dir"
+begin_batch_step "$db_dir"
+unlock_transition
 business_ready=0
 for dump in "$db_dir"/*.sql.gz; do
   name=${dump##*/}
@@ -118,17 +120,18 @@ still_eligible() {
 for file in "$stage"/*.sql.gz; do
   name=${file##*/}
   dump="$db_dir/$name"
-  batch_ready "$db_dir"
+  started=$(date -u +%FT%TZ)
+  begin_batch_step "$db_dir"
   lock_dump "$dump"
   [[ ! -e $dump.inflight && ! -L $dump.inflight ]] && still_eligible ||
     { echo "待传备份已失去同步资格，停止上传：$name" >&2; exit 1; }
-  started=$(date -u +%FT%TZ)
   (set -C; printf '%s %s\n' "$started" "${digests[$name]}" > "$dump.inflight")
   inflight=$name
   echo "数据库备份进入在途状态：$name" >&2
   "$OSSUTIL" cp -u "$file" "oss://$OSS_BUCKET/$PREFIX/db/$name" >/dev/null &
   upload_pid=$!
   unlock_dump
+  unlock_transition
   wait "$upload_pid"
   lock_dump "$dump"
   [[ -f $dump.inflight && ! -L $dump.inflight ]] && still_eligible || exit 1

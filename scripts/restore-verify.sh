@@ -75,6 +75,7 @@ settle_receipt() {
 finish_verify() {
   local status=$?
   trap - EXIT
+  unlock_transition || status=1
   if (( created )); then
     if ! MY -e "DROP DATABASE IF EXISTS \`$VERIFY_DB\`;" >/dev/null 2>&1 ||
        ! require_zero -BN -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$VERIFY_DB'"; then
@@ -99,8 +100,11 @@ trap 'interrupted=1; exit 129' HUP
 parent=$(dirname -- "$DUMP")
 if [[ $parent -ef $BACKUP_DIR && ${DUMP##*/} =~ ^[a-zA-Z0-9_]+-[0-9]{8}-[0-9]{6}\.sql\.gz$ ]]; then
   DUMP="$BACKUP_DIR/${DUMP##*/}"
+  lock_transition "$BACKUP_DIR"
   lock_dump "$DUMP"
   printf '%s\n' pending > "$dump_lock/verifying"
+  # 未决成品锁已可见。后续移动回执和数据库复验都不占用目录短锁。
+  unlock_transition
   [[ -f $DUMP && ! -L $DUMP && ! -L $DUMP.verified ]] || exit 1
   if [[ -e $DUMP.verified ]]; then
     [[ -f $DUMP.verified ]] || exit 1

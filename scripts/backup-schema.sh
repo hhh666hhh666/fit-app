@@ -15,27 +15,45 @@ schema_manifest() {
   printf '%s %s\n' "$count" "${digest%% *}"
 }
 
-# 一个成品一把锁。只允许持有一把，不等待网络传输。中断残留须核对后手工处理，
-# 不以时间或 PID 推断锁已失效。mkdir 在宿主、MySQL 容器和 Git Bash 均可用。
-dump_lock=
-lock_dump() {
-  local path=$1.lock retry
-  [[ -z $dump_lock ]] || return 1
+# 需要多把锁时按批次 → 目录短锁 → 单份成品取锁，逆序释放。
+# mkdir 在宿主、MySQL 容器和 Git Bash 均可用。残留须人工核对，不按锁龄抢占。
+wait_for_lock() {
+  local path=$1 retry
   for ((retry=0; retry<50; retry++)); do
-    if (umask 077; mkdir -- "$path" 2>/dev/null); then
-      dump_lock=$path
-      return 0
-    fi
+    if (umask 077; mkdir -- "$path" 2>/dev/null); then return 0; fi
     sleep 0.1 || return 1
   done
-  echo "无法锁定备份，请核查复验和在途状态：${1##*/}" >&2
+  echo "无法锁定备份，请核查复验和在途状态：${path##*/}" >&2
   return 1
+}
+
+transition_lock=
+lock_transition() {
+  [[ -z $transition_lock && -z $dump_lock ]] || return 1
+  wait_for_lock "$1/.backup-transition.lock" || return 1
+  transition_lock=$1/.backup-transition.lock
+}
+
+unlock_transition() {
+  [[ -n $transition_lock ]] || return 0
+  # 先放弃本进程的所有权，避免 rmdir 后收到信号时 EXIT 再次删除下一任的锁。
+  local path=$transition_lock
+  transition_lock=
+  rmdir -- "$path"
+}
+
+dump_lock=
+lock_dump() {
+  [[ -z $dump_lock ]] || return 1
+  wait_for_lock "$1.lock" || return 1
+  dump_lock=$1.lock
 }
 
 unlock_dump() {
   [[ -n $dump_lock ]] || return 0
-  rmdir -- "$dump_lock" || return 1
+  local path=$dump_lock
   dump_lock=
+  rmdir -- "$path"
 }
 
 check_receipt() {
@@ -60,15 +78,18 @@ lock_batch() {
 
 unlock_batch() {
   [[ -n $batch_lock ]] || return 0
-  rmdir -- "$batch_lock" || return 1
+  local path=$batch_lock
   batch_lock=
+  rmdir -- "$path"
 }
 
-# 只在持有批次锁且本批没有在途文件时检查。原件移走也不能隐藏未决记录。
-batch_ready() {
+# 持有批次锁时进入单步操作。调用者须在 EXIT 时也释放短锁。
+# 复验登记与最后一次目录检查互斥，直到删除一份旧件或启动一份上传。
+begin_batch_step() {
   local dir=$1 mark
   [[ $batch_lock == "$dir/.backup-batch.lock" && -d $batch_lock && ! -L $batch_lock &&
      -r $dir && -x $dir ]] || return 1
+  lock_transition "$dir" || return 1
   for mark in "$dir"/*.inflight "$dir"/*.sql.gz.lock; do
     [[ -e $mark || -L $mark ]] || continue
     echo "存在未核清的上传或成品锁，暂停同步与轮换，请核查：${mark##*/}" >&2
@@ -76,16 +97,22 @@ batch_ready() {
   done
 }
 
-# 发布先占用本次文件名再签出回执。已有文件、孤立回执或尚待核对的上传均不得覆盖。
+# 在同一把成品锁内先签出回执，最后才把 .part 链接为正式成品。
+# 回执失败时不会留下挤占轮换名额的转储，链接失败只清理本次签出的回执。
 publish_once() (
   local tmp=$1 out=$2 digest=$3
+  lock_transition "${out%/*}" || exit 1
+  trap 'unlock_transition || exit 1' EXIT
   lock_dump "$out" || exit 1
-  trap 'rm -f -- "$dump_lock/receipt"; unlock_dump' EXIT
+  trap 'rm -f -- "$dump_lock/receipt" && unlock_dump && unlock_transition || exit 1' EXIT
   [[ ! -e $out && ! -L $out && ! -e $out.verified && ! -L $out.verified &&
      ! -e $out.inflight && ! -L $out.inflight ]] || exit 2
   printf '%s\n' "$digest" > "$dump_lock/receipt" || exit 1
-  ln -T -- "$tmp" "$out" || exit 1
   mv -T -- "$dump_lock/receipt" "$out.verified" || exit 1
+  if ! ln -T -- "$tmp" "$out"; then
+    if [[ ! -e $out && ! -L $out ]]; then rm -f -- "$out.verified"; fi
+    exit 1
+  fi
 )
 
 # 在受控备份目录内将校验结果绑定到完整压缩包。旧文件、.part 和隔离区不补发凭据。
@@ -105,9 +132,10 @@ publish_dump() {
 }
 
 rotate_one() (
-  local old=$1
+  local dir=$1 old=$2
+  trap 'unlock_dump && unlock_transition || exit 1' EXIT
+  begin_batch_step "$dir" || exit 1
   lock_dump "$old" || exit 1
-  trap unlock_dump EXIT
   [[ ! -e $old.inflight && ! -L $old.inflight ]] || exit 1
   rm -f -- "$old.verified" || exit 1
   rm -f -- "$old"
@@ -118,12 +146,13 @@ rotate_dumps() (
   [[ $keep =~ ^[1-9][0-9]*$ ]] || exit 1
   dir=$(dirname -- "$prefix") || exit 1
   lock_batch "$dir" || exit 1
-  trap 'unlock_batch || exit 1' EXIT
-  batch_ready "$dir" || exit 1
+  trap 'unlock_transition && unlock_batch || exit 1' EXIT
+  begin_batch_step "$dir" || exit 1
+  unlock_transition || exit 1
   ls -1t -- "$prefix"-????????-??????.sql.gz | tail -n +"$((keep + 1))" |
     while IFS= read -r old; do
       [[ $old == "$prefix"-* && ${old#"$prefix"-} =~ ^[0-9]{8}-[0-9]{6}\.sql\.gz$ ]] || exit 1
-      rotate_one "$old" || exit 1
+      rotate_one "$dir" "$old" || exit 1
     done
 )
 

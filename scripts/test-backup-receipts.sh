@@ -10,6 +10,7 @@ trap 'cd / && rm -rf -- "$root"' EXIT
 cd "$root"
 mkdir bin tmp faults
 export PATH="$root/bin:/usr/bin:/bin" TMPDIR="$root/tmp" ENV_FILE="$root/config"
+export FAULT_PATH="$root/faults:$PATH"
 export DB_NAME=fixture MYSQL_CONTAINER=fixture VERIFY_DB=fixture_verify VERIFY_MAX_MB=8
 export BACKUP_KEEP=30 REQUIRE_MANIFEST=1 OSS_BUCKET=fixture OSS_PREFIX=test OSSUTIL="$root/bin/ossutil"
 printf 'MYSQL_ROOT_PASSWORD=%s\n' fixture > "$ENV_FILE"
@@ -80,7 +81,7 @@ case "$*" in
 esac
 MOCK
 
-# 只拦截本轮复验的两次回执移动。中断发生在原回执已移入锁目录之后。
+# 拦截指定成品的回执移动。中断发生在原回执已移入锁目录之后。
 cat > faults/mv <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -102,6 +103,42 @@ fi
 exec /usr/bin/mv "$@"
 MOCK
 
+# 在目录初检之后、删除旧件或登记上传之前，插入另一份备份的复验或占住短锁。
+cat > faults/ls <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+cmd=${0##*/}
+if [[ $cmd == date && ${STAMP:-} && $1 == '+%Y%m%d-%H%M%S' ]]; then
+  echo "$STAMP"
+  exit
+fi
+if [[ -d $BACKUP_DIR/.backup-batch.lock && ! -e $SERVER_ROOT/injected &&
+      ( ( $cmd == ls && $1 == -1t ) || ( $cmd == date && $1 == -u ) ) ]]; then
+  [[ ! -e $first.inflight && ! -s $SERVER_ROOT/uploads.log && -f $first && -f $first.verified ]]
+  if [[ $FAULT == hold ]]; then
+    mkdir -- "$BACKUP_DIR/.backup-transition.lock"
+    echo hold > "$SERVER_ROOT/injected"
+  else
+    status=0
+    bash "$scripts/restore-verify.sh" "$target" >&2 || status=$?
+    [[ $status == 1 && -f $target.lock/verifying && -f $target.verified ]]
+  fi
+  touch "$SERVER_ROOT/hook"
+fi
+exec "/usr/bin/$cmd" "$@"
+MOCK
+cp faults/ls faults/date
+cat > faults/ln <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $FAULT == link && ${!#} == "$target" ]]; then
+  [[ -f $target.verified && ! -e $target ]]
+  echo link > "$SERVER_ROOT/injected"
+  exit 9
+fi
+exec /usr/bin/ln "$@"
+MOCK
+
 # 第一份已交给上传命令，第二份已暂存。此时同步制造变更，无需依赖 sleep 猜测时序。
 cat > "$OSSUTIL" <<'MOCK'
 #!/usr/bin/env bash
@@ -121,6 +158,10 @@ esac
 [[ ${3##*/} == "${first##*/}" ]] || exit 0
 [[ -f ${3%/*}/${second##*/} && -f $first.inflight && -f $second.verified ]]
 case $action in
+  pending_inflight)
+    status=0
+    PATH="$FAULT_PATH" target=$first FAULT=withdraw bash "$scripts/restore-verify.sh" "$first" || status=$?
+    [[ $status == 1 && -f $first.lock/verifying && -f $first.verified ]] ;;
   revoke|inflight)
     target=$second
     if [[ $action == inflight ]]; then target=$first; fi
@@ -149,7 +190,7 @@ touch "$SERVER_ROOT/hook"
 if [[ $action == interrupt ]]; then kill -TERM "$PPID"; fi
 if [[ $action == failure ]]; then exit 9; fi
 MOCK
-chmod +x bin/* faults/mv
+chmod +x bin/* faults/*
 [[ $(command -v docker) == "$root/bin/docker" ]]
 
 sync_batch() {
@@ -164,8 +205,77 @@ rotate() (
   rotate_dumps "$BACKUP_DIR/$1" "$2"
 )
 
+# 复用真实 v1、v2 业务成品，固定名称与时间，保证 A 先发送也先轮换。
+pair() {
+  fixture "$VERSION-$1"
+  first="$BACKUP_DIR/${2:-fixture}-20000101-000000.sql.gz"
+  second="$BACKUP_DIR/fixture-20000101-000001.sql.gz"
+  for f in "$first" "$second"; do
+    cp "$published" "$f"
+    cp "$original_receipt" "$f.verified"
+  done
+  touch -t 200001010000 "$first"
+  touch -t 200001010001 "$second"
+}
+
+interleave() {
+  local mode=$1 prefix=fixture keep=2 next
+  scenario="$VERSION 检查后交错 $mode/$FAULT"
+  if [[ $mode == system ]]; then prefix=mysql; keep=1; fi
+  pair "$mode-$FAULT" "$prefix"
+  target=$second
+  next="$BACKUP_DIR/$prefix-20000101-000002.sql.gz"
+  sha256sum -- "$first" "$first.verified" "$second" "$second.verified" > "$SERVER_ROOT/previous"
+  case $mode in
+    rotate) STAMP=20000101-000002 PATH="$FAULT_PATH" BACKUP_KEEP=2 expect 1 bash "$scripts/backup-mysql.sh" --print-path ;;
+    system) STAMP=20000101-000002 PATH="$FAULT_PATH" BACKUP_KEEP=1 expect 1 bash "$scripts/backup-system-mysql.sh" ;;
+    upload) PATH="$FAULT_PATH" expect 1 sync_batch ;;
+  esac
+  [[ -e $SERVER_ROOT/hook && $(< "$SERVER_ROOT/injected") == "$FAULT" ]]
+  [[ ! -e $first.inflight && ! -s $SERVER_ROOT/uploads.log ]]
+  if [[ $mode != upload ]]; then [[ -f $next && -f $next.verified ]]; fi
+  if [[ $FAULT == hold ]]; then
+    if [[ $mode == upload ]]; then
+      expect 1 bash "$scripts/restore-verify.sh" "$second"
+      [[ ! -e $second.lock ]]
+    fi
+    rmdir -- "$BACKUP_DIR/.backup-transition.lock"
+  else
+    deny_sync
+    rm -- "$second.lock/verifying"
+    rmdir -- "$second.lock"
+  fi
+  sha256sum --check --status "$SERVER_ROOT/previous"
+  # 模拟已核清，轮换只删 A。上传场景原先无 C，应恢复发送 A、B。
+  if [[ $mode != upload ]]; then
+    expect 0 rotate "$prefix" "$keep"
+    [[ ! -e $first && ! -e $first.verified && -f $next && -f $second ]]
+  fi
+  action=retry
+  expect 0 sync_batch
+  printf '%s\n' "$BACKUP_DIR"/*.sql.gz | sed 's|.*/||' > "$SERVER_ROOT/expected"
+  cmp "$SERVER_ROOT/expected" "$SERVER_ROOT/uploads.log"
+}
+
+# C 签出回执或链接成品失败后不得占一个保留名额。D 成功后仍能上传 B、D。
+publish_failure() {
+  scenario="$VERSION 发布中断 $FAULT"
+  pair "publish-$FAULT"
+  target="$BACKUP_DIR/fixture-20000101-000002.sql.gz"
+  STAMP=20000101-000002 PATH="$FAULT_PATH" BACKUP_KEEP=2 expect 1 bash "$scripts/backup-mysql.sh" --print-path
+  [[ $(< "$SERVER_ROOT/injected") == "$FAULT" && ! -e $target && ! -e $target.verified && ! -e $target.lock ]]
+  [[ -f $first && -f $first.verified && -f $second && -f $second.verified ]]
+  BACKUP_KEEP=2 expect 0 bash "$scripts/backup-mysql.sh" --print-path
+  local last
+  last=$(< "$root/result")
+  [[ ! -e $first && ! -e $first.verified && -f $second && -f $second.verified && -f $last && -f $last.verified ]]
+  action=retry
+  expect 0 sync_batch
+  [[ $(< "$SERVER_ROOT/uploads.log") == "${second##*/}"$'\n'"${last##*/}" ]]
+}
+
 # 先由备份脚本发布真实压缩包与匹配回执，再逐项注入查询故障。
-export VERSION QUERY='' FAULT=''
+export VERSION QUERY='' FAULT='' action first second target
 for VERSION in v1 v2; do
   scenario="$VERSION 正常发布和恢复"
   fixture "$VERSION"
@@ -198,10 +308,10 @@ for VERSION in v1 v2; do
   for FAULT in withdraw restore interrupt; do
     scenario="$VERSION 回执移动 $FAULT"
     fixture "$VERSION-$FAULT"
-    export target="$BACKUP_DIR/${published##*/}"
+    target="$BACKUP_DIR/${published##*/}"
     cp "$published" "$target"
     cp "$original_receipt" "$target.verified"
-    PATH="$root/faults:$PATH" expect 1 bash -c 'export verify_pid=$$; exec bash "$0" "$target"' \
+    PATH="$FAULT_PATH" expect 1 bash -c 'export verify_pid=$$; exec bash "$0" "$target"' \
       "$scripts/restore-verify.sh"
     [[ $(< "$SERVER_ROOT/injected") == "$FAULT" && $(< "$root/result") == *'人工核对'* ]]
     # 即使另有合格的旧备份，也不允许进入同步或轮换。
@@ -220,8 +330,16 @@ for VERSION in v1 v2; do
       cmp "$original_receipt" "$target.lock/receipt"
     fi
   done
+  for FAULT in restore link; do publish_failure; done
+  FAULT=withdraw
+  for mode in rotate system upload; do interleave "$mode"; done
+  if [[ $VERSION == v2 ]]; then
+    FAULT=hold
+    for mode in rotate upload; do interleave "$mode"; done
+  fi
   FAULT=''
 done
+echo '发布失败保全有效份数、检查后同库与跨库复验交错、短锁争用及核清后恢复通过'
 for QUERY in log cleanup drop; do
   scenario="v2 阻止发布 $QUERY"
   fixture "reject-$QUERY"
@@ -280,8 +398,7 @@ expect fail bash "$scripts/restore-verify.sh" "$dump"
 deny_sync
 echo '路径别名、默认最新入口的超限、缺摘要、撤回范围与符号链接限制通过'
 
-export action first second
-for action in success revoke rotate missing replace interrupt failure inflight rotate_inflight overlap orphan; do
+for action in success revoke rotate missing replace interrupt failure inflight pending_inflight rotate_inflight overlap orphan; do
   scenario="批量同步 $action"
   fixture "batch-$action"
   first="$BACKUP_DIR/$name"
@@ -296,7 +413,12 @@ for action in success revoke rotate missing replace interrupt failure inflight r
   case $action in success|rotate|rotate_inflight|overlap) expected=0 ;; esac
   expect "$expected" sync_batch
   [[ ! -e $BACKUP_DIR/.backup-batch.lock ]]
-  [[ -e $SERVER_ROOT/hook && ! -e $first.lock && ! -e $second.lock && ! -e $second.inflight ]]
+  [[ -e $SERVER_ROOT/hook && ! -e $second.lock && ! -e $second.inflight ]]
+  if [[ $action == pending_inflight ]]; then
+    [[ -f $first.lock/verifying && $(< "$SERVER_ROOT/injected") == withdraw ]]
+  else
+    [[ ! -e $first.lock ]]
+  fi
   if [[ $expected == 0 ]]; then
     [[ $(< "$SERVER_ROOT/uploads.log") == "$name"$'\n'"${second##*/}" && ! -e $first.inflight ]]
   else
@@ -308,7 +430,7 @@ for action in success revoke rotate missing replace interrupt failure inflight r
         [[ ! -e $first.inflight && -f $second.verified && -f $BACKUP_DIR/mysql-20000101-000000.sql.gz.inflight ]]
         : > "$SERVER_ROOT/uploads.log"
         deny_sync ;;
-      interrupt|failure|inflight)
+      interrupt|failure|inflight|pending_inflight)
         digest=$(sha256sum < "$first")
         [[ $(< "$first.inflight") == *" ${digest%% *}" ]]
         : > "$SERVER_ROOT/uploads.log"
