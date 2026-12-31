@@ -4,7 +4,7 @@
 
 ## 运行
 
-需要 Node.js 24、JDK 21、可从 PATH 调用的 MySQL 8.4 服务端与客户端（含 `mysqldump`）、Bash 和 GNU 命令行工具。Windows 用 Git for Windows 自带的 Bash。[后端 CI](../../../.github/workflows/ci.yml) 使用预装 MySQL 8.4 的 Linux 运行器，另跑[合成故障回归](../../test-backup-receipts.sh)。先构建当前提交的后端 JAR，然后从仓库根目录运行。
+需要 Node.js 24、JDK 21、可从 PATH 调用的 MySQL 8.4 服务端与客户端（含 `mysqldump`）、Bash 和 GNU 命令行工具。Windows 用 Git for Windows 自带的 Bash。[后端 CI](../../../.github/workflows/ci.yml) 在断网、非 root 的一次性 Linux 容器中运行 MySQL 8.4 演练，使用只读脚本来源、当次构建的 JAR 和独立的临时目录。运行器另跑[合成故障回归](../../test-backup-receipts.sh)。先构建当前提交的后端 JAR，然后从仓库根目录运行。
 
 ```powershell
 mvn -f backend/pom.xml -DskipTests package

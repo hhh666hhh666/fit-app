@@ -84,8 +84,7 @@ jobs:
 
   backend:
     name: 后端 · Maven 单测
-    # 26.04 预装 MySQL 8.4。只运行夹具新建的实例，不启动系统服务。
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -113,7 +112,26 @@ jobs:
           mvn -B -ntp -f backend/pom.xml -DskipTests package
           jars=(backend/target/fit-app-server-*.jar)
           [[ ${#jars[@]} == 1 && -f ${jars[0]} ]]
-          node scripts/native-release/db/test.mjs "${jars[0]}"
+          # 只安装客户端和服务端程序，独立数据目录和回环端口由夹具创建。
+          docker build -t fit-db-drill - <<'DOCKERFILE'
+          FROM ubuntu:26.04
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              mysql-server-core mysql-client bash coreutils gzip sed gawk grep findutils diffutils \
+              && rm -rf /var/lib/apt/lists/*
+          ENV PATH="/opt/java/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          DOCKERFILE
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user 1000:1000 --tmpfs /tmp:exec,mode=1777 -w /tmp -e HOME=/tmp \
+            -v "$JAVA_HOME:/opt/java:ro" -v "$(command -v node):/usr/local/bin/node:ro" \
+            -v "$PWD/scripts:/source/scripts:ro" -v "$PWD/${jars[0]}:/source/backend.jar:ro" \
+            -v "$PWD/backend/src/test/resources/fit-service.sql:/source/fit-service.sql:ro" \
+            fit-db-drill bash -euc '
+              cp -R /source/scripts .
+              mkdir -p backend/src/test/resources
+              cp /source/fit-service.sql backend/src/test/resources/
+              mysqld --no-defaults --version
+              node scripts/native-release/db/test.mjs /source/backend.jar
+            '
 
   frontend:
     name: 前端 · 类型检查与构建

@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -30,9 +30,20 @@ export async function disposable(run) {
   const init = join(root, 'init.sql')
   const port = await freePort()
   const password = randomBytes(32).toString('hex')
-  const options = ['--no-defaults', '--datadir=' + data, '--skip-log-bin', '--innodb-buffer-pool-size=32M',
-    '--secure-file-priv=NULL', '--mysqlx=OFF', '--performance-schema=OFF', '--max-connections=25', '--bind-address=127.0.0.1',
-    '--port=' + port, '--socket=' + join(root, 'mysql.sock'), '--log-error=' + join(root, 'mysqld.log')]
+  const log = join(root, 'mysqld.log')
+  // 初始化只传路径配置。发行版未编入 X Plugin 时允许忽略该选项，启动后仍核实未启用。
+  const paths = ['--no-defaults', '--datadir=' + data, '--log-error=' + log, '--secure-file-priv=NULL']
+  const options = [...paths, '--skip-log-bin', '--innodb-buffer-pool-size=32M',
+    '--loose-mysqlx=OFF', '--performance-schema=OFF', '--max-connections=25', '--bind-address=127.0.0.1',
+    '--port=' + port, '--socket=' + join(root, 'mysql.sock'), '--pid-file=' + join(root, 'mysqld.pid')]
+  function failure(stage, code, stderr = '') {
+    // 只报告错误编号。原始日志可能包含 SQL、路径或临时凭据。
+    let details = stderr
+    try { details += readFileSync(log, 'utf8') } catch { /* 未能创建日志 */ }
+    const errors = details.split('\n').filter(line => /\[ERROR\]/.test(line)).join('\n')
+    const codes = errors.match(/MY-\d+|(?:errno|OS errno|error code)[: ]+\d+/gi) ?? []
+    return Error(`临时实例${stage}失败，退出码 ${code ?? '未知'}，错误编号 ${[...new Set(codes)].join(', ') || '无'}`)
+  }
   const client = ['--no-defaults', '--no-login-paths', '--protocol=TCP', '--host=127.0.0.1',
     '--port=' + port, '--user=root', '--connect-timeout=2']
   const sql = input => spawnSync('mysql', [...client, '-BNr'], {
@@ -40,17 +51,19 @@ export async function disposable(run) {
   })
   let server
   try {
-    if (spawnSync('mysqld', [...options, '--initialize-insecure'], { ...safe, cwd: root }).status !== 0)
-      throw Error('临时实例初始化失败')
+    const setup = spawnSync('mysqld', [...paths, '--initialize-insecure'], { ...safe, cwd: root })
+    if (setup.status !== 0) throw failure('初始化', setup.status, setup.stderr)
     writeFileSync(init, "ALTER USER 'root'@'localhost' IDENTIFIED BY '" + password + "';\n", { mode: 0o600 })
     server = spawn('mysqld', [...options, '--init-file=' + init], { windowsHide: true, stdio: 'ignore', cwd: root })
     for (let i = 0; ; ++i) {
-      if (server.exitCode !== null || i > 100) throw Error('临时实例启动失败')
+      if (server.exitCode !== null || i > 100) throw failure('启动', server.exitCode)
       const identity = sql('SELECT @@datadir, @@port, @@bind_address, @@version')
       if (identity.status === 0) {
         const [path, actualPort, bind, actualVersion] = identity.stdout.trim().split('\t')
         if (realpathSync(path) !== realpathSync(data) || actualPort !== port ||
             bind !== '127.0.0.1' || !actualVersion.startsWith('8.4.')) throw Error('拒绝非本次创建的 MySQL')
+        const x = sql("SELECT COUNT(*) FROM information_schema.plugins WHERE plugin_name='mysqlx' AND plugin_status='ACTIVE'")
+        if (x.status !== 0 || x.stdout.trim() !== '0') throw Error('未能确认 X 协议已停用')
         break
       }
       await delay(200)
