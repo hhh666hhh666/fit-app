@@ -108,12 +108,14 @@ export async function verify({ serial, avd }, files, run, wait = delay, check = 
     install(files.debug, { development: debug })
     install(files.test, { development: debug + '.test' })
     assert.equal(identity(), api)
-    const report = shell('am', 'instrument', '-w', '-e', 'class',
-      'com.fitapp.nativeapp.update.InstallJournalDeviceTest', debug + '.test/androidx.test.runner.AndroidJUnitRunner')
-    assert.match(report, /^OK \(2 tests\)$/m, 'Debug 安装记录或权限隔离测试失败')
+    const classes = ['com.fitapp.nativeapp.update.InstallJournalDeviceTest',
+      'com.fitapp.nativeapp.update.ArchiveSignatureTest']
+    const report = shell('am', 'instrument', '-w', '-e', 'class', classes.join(','),
+      debug + '.test/androidx.test.runner.AndroidJUnitRunner')
+    assert.match(report, /^OK \(3 tests\)$/m, 'Debug 安装记录、权限隔离或 APK 归档签名测试失败')
   }
   return { serial, avd, api, uid, first: files.first.hash, rejected: 'INSTALL_FAILED_UPDATE_INCOMPATIBLE',
-    upgraded: files.next.hash, coldStarts: 2, debugTests: files.debug ? 2 : 0 }
+    upgraded: files.next.hash, coldStarts: 2, debugTests: files.debug ? 3 : 0 }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {

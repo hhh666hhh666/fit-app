@@ -13,7 +13,9 @@ node scripts/native-release/device/verify.mjs --serial emulator-5554 --avd fit_u
 
 先安装 0.1.2 并冷启动。对异签 0.1.3 仅接受 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，核对原包仍在后才执行同签 0.1.3 覆盖安装并再次冷启动。实装 APK 必须与已验证文件的 SHA-256 一致。每次都核对版本和 UID。成功后输出一行 JSON 供脱敏留存。失败时保留现场，不卸载、不清数据、不授予安装来源权限。重跑须换用新的演练 AVD。
 
-可选加上 `--smoke "<android-native/app/build/outputs/apk 的绝对路径>" --debug-signer "<独立核对的调试证书 SHA-256>"`。预先构建 `:app:assembleDebug` 和 `:app:assembleDebugAndroidTest`。额外安装同签的全新 Debug 和测试包，运行 [InstallJournalDeviceTest](../../../android-native/app/src/androidTest/java/com/fitapp/nativeapp/update/InstallJournalDeviceTest.kt) 的两项存储与清单检查。调试包必须和演练包异签。单独运行 `node --test scripts/native-release/device/verify.test.mjs` 只使用模拟 ADB。
+可选加上 `--smoke "<android-native/app/build/outputs/apk 的绝对路径>" --debug-signer "<独立核对的调试证书 SHA-256>"`。预先构建 `:app:assembleDebug` 和 `:app:assembleDebugAndroidTest`。额外安装同签的全新 Debug 和测试包，运行 [InstallJournalDeviceTest](../../../android-native/app/src/androidTest/java/com/fitapp/nativeapp/update/InstallJournalDeviceTest.kt) 的两项存储与清单检查及 [ArchiveSignatureTest](../../../android-native/app/src/androidTest/java/com/fitapp/nativeapp/update/ArchiveSignatureTest.kt) 的归档签名检查。调试包必须和演练包异签。单独运行 `node --test scripts/native-release/device/verify.test.mjs` 只使用模拟 ADB。
+
+在 API 28 和 29 上分别运行带 `--smoke` 的演练。第三项将实装 APK 复制到应用私有缓存，用更新器的归档读取逻辑核对其当前签名。两档系统解析归档时需要同时传入两种签名标志，验证仍只采用 `SigningInfo.apkContentsSigners`。若归档读不到证书，即使 ADB 安装成功也要停止验收。
 
 ## 仍须独立验证
 
