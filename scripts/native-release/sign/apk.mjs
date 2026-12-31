@@ -1,0 +1,123 @@
+import { join, resolve } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import { probe, readFile, tool } from './io.mjs'
+import { parseJson, requireThat, sha256, utf8 } from './json.mjs'
+import { checkTrust } from './protocol.mjs'
+
+const pkg = 'com.fitapp.nativeapp'
+const limit = 268435456
+
+export function apkBytes(path, size, digest) {
+  const bytes = readFile(path, limit)
+  requireThat(bytes.length === size && sha256(bytes) === digest, 'APK 长度或摘要不匹配')
+  return bytes
+}
+
+function unsignedZip(bytes) {
+  // No ZIP comment or ZIP64 in the pinned Gradle output. Signing blocks precede the central directory.
+  const end = bytes.length - 22
+  requireThat(end >= 0 && bytes.readUInt32LE(end) === 0x06054b50 && bytes.readUInt16LE(end + 20) === 0, 'APK 尾部无效')
+  const start = bytes.readUInt32LE(end + 16)
+  requireThat(start >= 16 && start + bytes.readUInt32LE(end + 12) === end
+    && bytes.toString('latin1', start - 16, start) !== 'APK Sig Block 42', '拒绝已签名或异常 APK')
+}
+
+// Only the vetted Build Tools xmltree format is accepted. Fail closed on
+// unknown elements, duplicate attributes and changes to permissions/components.
+function elements(xml) {
+  const found = []
+  for (const line of xml.trim().split(/\r?\n/).map(s => s.trim())) {
+    if (line.startsWith('N: ')) continue
+    const tag = /^E: ([\w-]+) \(line=\d+\)$/.exec(line)
+    if (tag) {
+      found.push({ tag: tag[1], attrs: Object.create(null) })
+      continue
+    }
+    const attr = /^A: (?:http:\/\/schemas\.android\.com\/apk\/res\/android:)?(\w+)(?:\(0x[\da-f]+\))?=(.*)$/.exec(line)
+    const attrs = found.at(-1)?.attrs
+    requireThat(attr && attrs && !Object.hasOwn(attrs, attr[1]), 'AndroidManifest 属性无效')
+    const raw = attr[2]
+    const quoted = /^"([^"]*)"(?: \(Raw: "\1"\))?$/.exec(raw)
+    attrs[attr[1]] = quoted ? quoted[1] : raw
+  }
+  return found
+}
+
+function checkManifest(xml, expected) {
+  const all = elements(xml)
+  function take(tag, name) {
+    const matches = all.filter(e => e.tag === tag && (!name || e.attrs.name === name))
+    requireThat(matches.length === 1, '缺少或重复 Android 组件 ' + tag)
+    all.splice(all.indexOf(matches[0]), 1)
+    return matches[0].attrs
+  }
+  const { applicationId, versionCode, versionName } = expected
+  const root = take('manifest')
+  requireThat(root.package === applicationId && root.versionName === versionName && root.versionCode === String(versionCode)
+    && (root.versionCodeMajor ?? '0') === '0' && !Object.keys(root).some(k => /split|sharedUser/i.test(k)), '单包身份不符')
+  const sdk = take('uses-sdk')
+  requireThat(sdk.minSdkVersion === '26' && sdk.targetSdkVersion === '34' && !sdk.maxSdkVersion, 'SDK 不符')
+  const app = take('application', pkg + '.FitApplication')
+  requireThat((app.debuggable ?? 'false') === 'false' && (app.testOnly ?? 'false') === 'false'
+    && app.allowBackup === 'false' && app.usesCleartextTraffic === 'false'
+    && !app.networkSecurityConfig && !app.isSplitRequired && !app.hasCode, '应用安全配置不符')
+
+  for (const permission of ['INTERNET', 'VIBRATE', 'ACCESS_NETWORK_STATE', 'REQUEST_INSTALL_PACKAGES']) {
+    const attrs = take('uses-permission', 'android.permission.' + permission)
+    requireThat(!attrs.maxSdkVersion, '必要权限受限')
+  }
+  const dynamic = applicationId + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+  take('uses-permission', dynamic)
+  requireThat(['2', '0x2', '0x00000002'].includes(take('permission', dynamic).protectionLevel), '动态接收器权限不符')
+  const profile = take('receiver', 'androidx.profileinstaller.ProfileInstallReceiver')
+  const files = take('provider', 'androidx.core.content.FileProvider')
+  const startup = take('provider', 'androidx.startup.InitializationProvider')
+  requireThat(take('activity', pkg + '.MainActivity').exported === 'true'
+    && take('receiver', pkg + '.update.InstallReceiver').exported === 'false'
+    && take('service', 'androidx.room.MultiInstanceInvalidationService').exported === 'false'
+    && files.exported === 'false' && files.grantUriPermissions === 'true' && files.authorities === applicationId + '.pictures'
+    && startup.exported === 'false' && startup.authorities === applicationId + '.androidx-startup'
+    && profile.exported === 'true' && profile.permission === 'android.permission.DUMP', '组件暴露范围不符')
+  requireThat(all.every(e => ['intent-filter', 'meta-data', 'action', 'category'].includes(e.tag)), '存在未经核对的组件或权限')
+}
+
+function inspect(path, expected, trust, tools, mode) {
+  checkTrust(trust)
+  const { applicationId, apiOrigin, trustEpoch, signerSha256, manifestKeys } = trust
+  requireThat(expected.applicationId === applicationId && expected.apiOrigin === apiOrigin && expected.trustEpoch === trustEpoch
+    && expected.signerSha256 === signerSha256 && expected.minSdk === 26, 'APK 目标不符')
+  checkManifest(tool(tools, 'aapt2', ['dump', 'xmltree', resolve(path), '--file', 'AndroidManifest.xml']), expected)
+  const [config, changelog, ...fields] = probe(tools, mode, path).split(/\r?\n/)
+  const actual = parseJson(Buffer.from(config, 'base64'))
+  requireThat(isDeepStrictEqual(actual, { applicationId, apiOrigin, trustEpoch, signerSha256, manifestKeys, enabled: true }),
+    '包内信任配置不符')
+  const constants = {
+    DEBUG: false, APPLICATION_ID: applicationId, BUILD_TYPE: 'updateTest', VERSION_CODE: expected.versionCode,
+    VERSION_NAME: expected.versionName, API: apiOrigin + '/api', NATIVE_UPDATES_ENABLED: true,
+    UPDATE_KEYS: manifestKeys.join(','), UPDATE_SIGNER_SHA256: signerSha256, UPDATE_TRUST_EPOCH: trustEpoch,
+  }
+  requireThat(isDeepStrictEqual(fields, Object.keys(constants).sort().map(key => key + '=' + constants[key])),
+    'DEX BuildConfig 不匹配')
+  const history = utf8(Buffer.from(changelog, 'base64')).replaceAll('\r\n', '\n').split(/^## /m)
+  const [version, ...text] = (history[1] ?? '').split('\n')
+  requireThat(history.length === 2 && version === expected.versionName && text.join('\n').trim() === expected.notes
+    && !expected.notes.includes('### '), '包内用户说明不符')
+}
+
+export function verifyUnsigned(path, receipt, trust, tools) {
+  unsignedZip(apkBytes(path, receipt.unsignedBytes, receipt.unsignedSha256))
+  inspect(path, receipt, trust, tools, 'unsigned')
+}
+
+export function verifyApk(path, manifest, trust, tools) {
+  apkBytes(path, manifest.apkBytes, manifest.apkSha256)
+  tool(tools, 'zipalign', ['-c', '-p', '4', resolve(path)])
+  const report = tool(tools, 'java', ['-Duser.language=en', '-jar', join(tools.buildTools, 'lib/apksigner.jar'),
+    'verify', '--verbose', '--print-certs', '--min-sdk-version', '26', resolve(path)]).split(/\r?\n/)
+  const cert = report.filter(line => /^Signer #\d+ certificate SHA-256 digest: /.test(line))
+  requireThat(report.includes('Number of signers: 1')
+    && report.includes('Verified using v2 scheme (APK Signature Scheme v2): true')
+    && !report.some(line => /^Verified using v3.*: true$/.test(line))
+    && cert.length === 1 && cert[0] === 'Signer #1 certificate SHA-256 digest: ' + trust.signerSha256, '签名方案或证书不匹配')
+  inspect(path, manifest, trust, tools, 'signed')
+}
