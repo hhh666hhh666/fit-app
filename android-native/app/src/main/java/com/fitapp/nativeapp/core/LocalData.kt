@@ -15,6 +15,8 @@ interface Records {
     suspend fun load(owner:String,name:String):String?
     @Query("SELECT value FROM records WHERE owner=:owner AND name LIKE 'diary.draft.%'")
     suspend fun diaryDrafts(owner:String):List<String>
+    @Query("SELECT EXISTS(SELECT 1 FROM records WHERE owner=:owner AND name LIKE 'pending.meal.%')")
+    suspend fun hasPendingMeal(owner:String):Boolean
     @Insert(onConflict=OnConflictStrategy.REPLACE)
     suspend fun put(record:LocalRecord)
     @Query("DELETE FROM records WHERE owner=:owner AND name=:name")

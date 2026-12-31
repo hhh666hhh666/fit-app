@@ -64,6 +64,7 @@ internal fun MealPanel(
     val ime = WindowInsets.ime
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val exit = rememberPanelExit(state, dismiss)
+    TrackBusinessDialog()
     ModalBottomSheet(
         onDismissRequest = exit.dismissed,
         modifier = Modifier.limitSheetHeight(safe).layout { measurable, bounds ->

@@ -78,7 +78,8 @@ internal fun LifeLoading() {
 /** Keep the last page visible during refresh but never after switching users or filters. */
 @Composable
 internal fun <T : Any> LoadLife(
-    app: FitApp, key: Any, request: suspend () -> T, retryLabel: String = "重试", show: @Composable (T) -> Unit
+    app: FitApp, key: Any, request: suspend () -> T, retryLabel: String = "重试",
+    fallback: (@Composable () -> Unit)? = null, show: @Composable (T) -> Unit
 ) {
     val owner = app.userId
     val epoch = app.epoch
@@ -107,6 +108,7 @@ internal fun <T : Any> LoadLife(
         }
     }
     if (value == null && error == null) LifeLoading()
+    if (value == null) fallback?.invoke()
     value?.let { show(it) }
 }
 

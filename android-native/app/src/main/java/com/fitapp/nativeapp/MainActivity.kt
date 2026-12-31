@@ -41,6 +41,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.text.selection.SelectionContainer
+import com.fitapp.nativeapp.update.InstallRecoveryPage
+import com.fitapp.nativeapp.update.UpdateHost
 import kotlinx.coroutines.delay
 
 internal val LocalViewerVisible = staticCompositionLocalOf<MutableState<Boolean>?> { null }
@@ -78,13 +80,15 @@ class MainActivity:ComponentActivity() {
                 SystemBarFrame {
                     key(app.epoch) {
                         when {
+                            app.installGuard.blocked -> InstallRecoveryPage(app, this@MainActivity)
                             !app.ready -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                             app.locked -> Action("暂时无法读取登录信息，点此重试",Modifier.align(Alignment.Center)){app.restore()}
                             app.userId==0L -> Login(app)
                             else -> CompositionLocalProvider(LocalPanelApp provides app) { Root(app) }
                         }
                     }
-                    app.report?.let { details ->
+                    if (BuildConfig.NATIVE_UPDATES_ENABLED) UpdateHost(app, this@MainActivity)
+                    if (!app.installGuard.blocked) app.report?.let { details ->
                         val clipboard=LocalClipboardManager.current
                         var open by remember { mutableStateOf(false) }
                         Sheet("请求未确认",{app.report=null}){
@@ -98,7 +102,16 @@ class MainActivity:ComponentActivity() {
             }
         }
     }
-    override fun onResume() { super.onResume(); (application as FitApplication).app.let { app -> app.tick(); if(app.userId>0) app.run { flushWorkouts(app) } } }
+    override fun onResume() {
+        super.onResume()
+        val app = (application as FitApplication).app
+        app.tick()
+        app.updates.resume(this)
+    }
+    override fun onPause() {
+        (application as FitApplication).app.updates.pause(this)
+        super.onPause()
+    }
 }
 
 @Composable private fun Login(app:FitApp,model:LoginViewModel=viewModel()) {

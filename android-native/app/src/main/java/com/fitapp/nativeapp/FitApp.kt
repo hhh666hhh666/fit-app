@@ -8,6 +8,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.room.Room
 import androidx.room.withTransaction
+import com.fitapp.nativeapp.update.InstallGuard
+import com.fitapp.nativeapp.update.ForegroundReplay
+import com.fitapp.nativeapp.update.UpdateCoordinator
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -42,6 +45,7 @@ class FitApp(val context:Context) {
     private val records=database.records()
     private val transport=Transport(BuildConfig.API)
     private val process=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+    internal val installGuard = InstallGuard(context)
     internal var scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
         private set
     var userId by mutableLongStateOf(0L)
@@ -63,6 +67,7 @@ class FitApp(val context:Context) {
         private set
     var report by mutableStateOf<String?>(null)
     private var token=""
+    internal val updates = UpdateCoordinator(this, process) { token }
     private val owner get()="$origin/$userId"
     private var serial=0L
     val stack=mutableStateListOf(Destination("home"))
@@ -76,6 +81,10 @@ class FitApp(val context:Context) {
         private set
     private val prefs=mutableStateMapOf<String,String>()
     private val writes=Mutex()
+    internal var busy by mutableIntStateOf(0)
+        private set
+    internal var activityRevision by mutableLongStateOf(0)
+        private set
     private val cache=mutableMapOf<String,Any?>()
     private val inflight=mutableMapOf<String,Deferred<Any?>>()
     private val cachedRoutes=setOf("/settings","/account","/workouts/month-summary","/workouts/totals","/schedule","/diet/storage","/foods/count","/exercises/count")
@@ -92,6 +101,23 @@ class FitApp(val context:Context) {
             }
         }
         restore()
+        // The receiver can start this process before an Activity exists. One leading edge
+        // covers cold start, login, return to foreground and deferred recovery after install.
+        process.launch {
+            val replay = ForegroundReplay()
+            snapshotFlow {
+                epoch.takeIf { ready && userId > 0 && updates.foreground && !installGuard.blocked }
+            }.collect { session ->
+                if (session != null) {
+                    this@FitApp.run {
+                        replay.resume(session,
+                            recover = { recoverTraining(this@FitApp) },
+                            flush = { flushWorkouts(this@FitApp) })
+                    }
+                    updates.check(manual = false)
+                }
+            }
+        }
     }
     fun restore() {
         ready=false
@@ -119,7 +145,6 @@ class FitApp(val context:Context) {
         require(uid>0 && key.isNotBlank())
         reset()
         username=name; userId=uid; token=key
-        run { recoverTraining(this) }
     }
     fun login(data:Obj) {
         require(data.optLong("userId")>0 && data.str("token").isNotBlank() && data.str("username").isNotEmpty())
@@ -131,6 +156,7 @@ class FitApp(val context:Context) {
         this.username=username
     }
     private fun reset() {
+        updates.reset()
         epoch++
         pullRevision = -1
         pullReads = null
@@ -196,11 +222,29 @@ class FitApp(val context:Context) {
     }
     fun pref(key:String,default:String="")=prefs["$owner/$key"] ?: default
     fun setPref(key:String,value:String) {
+        if (installGuard.blocked) return
         val name="$owner/$key"
         prefs[name]=value
-        process.launch { writes.withLock { context.options.edit { it[stringPreferencesKey(name)]=value } } }
+        process.launch {
+            try {
+                trackWork { writes.withLock { context.options.edit { it[stringPreferencesKey(name)] = value } } }
+            } catch (_: IOException) {
+                // Keep the process-local cooldown if the device is full. A background
+                // probe must not crash the app or interrupt an editor with a toast.
+                if (!key.startsWith("native.updates.")) toast("本机偏好未能保存，请检查可用空间")
+            }
+        }
     }
-    suspend fun store(key:String,data:String?) {
+    // All business work enters on Main. A change during the suspended storage check
+    // invalidates its result, even if the new operation has already finished.
+    private suspend fun <T> trackWork(block: suspend () -> T): T {
+        if (!BuildConfig.NATIVE_UPDATES_ENABLED) return block()
+        check(!installGuard.blocked) { "正在核对安装，暂时无法写入" }
+        busy++
+        activityRevision++
+        return try { block() } finally { busy-- }
+    }
+    suspend fun store(key:String,data:String?) = trackWork {
         currentCoroutineContext().ensureActive()
         val account=owner
         writes.withLock {
@@ -208,7 +252,7 @@ class FitApp(val context:Context) {
             else records.put(LocalRecord(account,key,data))
         }
     }
-    suspend fun storeAll(items: Map<String,String?>) {
+    suspend fun storeAll(items: Map<String,String?>) = trackWork {
         currentCoroutineContext().ensureActive()
         val account=owner
         writes.withLock {
@@ -224,6 +268,18 @@ class FitApp(val context:Context) {
         currentCoroutineContext().ensureActive()
         return records.load(owner,key)
     }
+    internal suspend fun pendingLocalWork(): String? {
+        val training = readWorkout()
+        if (training.active != null || training.pending != null) return "请先结束训练并核对提交结果。"
+        if (training.abandoned.isNotEmpty()) return "还有训练等待补传，请在回收站核对。"
+        if (loadCounter() != null) return "请先完成「边吃边数」。"
+        if (load("trash.restoring") != null || load("trash.received") != null) return "请先在回收站处理训练恢复。"
+        if (records.hasPendingMeal(owner)) return "请先在饮食记录中核对上一笔操作。"
+        val drafts = records.diaryDrafts(owner)
+        if (withContext(Dispatchers.Default) { drafts.any { Obj(it).optBoolean("pending") } })
+            return "请先核对日记保存结果。"
+        return null
+    }
     internal suspend fun storedDiaryPhotoIds():Set<Long> {
         val account=owner
         val issued=epoch
@@ -238,7 +294,7 @@ class FitApp(val context:Context) {
     fun run(block:suspend ()->Unit) {
         val issued=epoch
         scope.launch {
-            try { block() }
+            try { trackWork(block) }
             catch(e:CancellationException) { throw e }
             catch(e:Exception) {
                 if(issued==epoch) toast(when(e) {
@@ -273,7 +329,10 @@ class FitApp(val context:Context) {
             currentCoroutineContext().ensureActive()
             val err=kind.failure(e)
             if(err.code==401 && userId!=0L) { logout(); toast("登录已失效，请重新登录") }
-            else if(kind==RequestKind.WRITE && err.code==-1 && op.isNotEmpty()) report=diagnosticSummary(op)
+            else if(kind==RequestKind.WRITE && err.code==-1 && op.isNotEmpty()) {
+                report=diagnosticSummary(op)
+                if (BuildConfig.NATIVE_UPDATES_ENABLED) setPref("native.updates.review", "pending")
+            }
             throw err
         }
     }
@@ -321,7 +380,10 @@ class FitApp(val context:Context) {
     suspend fun put(path:String,body:Obj=json()):Any? = request("PUT",path,body.asBody())
     suspend fun delete(path:String):Any? = request("DELETE",path)
     internal suspend fun request(method:String,path:String,body:RequestBody?=null,op:String=if(path.startsWith("/auth/") || path=="/agent/docs") "" else operationId()):Any? {
-        val result=checked(op,RequestKind.forRequest(method,path)) { transport.execute(it,method,path,body,op) }
+        val kind = RequestKind.forRequest(method,path)
+        val result = if (method == "GET" || method == "TEXT") {
+            checked(op,kind) { transport.execute(it,method,path,body,op) }
+        } else trackWork { checked(op,kind) { transport.execute(it,method,path,body,op) } }
         if(invalidatesSnapshots(method,path)) {
             if(path.startsWith("/account/avatars") || path.startsWith("/trash")) {
                 setPref("avatarVersion",operationId())

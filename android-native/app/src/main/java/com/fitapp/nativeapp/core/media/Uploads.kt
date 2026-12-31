@@ -40,6 +40,11 @@ fun FitApp.cancelUploads(group:String) {
 
 fun FitApp.upload(path:String,uri:Uri,label:String,fields:Map<String,String> = emptyMap(),
                   group:String="",ai:Boolean=false,onRemove:()->Unit={},onResult:(Any?)->Unit):Long {
+    if (installGuard.blocked) {
+        toast("正在核对安装，请稍后再上传")
+        onRemove()
+        return -1
+    }
     if((group=="avatar" || group.startsWith("cover-")) && queued(group)) {
         toast("请先完成或移除上一张图片")
         onRemove()
