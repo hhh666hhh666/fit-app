@@ -11,6 +11,7 @@
 | 0003 | [日志中心的恢复用二进制日志例外](./0003-recovery-binlog.md) | 已完成 | 2026-12-14 | 部分替代 [0002](./0002-logging.md) 的第二阶段留期判据 · [v1–v2 · PR #23](https://github.com/hhh666hhh666/fit-app/pull/23) |
 | 0004 | [独立 Android 原生客户端](./0004-android-native.md) | 待验收 | — | [v1–v2 · PR #40](https://github.com/hhh666hhh666/fit-app/pull/40) · [实施 PR #42](https://github.com/hhh666hhh666/fit-app/pull/42) |
 | 0005 | [Android 原生端长期签名与自动更新分发](./0005-native-updates.md) | 实施中 | — | [v1–v3 · PR #44](https://github.com/hhh666hhh666/fit-app/pull/44) |
+| 0006 | [整站生产控制与数据库权限迁移](./0006-production-control.md) | 待定 | — | [v1–v3 · PR #45](https://github.com/hhh666hhh666/fit-app/pull/45) |
 
 ## 查找与登记
 
