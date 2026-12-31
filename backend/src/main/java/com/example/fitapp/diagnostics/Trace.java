@@ -106,6 +106,11 @@ public final class Trace {
         t.markError(res);
     }
 
+    public static void binary(HttpServletRequest req) {
+        Trace t = of(req);
+        if (t != null) t.binary = true;
+    }
+
     public static void retried() {
         Trace t = current();
         if (t != null) t.retries.incrementAndGet();

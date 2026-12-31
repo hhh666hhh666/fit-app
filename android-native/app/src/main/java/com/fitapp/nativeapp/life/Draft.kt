@@ -94,6 +94,10 @@ internal fun refMarkdown(row:Obj)="["+refTitle(row).replace("[","").replace("]",
 
 private val drafts=mutableStateMapOf<Pair<Long,Long>,Draft>()
 
+internal fun FitApp.unsafeDraft() = drafts.values.any {
+    it.app === this && it.current && (it.saving || it.failed || it.uncertain || it.picker != null)
+}
+
 // Scan persisted drafts across all months, including the new-entry draft (id 0).
 internal fun draftPhotoIds(snapshots: List<String>): Set<Long> = snapshots.flatMapTo(mutableSetOf()) {
     val source = Obj(it)

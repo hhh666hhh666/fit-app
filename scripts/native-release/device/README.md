@@ -1,0 +1,24 @@
+# 一次性模拟器覆盖安装
+
+在仓库根目录运行。使用自备的空白 AVD，每轮只供本次演练使用，名称以 `fit_update_drill_` 开头。准备 JDK 21、Android SDK Build Tools 34.0.0 和支持 transport ID 的 Platform Tools，设置 `JAVA_HOME`、`ANDROID_HOME`。建议分别用 API 26、28、31、34 和当前可用高版本。绝不指定个人设备，执行期间不切换用户或并发操作目标。
+
+1. 运行 `node scripts/native-release/drill.mjs --build --keep-apks`。保留本次终端打印的演练证书 SHA-256 和临时样本目录。目录包含 `2.apk`、`2.json`、`3.apk`、`3.json` 和异签 `3-other.apk`。证书指纹取自本次构建记录，禁止从待验文件反推。
+2. 启动并解锁指定的一次性 AVD，确认只有用户 0。将下面的序列号、AVD 全名、目录绝对路径和 64 位小写十六进制指纹换成本轮参数。
+
+```sh
+node scripts/native-release/device/verify.mjs --serial emulator-5554 --avd fit_update_drill_api28 --dir "<样本目录>" --signer "<演练证书 SHA-256>"
+```
+
+脚本先校验本次演练清单、APK、来源、版本码、包名和证书。它只接受 `com.fitapp.nativeapp.updateTest` 的演练包和 `https://updates.test.invalid`。核对 AVD 全名、模拟器标志、连接编号和已有安装，包括卸载后保留的数据。前置条件不符即停止。所有写操作绑定同一条连接。
+
+先安装 0.1.2 并冷启动。对异签 0.1.3 仅接受 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，核对原包仍在后才执行同签 0.1.3 覆盖安装并再次冷启动。实装 APK 必须与已验证文件的 SHA-256 一致。每次都核对版本和 UID。成功后输出一行 JSON 供脱敏留存。失败时保留现场，不卸载、不清数据、不授予安装来源权限。重跑须换用新的演练 AVD。
+
+可选加上 `--smoke "<android-native/app/build/outputs/apk 的绝对路径>" --debug-signer "<独立核对的调试证书 SHA-256>"`。预先构建 `:app:assembleDebug` 和 `:app:assembleDebugAndroidTest`。额外安装同签的全新 Debug 和测试包，运行 [InstallJournalDeviceTest](../../../android-native/app/src/androidTest/java/com/fitapp/nativeapp/update/InstallJournalDeviceTest.kt) 的两项存储与清单检查。调试包必须和演练包异签。单独运行 `node --test scripts/native-release/device/verify.test.mjs` 只使用模拟 ADB。
+
+## 仍须独立验证
+
+ADB 覆盖和 UID 保持只能证明安装路径及应用身份连续。业务数据、系统确认、撤权和进程中断需按 [RFC 0005 第 8.1 节及 V08–V10](../../../docs/rfc/0005-native-updates.md#81-设备与阶段证据) 另测。默认样本的服务名不可访问，无法直接做应用内更新。
+
+- 另用全新演练 AVD、可访问且证书受信的隔离 HTTPS 源、同一套临时信任材料和两个相邻码的演练包。先受控首装低版本，登录合成获邀账号，记下已保存草稿、偏好和训练。由隔离服务提供高版本清单和文件。
+- 从「我的 → 设置 → 检查更新」下载。先拒绝来源权限，返回确认仍可用旧版。再次主动打开设置、手工同意后回到应用，确认安装时先取消。核对旧版和数据后再试，最终在系统页确认，冷启动核对新版本、更新日志、账号与记录。
+- 分轮在下载中、来源设置页和复制中撤权、换版或暂停，确认末次核验拦截。分别在创建会话、写入提交标记前后、回调到达和系统确认页切换时中断应用进程，再冷启动。记录系统会话、版本、写入保护和补传次数。尚未确认终止时不得二次提交。逐项覆盖查询失败、恢复、迟到回调及长期未知时的只读和退出。不能重现的场景保留为待验证。

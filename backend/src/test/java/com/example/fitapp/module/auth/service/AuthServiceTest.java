@@ -5,6 +5,7 @@ import com.example.fitapp.common.ResultCode;
 import com.example.fitapp.module.auth.dto.LoginDTO;
 import com.example.fitapp.module.auth.dto.RegisterDTO;
 import com.example.fitapp.module.auth.vo.LoginVO;
+import com.example.fitapp.module.nativeupdate.UpdateChannel;
 import com.example.fitapp.module.user.entity.User;
 import com.example.fitapp.module.user.mapper.UserMapper;
 import com.example.fitapp.security.JwtUtil;
@@ -33,11 +34,14 @@ class AuthServiceTest {
     @Mock
     private UserMapper userMapper;
 
+    @Mock
+    private UpdateChannel updates;
+
     private final JwtUtil jwtUtil =
             new JwtUtil("test-secret-for-unit-tests-0123456789abcdef0123456789abcdef", 7);
 
     private AuthService service() {
-        return new AuthService(userMapper, jwtUtil);
+        return new AuthService(userMapper, jwtUtil, updates);
     }
 
     @Test
@@ -68,6 +72,7 @@ class AuthServiceTest {
         assertEquals(1L, vo.userId());
         assertEquals("lzh", vo.username());
         assertNotNull(vo.token());
+        org.junit.jupiter.api.Assertions.assertNull(jwtUtil.parseToken(vo.token()).updateEpoch());
     }
 
     @Test
@@ -110,5 +115,22 @@ class AuthServiceTest {
         LoginVO vo = service().login(dto);
         assertEquals("lzh", vo.username());
         assertNotNull(vo.token());
+    }
+
+    @Test
+    void passwordLoginCannotCrossRecoveryOrPause() {
+        User stored = new User();
+        stored.setId(1L);
+        stored.setPasswordHash(ENCODER.encode("fixture-password"));
+        when(userMapper.selectOne(any())).thenReturn(stored);
+        String before = "1".repeat(32), after = "2".repeat(32);
+        when(updates.loginEpoch()).thenReturn(before, after, after, null, null, after, after);
+        LoginDTO dto = new LoginDTO();
+        dto.setUsername("fixture");
+        dto.setPassword("fixture-password");
+        for (int i = 0; i < 3; i++) {
+            org.junit.jupiter.api.Assertions.assertNull(jwtUtil.parseToken(service().login(dto).token()).updateEpoch());
+        }
+        assertEquals(after, jwtUtil.parseToken(service().login(dto).token()).updateEpoch());
     }
 }

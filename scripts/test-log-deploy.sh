@@ -321,11 +321,11 @@ for peer in '' 172.19.0.3 172.19.0.9; do
   [[ $(cat "$VERSION_FILE") == 1.0.0 ]]
 done
 
-# 只核实备份脚本选择的源目录，禁止把技术日志随快照或异地备份留存。
+# 只核实备份脚本选择的源目录和成品，禁止同步技术日志、临时文件及未核实的转储。
 (
   export SERVER_ROOT="$tmp/backup-site" OSS_BUCKET=fixture OSS_PREFIX=fixture OSSUTIL="$tmp/bin/ossutil"
   unset UPLOADS_DIR UPLOADS_BACKUP_DIR UPLOADS_BACKUP_KEEP
-  mkdir -p "$SERVER_ROOT"/{uploads,backups/db,logs/current,logs/isolated-20261214000100}
+  mkdir -p "$SERVER_ROOT"/{uploads,logs/current,logs/isolated-20261214000100}
   touch "$SERVER_ROOT"/logs/{current,isolated-20261214000100}/access-2026-12-14.0.log
   cat > "$tmp/bin/rsync" <<'MOCK'
 #!/usr/bin/env bash
@@ -336,13 +336,35 @@ MOCK
   cat > "$OSSUTIL" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
-[[ $# == 5 && $1 == cp && $2 == -r && $3 == -u ]]
-echo "$4" >> "$SERVER_ROOT/sources"
+if [[ $# == 5 && $1 == cp && $2 == -r && $3 == -u ]]; then
+  echo "$4" >> "$SERVER_ROOT/sources"
+else
+  [[ $# == 4 && $1 == cp && $2 == -u && $4 == "oss://fixture/fixture/db/${3##*/}" ]]
+  cmp "$3" "$SERVER_ROOT/backups/db/${3##*/}"
+  echo "${3##*/}" >> "$SERVER_ROOT/sources"
+fi
 MOCK
   chmod +x "$tmp/bin/rsync" "$OSSUTIL"
   bash "$source_dir/backup-uploads.sh" >/dev/null
+  deny_sync() {
+    if bash "$source_dir/backup-to-oss.sh" > /dev/null 2>&1; then exit 1; fi
+    [[ $(cat "$SERVER_ROOT/sources") == "$SERVER_ROOT/uploads/" ]]
+  }
+  deny_sync
+  db="$SERVER_ROOT/backups/db"
+  mkdir -p "$db/quarantine"
+  deny_sync
+  business="$db/fit_app-20261231-030000.sql.gz"
+  system="$db/mysql-20261231-030000.sql.gz"
+  printf 'SELECT 1;\n-- fit-app-schema-v1 1 %064d\n' 0 | gzip > "$business"
+  deny_sync
+  cp "$business" "$system"
+  sha256sum < "$system" | cut -d' ' -f1 > "$system.verified"
+  deny_sync
+  sha256sum < "$business" | cut -d' ' -f1 > "$business.verified"
+  touch "$db/quarantine/fit_app-20261231-030001.sql.gz" "$db/partial.sql.gz.part"
   bash "$source_dir/backup-to-oss.sh" >/dev/null
-  printf '%s\n' "$SERVER_ROOT"/{uploads/,backups/db,uploads} | diff -u - "$SERVER_ROOT/sources"
+  printf '%s\n' "$SERVER_ROOT/uploads/" "${business##*/}" "${system##*/}" "$SERVER_ROOT/uploads" | diff -u - "$SERVER_ROOT/sources"
 )
 
 ./server-log-db-clean.sh --check

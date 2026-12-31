@@ -157,3 +157,18 @@ mvn -B -ntp spring-boot:run
 迁移与巡检使用 3 秒只读检查预算。检查应用账号、表和宿主巡检状态。紧急停用使用 `log-status/index-paused`，见[日志中心](../../deploy/README.md#日志中心)。
 
 开关变更需要重建对应容器或客户端。关闭采集不会删除既有文件，保留宿主清理。严禁向代理、备份、对象存储或其他采集器复制请求记录。
+
+## 原生更新与隔离迁移
+
+普通整站编排固定 `FIT_NATIVE_UPDATES_ENABLED=false`。禁止依靠普通发版建邀请表或开启更新。隔离实例使用[独立只读挂载示例](../../deploy/native-updates.isolated.yml)，运行前完成[受限数据库准备](../../scripts/native-release/db/README.md)。
+
+| 变量 | 隔离环境要求 |
+|---|---|
+| `FIT_NATIVE_UPDATES_ENABLED` | 仅显式 `true` 允许检查，且同时关闭 `SPRING_FLYWAY_ENABLED` 和 `FITAPP_LOGS_MIGRATE` |
+| `FIT_NATIVE_UPDATES_DIR` | 挂载校验器的整个只读 public 目录，含现行状态、成品及内容为认证代次的 `migration.ready` |
+| `FIT_NATIVE_UPDATES_APPLICATION_ID`、`FIT_NATIVE_UPDATES_API_ORIGIN` | 演练包为 `com.fitapp.nativeapp.updateTest`。源不含路径，限 `https://updates.test.invalid` 或 HTTPS 的 `127.0.0.1`、`10.0.2.2` 加 1024–65535 端口 |
+| `FIT_NATIVE_UPDATES_TRUST_EPOCH` | 清单信任代次，首代 1，与认证代次分开 |
+| `FIT_NATIVE_UPDATES_SIGNER_SHA256` | 唯一 APK 签名证书 DER 的 64 位小写十六进制 SHA-256 |
+| `FIT_NATIVE_UPDATES_PUBLIC_KEYS` | 主、备用 P-256 公钥各一项，用逗号连接。每项为 `keyId:标准Base64编码的SPKI` |
+
+原生演练构建的公开属性文件按顺序对应 `apiOrigin`、`trustEpoch`、`signerSha256`、`manifestKeys`。Android 业务 API 在源后拼接 `/api`。禁止把私钥、口令或管理凭据放进配置。独立迁移仅由指定进程读取 `FIT_MIGRATION_URL`、`FIT_MIGRATION_PASSWORD_FILE`，日志检查读取 `FIT_LOG_STATUS_DIR` 和 `FITAPP_LOGS_EXTRA_MIGRATE`。

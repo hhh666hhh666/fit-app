@@ -1,0 +1,36 @@
+-- 业务及日志迁移后在空授权上执行。仅限隔离演练，新表须审阅后逐表加入。
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`agent_token` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`avatar` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`body_record` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`bowel_record` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`diary_entry` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`diary_photo` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`diary_photo_ref` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`diet_daily` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`exercise` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`food` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`food_combo` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`food_combo_item` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`food_recognition` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`ip_block` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`meal_log` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`meal_photo` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`meal_pick_hidden` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`plan` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`plan_exercise` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`plan_exercise_set` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`preset_hidden` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`trash_item` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`user` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`user_profile` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`user_setting` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`water_log` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`week_schedule` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`workout` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`workout_block` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`workout_set` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`traffic_event` TO `fit_service`@`%`;
+-- 管理端数据空间按预览清理异常明细和空分组。
+GRANT SELECT, INSERT, DELETE ON `fit_app`.`log_error_event` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`log_error_group` TO `fit_service`@`%`;
+GRANT SELECT (`id`) ON `fit_app`.`user` TO `fit_admission`@`%`;

@@ -169,3 +169,11 @@
 - POST `/api/admin/security/block` 接受 `ip` 和布尔 `blocked`。查询与封禁会去掉地址两端的空白，仅支持完整 IPv4 或 IPv6。IPv4 各段取 0 至 255，拒绝前导零，IPv6 中的点分尾段同样校验。封禁与解封同时写入审计。拒绝封禁当前来源。命中后 API 返回 HTTP 403，静态文件不受影响。
 
 管理接口逐次检查管理员权限，响应禁止缓存。数据范围见[访问事件](./数据模型.md#访问事件与黑名单)。
+
+## Android 原生更新
+
+[只读控制器](../../backend/src/main/java/com/example/fitapp/module/nativeupdate/UpdateController.java)默认不提供下载，配置见[运行配置](../operations/configuration.md)。两个请求均要求当前用户 JWT、密码登录时取得的本代 `updateEpoch`、有效邀请映射和当前受众资格。注册和改密换发的令牌不补发此声明。无资格不改变业务登录状态。拒绝时沿用业务 401，缺少邀请为 403，暂停或证据损坏为 503。
+
+- `GET /api/native-updates/stable` 返回 `Result`。成功的 `data` 是含 `keyId`、`payload`、`signature` 的信封。无现行包时缺失或为空值表示暂无可用版本。空对象和残缺签名均无效。字段、编码、时钟和限长规则见 [RFC 0005 第 6 节](../rfc/0005-native-updates.md)。
+- `GET /api/native-updates/stable/{sequence}/apk` 只返回当前单 APK，固定媒体类型 `application/vnd.android.package-archive` 和字节长度。无效序号返回 400，已撤下或被替换的版本返回 404。拒绝范围请求，超出并发限额返回 429。传输中断后重新验证，禁止拼接错误体或接续旧版本。
+- 禁止重定向、自动重试、共享缓存、响应体日志和 URL 凭据。用户拒绝安装可继续使用原版。已开始传输的内容无法远程收回，提交系统安装器前还须重新获取现行清单。

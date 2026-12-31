@@ -76,6 +76,7 @@ internal fun MealChoiceSheet(activeMeal: String, dismiss: () -> Unit, choose: (S
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FoodChoiceSheet(dismiss: () -> Unit, choices: List<Pair<String, () -> Unit>>) {
+    TrackBusinessDialog()
     ModalBottomSheet(
         onDismissRequest = dismiss,
         modifier = Modifier.limitSheetHeight(WindowInsets.safeDrawing),

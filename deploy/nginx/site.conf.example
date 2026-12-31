@@ -18,6 +18,24 @@ server {
     # 单张图片最多 50MB（ADR 0051），这里要比它宽一点；宝塔的全局默认是 50m，刚好会把 50MB 的图拦成 413。
     client_max_body_size 55m;
 
+    # 受控启用前在隔离站点验收。原生更新不落代理临时文件，不共享缓存。
+    location ^~ /api/native-updates/ {
+        proxy_pass http://127.0.0.1:8082;
+        proxy_cache off;
+        proxy_buffering off;
+        proxy_next_upstream off;
+        proxy_read_timeout 60s;
+        gzip off;
+        proxy_set_header Accept-Encoding identity;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header X-Request-Id $request_id;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        access_log off;
+    }
+
     location / {
         proxy_pass http://127.0.0.1:8082;
         proxy_set_header X-Request-Id $request_id;

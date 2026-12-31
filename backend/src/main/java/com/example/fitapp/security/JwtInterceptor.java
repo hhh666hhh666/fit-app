@@ -50,6 +50,7 @@ public class JwtInterceptor implements AsyncHandlerInterceptor {
             return false;
         }
         UserContext.setUserId(claims.userId());
+        request.setAttribute(JwtUtil.TokenClaims.class.getName(), claims);
         request.setAttribute("fit.authenticatedId", claims.userId());
         Trace.authenticated(request);
         return true;

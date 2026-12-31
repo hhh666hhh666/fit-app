@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * 守卫：注销账号要删干净（ADR 0050）。扫全部迁移脚本里建过的表，每张都必须有人管——
@@ -24,6 +25,9 @@ class AccountTablesCoverageTest {
     /** AccountDeletionMapper 里顺着父表删的子表。 */
     private static final Set<String> CHILD_TABLES = Set.of(
             "workout_set", "workout_block", "plan_exercise_set", "plan_exercise", "food_combo_item", "diary_photo_ref");
+
+    /** 个人数据，仅允许删除用户时通过外键级联。运行账号对邀请表只有 SELECT。 */
+    private static final Set<String> USER_CASCADE = Set.of("native_update_grant");
 
     /** 不属于任何用户的表：用户表本身最后单独删；example_item 是骨架遗留的示例表。 */
     private static final Set<String> NOT_USER_DATA = Set.of("user", "example_item", "ip_block", "log_error_event", "log_error_group");
@@ -42,6 +46,9 @@ class AccountTablesCoverageTest {
             }
         }
         Set<String> covered = new HashSet<>(AccountService.USER_TABLES);
+        assertTrue(tables.containsAll(USER_CASCADE), "漏扫独立迁移目录");
+        assertFalse(covered.stream().anyMatch(USER_CASCADE::contains));
+        covered.addAll(USER_CASCADE);
         covered.addAll(CHILD_TABLES);
         covered.addAll(NOT_USER_DATA);
         Set<String> missing = new TreeSet<>(tables);

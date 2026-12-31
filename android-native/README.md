@@ -1,6 +1,6 @@
 # Fit App Native
 
-[独立 Android 工程](../docs/adr/0081-native-android-client.md)使用 Kotlin、Jetpack Compose 与现有 REST 接口。包名为 `com.fitapp.nativeapp`，支持 Android 8.0（API 26）及以上。可与 [Android 网页壳](../android-shell/README.md)并存。两者独立登录，不迁移本机草稿、计数、未结束训练或缓存。
+[独立 Android 工程](../docs/adr/0081-native-android-client.md)使用 Kotlin、Jetpack Compose 与现有 REST 接口。保留正式包名 `com.fitapp.nativeapp`，支持 Android 8.0（API 26）及以上。可与 [Android 网页壳](../android-shell/README.md)并存。两者独立登录，不迁移本机草稿、计数、未结束训练或缓存。
 
 ## 构建
 
@@ -15,9 +15,14 @@
 
 | 构建 | 用途 | APK 路径 |
 |---|---|---|
-| `:app:assembleDebug` | 本地开发与设备测试，允许明文访问隔离服务 | `app/build/outputs/apk/debug/app-debug.apk` |
-| `:app:assembleQa` | 指定 HTTPS 服务的不可调试测试包，使用本机调试签名 | `app/build/outputs/apk/qa/app-qa.apk` |
-| `:app:assembleRelease` | 指定 HTTPS 服务的未签名构建，正式签名与发布另行处理 | `app/build/outputs/apk/release/app-release-unsigned.apk` |
+| `:app:assembleDebug` | `.debug` 后缀，本地开发与设备测试，允许明文访问隔离服务 | `app/build/outputs/apk/debug/app-debug.apk` |
+| `:app:assembleQa` | `.qa` 后缀，指定 HTTPS 服务的不可调试测试包，使用本机调试签名 | `app/build/outputs/apk/qa/app-qa.apk` |
+| `:app:assembleRelease` | 锁定正式 HTTPS 源的未签名构建，尚无正式更新信任材料，禁止对外投放 | `app/build/outputs/apk/release/app-release-unsigned.apk` |
+| `:app:assembleUpdateTest` | `.updateTest` 后缀，隔离升级演练。须指定测试公钥配置，产物未签名 | `app/build/outputs/apk/updateTest/app-updateTest-unsigned.apk` |
+
+Debug、QA 都不申请安装包权限，也不检查正式更新。开发包首次切换到新标识时会独立安装。保留旧包，逐账号、逐服务检查训练、草稿、计数、离线操作和失败上传。无法验证就保留原安装并换测试设备。旧壳和测试包均不会自动迁移。媒体授权使用当前包名派生的文件提供器。
+
+升级演练使用 [隔离工具](../scripts/native-release/README.md) 创建两版临时签名包。手工构建只接受通过 `-PupdateTestTrust` 指定的公开配置文件和 `-PupdateTestCode` 指定的正版本码。配置包含 `apiOrigin`、`signerSha256`、`manifestKeys` 和可选的 `trustEpoch`，格式见[配置说明](../docs/operations/configuration.md)。正式构建忽略演练公钥和 `fitApi` 参数，启用前须在独立受审提交锁定正式信任根。
 
 QA 包向构建指定的服务提交真实写入。测试时先核对地址和账号。生产签名、凭据、本地配置及安装包不入库。切换签名时系统可能要求卸载，卸载会删除尚未上传的本机数据。版本在 [app 构建文件](./app/build.gradle.kts)中独立维护。构建会检查[原生更新说明](./CHANGELOG.md)的版本顺序入口，升级前同时检查版本名、版本码与说明。
 

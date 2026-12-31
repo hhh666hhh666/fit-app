@@ -85,7 +85,7 @@ jobs:
   backend:
     name: 后端 · Maven 单测
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -99,9 +99,39 @@ jobs:
       - name: 跑单元测试
         working-directory: backend
         run: mvn -B -ntp test
-      - name: 隔离 MySQL 验证日志和访问统计
+      - name: 隔离 MySQL 验证日志、访问统计和更新准入
         working-directory: backend
-        run: mvn -B -ntp -Dit.test=LogCenterIT,TrafficIT failsafe:integration-test failsafe:verify
+        run: mvn -B -ntp -Dit.test=LogCenterIT,TrafficIT,NativeUpdateIT failsafe:integration-test failsafe:verify
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: 独立迁移、转储恢复与批量同步撤权
+        run: |
+          bash scripts/test-backup-receipts.sh
+          mvn -B -ntp -f backend/pom.xml -DskipTests package
+          jars=(backend/target/fit-app-server-*.jar)
+          [[ ${#jars[@]} == 1 && -f ${jars[0]} ]]
+          # 只安装客户端和服务端程序，独立数据目录和回环端口由夹具创建。
+          docker build -t fit-db-drill - <<'DOCKERFILE'
+          FROM ubuntu:26.04
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              mysql-server-core mysql-client bash coreutils gzip sed gawk grep findutils diffutils \
+              && rm -rf /var/lib/apt/lists/*
+          ENV PATH="/opt/java/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          DOCKERFILE
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user 1000:1000 --tmpfs /tmp:exec,mode=1777 -w /tmp -e HOME=/tmp \
+            -v "$JAVA_HOME:/opt/java:ro" -v "$(command -v node):/usr/local/bin/node:ro" \
+            -v "$PWD/scripts:/source/scripts:ro" -v "$PWD/${jars[0]}:/source/backend.jar:ro" \
+            -v "$PWD/backend/src/test/resources/fit-service.sql:/source/fit-service.sql:ro" \
+            fit-db-drill bash -euc '
+              cp -R /source/scripts .
+              mkdir -p backend/src/test/resources
+              cp /source/fit-service.sql backend/src/test/resources/
+              mysqld --no-defaults --version
+              node scripts/native-release/db/test.mjs /source/backend.jar
+            '
 
   frontend:
     name: 前端 · 类型检查与构建
@@ -133,13 +163,16 @@ jobs:
     name: Android 原生 · 单测、Lint 与 Debug 构建
     # 26.04 的精简镜像不带 Android 命令行工具。
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
           cache: gradle
           cache-dependency-path: |
             android-native/**/*.gradle.kts
@@ -154,6 +187,31 @@ jobs:
       - name: 原生客户端检查
         working-directory: android-native
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: 编译设备测试并检查 QA 和未签 Release
+        working-directory: android-native
+        run: |
+          ./gradlew --no-daemon -PfitApi=https://updates.test.invalid/api :app:assembleDebugAndroidTest \
+            :app:testQaUnitTest :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: 记录本次检出版本和各构建类型 Lint 证据
+        working-directory: android-native
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          echo "head=$HEAD_SHA checkout=$(git rev-parse HEAD) runner=$ImageOS image=$ImageVersion"
+          python3 - <<'PY'
+          import collections, datetime, pathlib, xml.etree.ElementTree as ET
+          for variant in ('debug', 'release'):
+              report = pathlib.Path(f'app/build/reports/lint-results-{variant}.xml')
+              stamp = datetime.datetime.fromtimestamp(report.stat().st_mtime, datetime.timezone.utc)
+              issues = ET.parse(report).findall('issue')
+              print(variant, stamp.isoformat(), dict(collections.Counter(i.get('severity') for i in issues)),
+                    dict(collections.Counter(i.get('id') for i in issues)))
+          PY
+      - name: 校验隔离发布工具与两代演练包
+        run: |
+          export NATIVE_TEST_JAVA_HOME="$JAVA_HOME" NATIVE_TEST_BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          node --test scripts/native-release/{build,control,device,sign}/*.test.mjs
+          node scripts/native-release/drill.mjs --build
 
   admin:
     name: 管理端 · 类型检查与构建

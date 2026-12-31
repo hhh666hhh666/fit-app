@@ -457,6 +457,16 @@ internal val LocalSheetNavigation = staticCompositionLocalOf { WindowInsets(0) }
 internal fun Modifier.sheetBottomPadding(insets: WindowInsets = WindowInsets.safeDrawing): Modifier =
     windowInsetsPadding(insets.union(LocalSheetNavigation.current).only(WindowInsetsSides.Bottom))
 
+@Composable
+internal fun TrackBusinessDialog() {
+    if (!BuildConfig.NATIVE_UPDATES_ENABLED) return
+    val app = LocalPanelApp.current ?: return
+    DisposableEffect(app) {
+        app.updates.dialogs++
+        onDispose { app.updates.dialogs-- }
+    }
+}
+
 @Composable fun Sheet(
     title: String, onDismiss: () -> Unit, footer: (@Composable () -> Unit)? = null,
     header: (@Composable RowScope.() -> Unit)? = null, compactClose: Boolean = false,
@@ -464,6 +474,7 @@ internal fun Modifier.sheetBottomPadding(insets: WindowInsets = WindowInsets.saf
     slideClose: Boolean = false, canDismiss: (() -> Boolean)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    TrackBusinessDialog()
     val allow by rememberUpdatedState(canDismiss)
     val dismiss by rememberUpdatedState(onDismiss)
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true,
@@ -551,6 +562,7 @@ enum class ConfirmButtons { Standard, TrainingChoice, TrainingEnd }
     onDismissAction: () -> Unit = onDismiss, buttons: ConfirmButtons = ConfirmButtons.Standard,
     progress: String? = null, onConfirm: () -> Unit
 ) {
+    TrackBusinessDialog()
     Dialog(onDismissRequest = { if (progress == null) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(.32f) }

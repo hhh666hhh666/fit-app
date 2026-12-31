@@ -76,10 +76,14 @@ class LogStatus {
     }
 
     boolean migrate(DataSource source) {
+        return migrate(source, false);
+    }
+
+    boolean migrate(DataSource source, boolean controlled) {
         long start = Instant.now().getEpochSecond();
         if (!cleanup("file", start).code.equals("OK")
                 || !Files.notExists(root.resolve("index-paused"), LinkOption.NOFOLLOW_LINKS)) return false;
-        var tables = MigrationCheck.run(source);
+        var tables = MigrationCheck.run(source, controlled);
         long now = Instant.now().getEpochSecond();
         if (tables == null || now < start || !cleanup("file", now).code.equals("OK")
                 || !Files.notExists(root.resolve("index-paused"), LinkOption.NOFOLLOW_LINKS)) return false;

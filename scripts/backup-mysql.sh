@@ -14,6 +14,7 @@
 #
 # ⚠️ 库仍在**别人的容器**里（quizzy-mysql，ADR 0005）：dump 走 `docker exec`，
 #    不连宿主的 3306（那是 quizzy 自己的映射）。
+set +x
 set -euo pipefail
 umask 077
 
@@ -23,6 +24,7 @@ MYSQL_CONTAINER="${MYSQL_CONTAINER:-quizzy-mysql}"
 BACKUP_DIR="${BACKUP_DIR:-$SERVER_ROOT/backups/db}"
 KEEP="${BACKUP_KEEP:-30}"
 DB="${DB_NAME:-fit_app}"
+[[ $DB =~ ^[a-zA-Z0-9_]+$ && ${DB,,} != mysql ]] || exit 1
 # 容器内存余量阈值（MB）。实测一次 dump 只多 6–7MB，32MB 是「明显异常才挡」的口径。
 MIN_HEADROOM_MB="${MIN_HEADROOM_MB:-32}"
 
@@ -69,42 +71,45 @@ MY() { "${client[@]}" mysql -uroot --default-character-set=utf8mb4 "$@"; }
 source "$(dirname "$0")/backup-schema.sh"
 manifest=$(schema_manifest "$DB" "$tables")
 business=() schema=()
+native=0
+history=0
 while read -r table; do
   [[ $table =~ ^[a-zA-Z0-9_]+$ ]] || exit 1
   case "${table,,}" in
     log_error_group|log_error_event|log_audit|traffic_event) schema+=("$table") ;;
+    native_update_grant) schema+=("$table"); native=1 ;;
+    flyway_native_update_history) business+=("$table"); history=1 ;;
     *) business+=("$table") ;;
   esac
 done <<< "$tables"
 (( ${#business[@]} > 0 )) || exit 1
+(( native == history )) || { echo '邀请表与专用迁移历史不一致' >&2; exit 1; }
 dump=("${client[@]}" mysqldump -uroot --single-transaction --default-character-set=utf8mb4)
 "${dump[@]}" "$DB" "${business[@]}" | gzip > "$TMP"
 if (( ${#schema[@]} )); then
   "${dump[@]}" --no-data "$DB" "${schema[@]}" | gzip >> "$TMP"
 fi
-[[ $tables == "$("${client[@]}" mysql -uroot -BN "$DB" -e 'SHOW TABLES')" ]] || exit 1
-[[ $manifest == "$(schema_manifest "$DB" "$tables")" ]] || exit 1
+after_tables=$("${client[@]}" mysql -uroot -BN "$DB" -e 'SHOW TABLES')
+[[ $tables == "$after_tables" ]] || exit 1
+after_manifest=$(schema_manifest "$DB" "$after_tables")
+[[ $manifest == "$after_manifest" ]] || exit 1
 unset MYSQL_PWD
-bytes=$(gzip -dc -- "$TMP" | wc -c)
-if (( bytes == 0 )); then
-  echo "❌ 备份文件为空：$TMP" >&2
-  exit 1
-fi
+check_dump_rows "$TMP"
 # 元数据与 SQL 一起原子发布、轮换和异地复制。原生 mysql 恢复时将其当作注释。
-printf '\n-- fit-app-schema-v1 %s\n' "$manifest" | gzip >> "$TMP"
+if (( native )); then
+  printf '\n-- fit-app-schema-v2 native_update_grant %s\n' "$manifest" | gzip >> "$TMP"
+  # 不发布未实际恢复核验的邀请表结构。失败或超限均不出具同步回执。
+  REQUIRE_MANIFEST=1 bash "$(dirname "$0")/restore-verify.sh" "$TMP" >/dev/null
+else
+  printf '\n-- fit-app-schema-v1 %s\n' "$manifest" | gzip >> "$TMP"
+fi
 gzip -t -- "$TMP"
-# 同秒启动的定时备份不得覆盖已经交给部署演练的文件。
-for attempt in 1 2 3; do
-  if ln -T -- "$TMP" "$OUT" 2>/dev/null; then break; fi
-  [[ -e $OUT && $attempt -lt 3 ]] || exit 1
-  sleep 1
-  OUT="$BACKUP_DIR/${DB}-$(date +%Y%m%d-%H%M%S).sql.gz"
-done
+publish_dump "$TMP" "$BACKUP_DIR/$DB"
 rm -- "$TMP"
 trap - EXIT
 
 # 保留最近 $KEEP 份
-ls -1t "$BACKUP_DIR"/${DB}-*.sql.gz 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
+rotate_dumps "$BACKUP_DIR/$DB" "$KEEP"
 
 if [[ ${1:-} == --print-path ]]; then
   printf '%s\n' "$OUT"

@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
+import com.fitapp.nativeapp.update.UpdateEntry
 import java.time.*
 
 internal val targetNames = mapOf(
@@ -60,15 +61,23 @@ internal fun settingsPayload(base: Obj, quality: String, small: Boolean, thresho
 
 @Composable
 internal fun SettingsPage(app: FitApp) {
+    var dirty by rememberSaveable { mutableStateOf(false) }
+    if (BuildConfig.NATIVE_UPDATES_ENABLED && dirty) {
+        DisposableEffect(app) {
+            app.updates.dirtySettings++
+            onDispose { app.updates.dirtySettings-- }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
-        LoadLife(app, "settings", { app.get("/settings") as Obj }) { base ->
+        LoadLife(app, "settings", { app.get("/settings") as Obj }, fallback = {
+            if (BuildConfig.NATIVE_UPDATES_ENABLED) Page(app, "设置") { UpdateEntry(app) }
+        }) { base ->
             var quality by rememberSaveable { mutableStateOf(base.str("photoQuality","high")) }
             var small by rememberSaveable { mutableStateOf(base.optBoolean("smallPhotoOriginal",true)) }
             var threshold by rememberSaveable { mutableStateOf(base.str("smallPhotoMb","2").removeSuffix(".0")) }
-            val goals = remember { mutableStateMapOf<String,String>().apply {
-                for (k in targetNames.keys) put(k,base.str(k))
-            } }
+            var goals by rememberSaveable { mutableStateOf(targetNames.keys.associateWith { base.str(it) }) }
             var saved by remember { mutableStateOf(false) }
+            fun changed() { saved = false; dirty = true }
             Page(app, "设置", actions = {
                 SaveAction(app, title = if (saved) "已保存" else "保存", enabled = !saved, inHeader = true) {
                     val payload = try { settingsPayload(base, quality, small, threshold, goals) }
@@ -77,9 +86,11 @@ internal fun SettingsPage(app: FitApp) {
                     app.put("/settings",payload)
                     // Do not label a newer edit as saved when a slow PUT finishes.
                     saved = submitted == listOf(quality, small, threshold, goals.toMap())
+                    dirty = !saved
                     app.toast(if (saved) "已保存，可继续调整" else "上次修改已保存，最新调整仍需保存")
                 }
             }) {
+                UpdateEntry(app)
                 Glass {
                     Label("图片上传压缩", bold = true)
                     Label("仅影响之后上传的餐照和日记图片。实况照片只压缩封面，保留视频和现场声音。无法安全压缩时会上传原图，可能包含位置。", size = 13, color = Muted)
@@ -87,8 +98,9 @@ internal fun SettingsPage(app: FitApp) {
                         qualityOptions.forEach { (key, option) ->
                             HorizontalDivider(color = LineColor, thickness = .5.dp)
                             PreferenceOption(option.first, quality == key, option.second, verticalInset = 13.dp) {
+                                if (quality == key) return@PreferenceOption
                                 quality = key
-                                saved = false
+                                changed()
                             }
                         }
                     }
@@ -96,12 +108,12 @@ internal fun SettingsPage(app: FitApp) {
                 if (quality != "lossless") Glass {
                     OriginalUploadSwitch(small) {
                         small = it
-                        saved = false
+                        changed()
                     }
                     Label("不超过设定大小的 JPEG、PNG、WebP 直接上传，低画质也不缩小。原图可能包含拍摄位置。",size=13,color=Muted)
                     if (small) OriginalThreshold(threshold) {
                         threshold = it
-                        saved = false
+                        changed()
                     }
                 }
                 Glass {
@@ -110,7 +122,7 @@ internal fun SettingsPage(app: FitApp) {
                     targetNames.forEach { (key, title) ->
                         Line {
                             Label(title,Modifier.weight(1f))
-                            Field(goals[key].orEmpty(),{ goals[key] = it; saved = false },"不设",Modifier.weight(1f),numeric = true)
+                            Field(goals[key].orEmpty(),{ goals = goals + (key to it); changed() },"不设",Modifier.weight(1f),numeric = true)
                         }
                     }
                 }

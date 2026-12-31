@@ -57,7 +57,9 @@ class TrafficMonitor implements WebMvcConfigurer, HandlerInterceptor, ResponseBo
         String ip = address.get(req);
         if (!ip.isEmpty() && Boolean.TRUE.equals(db.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM ip_block WHERE ip=?)", Boolean.class, ip))) {
-            res.setHeader("Cache-Control", "no-store");
+            if (!"private, no-store".equals(res.getHeader("Cache-Control"))) {
+                res.setHeader("Cache-Control", "no-store");
+            }
             res.setStatus(403);
             res.setContentType("application/json;charset=UTF-8");
             record(req, "BLOCK", ip, 403, 0);

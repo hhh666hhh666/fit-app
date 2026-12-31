@@ -59,7 +59,7 @@ class ContractTest {
 
     private val expectedVersion = when (BuildConfig.BUILD_TYPE) {
         "debug" -> "dev"
-        "qa", "release" -> BuildConfig.VERSION_NAME
+        "qa", "release", "updateTest" -> BuildConfig.VERSION_NAME
         else -> error("未覆盖的构建类型")
     }
 
