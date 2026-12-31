@@ -55,7 +55,11 @@ fi
 verify "$db/$(cat "$SERVER_ROOT/pre")"
 BAD_DUMP=1 reject bash backup-mysql.sh
 [[ -z $(find "$db" -name '*.part' -print -quit) ]]
-bash backup-monitored.sh
+# 按部署时的执行权限运行 cron 入口，不能依赖开发机或检出目录的执行位。
+mkdir "$SERVER_ROOT/scripts"
+cp backup-{monitored,mysql,schema}.sh restore-verify.sh "$SERVER_ROOT/scripts/"
+chmod +x "$SERVER_ROOT/scripts/backup-mysql.sh"
+bash "$SERVER_ROOT/scripts/backup-monitored.sh"
 grep -q ' OK ' "$SERVER_ROOT/log-status/backup"
 bash backup-mysql.sh >/dev/null
 dump=$(bash backup-mysql.sh --print-path)

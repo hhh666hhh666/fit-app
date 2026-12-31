@@ -58,6 +58,8 @@ internal class UpdateCoordinator(
     var dirtySettings by mutableIntStateOf(0)
 
     fun resume(host: Activity) {
+        // Multi-window may resume another host before its predecessor pauses.
+        if (activity != null && activity !== host) guard.pause()
         activity = host
         background?.cancel()
         foregroundVisit++
@@ -83,8 +85,8 @@ internal class UpdateCoordinator(
 
     fun pause(host: Activity) {
         if (activity !== host) return
-        activity = null
         guard.pause()
+        activity = null
         // Rotation and brief interruptions retain the same download. No service or background polling.
         if (screen is UpdateScreen.Download || screen is UpdateScreen.Verifying) {
             background = process.launch {
@@ -98,11 +100,14 @@ internal class UpdateCoordinator(
     }
 
     fun reset() {
+        // Revoke the installation through the same decision as the IO commit
+        // before invalidating this visit or cancelling the account scope.
+        val installing = screen is UpdateScreen.Installing
+        if (installing) guard.cancel()
         generation++
         checks.cancel()
         background?.cancel()
-        task?.cancel()
-        if (screen is UpdateScreen.Installing) guard.cancel()
+        if (!installing) task?.cancel()
         pending = null
         screen = null
         returningFromSettings = false

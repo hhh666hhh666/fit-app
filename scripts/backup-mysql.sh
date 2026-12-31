@@ -89,8 +89,10 @@ dump=("${client[@]}" mysqldump -uroot --single-transaction --default-character-s
 if (( ${#schema[@]} )); then
   "${dump[@]}" --no-data "$DB" "${schema[@]}" | gzip >> "$TMP"
 fi
-[[ $tables == "$("${client[@]}" mysql -uroot -BN "$DB" -e 'SHOW TABLES')" ]] || exit 1
-[[ $manifest == "$(schema_manifest "$DB" "$tables")" ]] || exit 1
+after_tables=$("${client[@]}" mysql -uroot -BN "$DB" -e 'SHOW TABLES')
+[[ $tables == "$after_tables" ]] || exit 1
+after_manifest=$(schema_manifest "$DB" "$after_tables")
+[[ $manifest == "$after_manifest" ]] || exit 1
 unset MYSQL_PWD
 check_dump_rows "$TMP"
 # 元数据与 SQL 一起原子发布、轮换和异地复制。原生 mysql 恢复时将其当作注释。

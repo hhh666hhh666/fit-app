@@ -84,8 +84,9 @@ jobs:
 
   backend:
     name: 后端 · Maven 单测
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 26.04 预装 MySQL 8.4。只运行夹具新建的实例，不启动系统服务。
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -102,6 +103,17 @@ jobs:
       - name: 隔离 MySQL 验证日志、访问统计和更新准入
         working-directory: backend
         run: mvn -B -ntp -Dit.test=LogCenterIT,TrafficIT,NativeUpdateIT failsafe:integration-test failsafe:verify
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: 独立迁移、转储恢复与批量同步撤权
+        run: |
+          bash scripts/test-backup-receipts.sh
+          mvn -B -ntp -f backend/pom.xml -DskipTests package
+          jars=(backend/target/fit-app-server-*.jar)
+          [[ ${#jars[@]} == 1 && -f ${jars[0]} ]]
+          node scripts/native-release/db/test.mjs "${jars[0]}"
 
   frontend:
     name: 前端 · 类型检查与构建
@@ -162,6 +174,21 @@ jobs:
         run: |
           ./gradlew --no-daemon -PfitApi=https://updates.test.invalid/api :app:assembleDebugAndroidTest \
             :app:testQaUnitTest :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: 记录本次检出版本和各构建类型 Lint 证据
+        working-directory: android-native
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          echo "head=$HEAD_SHA checkout=$(git rev-parse HEAD) runner=$ImageOS image=$ImageVersion"
+          python3 - <<'PY'
+          import collections, datetime, pathlib, xml.etree.ElementTree as ET
+          for variant in ('debug', 'release'):
+              report = pathlib.Path(f'app/build/reports/lint-results-{variant}.xml')
+              stamp = datetime.datetime.fromtimestamp(report.stat().st_mtime, datetime.timezone.utc)
+              issues = ET.parse(report).findall('issue')
+              print(variant, stamp.isoformat(), dict(collections.Counter(i.get('severity') for i in issues)),
+                    dict(collections.Counter(i.get('id') for i in issues)))
+          PY
       - name: 校验隔离发布工具与两代演练包
         run: |
           export NATIVE_TEST_JAVA_HOME="$JAVA_HOME" NATIVE_TEST_BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"

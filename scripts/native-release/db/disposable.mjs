@@ -31,7 +31,7 @@ export async function disposable(run) {
   const port = await freePort()
   const password = randomBytes(32).toString('hex')
   const options = ['--no-defaults', '--datadir=' + data, '--skip-log-bin', '--innodb-buffer-pool-size=32M',
-    '--mysqlx=OFF', '--performance-schema=OFF', '--max-connections=25', '--bind-address=127.0.0.1',
+    '--secure-file-priv=NULL', '--mysqlx=OFF', '--performance-schema=OFF', '--max-connections=25', '--bind-address=127.0.0.1',
     '--port=' + port, '--socket=' + join(root, 'mysql.sock'), '--log-error=' + join(root, 'mysqld.log')]
   const client = ['--no-defaults', '--no-login-paths', '--protocol=TCP', '--host=127.0.0.1',
     '--port=' + port, '--user=root', '--connect-timeout=2']

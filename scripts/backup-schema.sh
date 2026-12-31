@@ -15,25 +15,84 @@ schema_manifest() {
   printf '%s %s\n' "$count" "${digest%% *}"
 }
 
+# 一个成品一把锁。只允许持有一把，不等待网络传输。中断残留须核对后手工处理，
+# 不以时间或 PID 推断锁已失效。mkdir 在宿主、MySQL 容器和 Git Bash 均可用。
+dump_lock=
+lock_dump() {
+  local path=$1.lock retry
+  [[ -z $dump_lock ]] || return 1
+  for ((retry=0; retry<50; retry++)); do
+    if (umask 077; mkdir -- "$path" 2>/dev/null); then
+      dump_lock=$path
+      return 0
+    fi
+    sleep 0.1 || return 1
+  done
+  echo "无法锁定备份，请核查复验和在途状态：${1##*/}" >&2
+  return 1
+}
+
+unlock_dump() {
+  [[ -n $dump_lock ]] || return 0
+  rmdir -- "$dump_lock" || return 1
+  dump_lock=
+}
+
+check_receipt() {
+  local receipt=$1 digest=$2 value
+  [[ -f $receipt && ! -L $receipt && $digest =~ ^[a-f0-9]{64}$ ]] || return 1
+  value=$(< "$receipt") || return 1
+  [[ $value == "$digest" ]]
+}
+
+# 发布先占用本次文件名再签出回执。已有文件、孤立回执或尚待核对的上传均不得覆盖。
+publish_once() (
+  local tmp=$1 out=$2 digest=$3
+  lock_dump "$out" || exit 1
+  trap 'rm -f -- "$dump_lock/receipt"; unlock_dump' EXIT
+  [[ ! -e $out && ! -L $out && ! -e $out.verified && ! -L $out.verified &&
+     ! -e $out.inflight && ! -L $out.inflight ]] || exit 2
+  printf '%s\n' "$digest" > "$dump_lock/receipt" || exit 1
+  ln -T -- "$tmp" "$out" || exit 1
+  mv -T -- "$dump_lock/receipt" "$out.verified" || exit 1
+)
+
 # 在受控备份目录内将校验结果绑定到完整压缩包。旧文件、.part 和隔离区不补发凭据。
 publish_dump() {
   local tmp=$1 prefix=$2 checksum attempt
   checksum=$(sha256sum < "$tmp") || return 1
   # 硬链接确保并发时绝不覆盖另一次备份。回执缺失或不匹配时同步脚本拒绝该文件。
   for attempt in 1 2 3; do
-    if ln -T -- "$tmp" "$OUT" 2>/dev/null; then break; fi
-    [[ -e $OUT && $attempt -lt 3 ]] || return 1
+    if publish_once "$tmp" "$OUT" "${checksum%% *}"; then
+      return 0
+    else
+      [[ $? == 2 && $attempt -lt 3 ]] || return 1
+    fi
     sleep 1
     OUT="$prefix-$(date +%Y%m%d-%H%M%S).sql.gz"
   done
-  (set -C; printf '%s\n' "${checksum%% *}" > "$OUT.verified") || return 1
 }
+
+rotate_one() (
+  local old=$1
+  lock_dump "$old" || exit 1
+  trap unlock_dump EXIT
+  rm -f -- "$old.verified" || exit 1
+  if [[ -e $old.inflight || -L $old.inflight ]]; then
+    echo "轮换已撤回回执，保留在途原件，请核对异地副本：${old##*/}" >&2
+    exit 1
+  fi
+  rm -f -- "$old"
+)
 
 rotate_dumps() {
   local prefix=$1 keep=$2 old
   [[ $keep =~ ^[1-9][0-9]*$ ]] || return 1
   ls -1t -- "$prefix"-????????-??????.sql.gz | tail -n +"$((keep + 1))" |
-    while IFS= read -r old; do rm -f -- "$old.verified" "$old"; done
+    while IFS= read -r old; do
+      [[ $old == "$prefix"-* && ${old#"$prefix"-} =~ ^[0-9]{8}-[0-9]{6}\.sql\.gz$ ]] || return 1
+      rotate_one "$old" || return 1
+    done
 }
 
 # 业务和系统备份仅接受受控 mysqldump 输出。额外拒绝常见的 INSERT / REPLACE 等行数据；

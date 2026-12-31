@@ -15,6 +15,8 @@
 #   ③ 预置数据表 food 非空（dump 若被截断成空壳，这里会兜住）。
 set +x
 set -euo pipefail
+umask 077
+source "$(dirname "$0")/backup-schema.sh"
 
 SERVER_ROOT="${SERVER_ROOT:-/srv/fit-app}"
 ENV_FILE="${ENV_FILE:-$SERVER_ROOT/.env}"
@@ -23,30 +25,75 @@ BACKUP_DIR="${BACKUP_DIR:-$SERVER_ROOT/backups/db}"
 DB="${DB_NAME:-fit_app}"
 VERIFY_DB="${VERIFY_DB:-fit_app_verify_${BASHPID}_${RANDOM}}"
 
-ROOT_PW=$(sed -n 's/^MYSQL_ROOT_PASSWORD=//p' "$ENV_FILE" | head -1)
-if [ -z "$ROOT_PW" ]; then
-  echo "❌ 读不到 MYSQL_ROOT_PASSWORD（$ENV_FILE）" >&2
-  exit 1
-fi
-
+[[ $VERIFY_DB =~ ^[a-zA-Z0-9_]+$ && $DB =~ ^[a-zA-Z0-9_]+$ && ${VERIFY_DB,,} != ${DB,,} ]] || exit 1
 DUMP="${1:-}"
 if [ -z "$DUMP" ]; then
-  DUMP=$(ls -1t "$BACKUP_DIR"/${DB}-*.sql.gz 2>/dev/null | head -1 || true)
+  candidates=$(ls -1t -- "$BACKUP_DIR"/"$DB"-????????-??????.sql.gz 2>/dev/null) || candidates=
+  DUMP=${candidates%%$'\n'*}
 fi
 if [ -z "$DUMP" ] || [ ! -f "$DUMP" ] || [ -L "$DUMP" ]; then
   echo "❌ 找不到要演练的备份文件（看 $BACKUP_DIR）" >&2
   exit 1
 fi
 
-# 对已经发布的本机成品，核验失败或超限时撤回异地同步资格。旧备份不得自动补回执。
-quarantine() {
-  if [[ $1 != 0 && ${DUMP%/*} == "$BACKUP_DIR" && ${DUMP##*/} =~ ^[a-zA-Z0-9_]+-[0-9]{8}-[0-9]{6}\.sql\.gz$ &&
-        -f $DUMP.verified && ! -L $DUMP.verified ]]; then
-    rm -- "$DUMP.verified"
-    echo '已撤下同步回执，须隔离复核该备份及已有副本' >&2
-  fi
+MY() { docker exec -i -e MYSQL_PWD "$MYSQL_CONTAINER" mysql -uroot --default-character-set=utf8mb4 "$@"; }
+
+# 不在 [[ ... ]] 内执行查询。客户端可能在输出正确数字之后断连并返回非零。
+require_zero() {
+  local value
+  value=$(MY "$@") || return 1
+  [[ $value == 0 ]]
 }
-trap 'quarantine $?' EXIT
+
+created=0
+finish_verify() {
+  local status=$? checksum
+  trap - EXIT
+  if (( created )); then
+    if ! MY -e "DROP DATABASE IF EXISTS \`$VERIFY_DB\`;" >/dev/null 2>&1 ||
+       ! require_zero -BN -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$VERIFY_DB'"; then
+      echo '未能确认清理临时库，保持隔离并核查残留' >&2
+      status=1
+    fi
+  fi
+  if [[ -n $dump_lock ]]; then
+    if [[ -f $dump_lock/receipt ]]; then
+      if (( status == 0 )); then
+        checksum=$(sha256sum < "$DUMP") && check_receipt "$dump_lock/receipt" "${checksum%% *}" &&
+          mv -T -- "$dump_lock/receipt" "$DUMP.verified" || status=1
+      fi
+      if (( status != 0 )); then
+        rm -f -- "$dump_lock/receipt"
+        echo "已撤下同步回执，请核查在途传输及异地副本：${DUMP##*/}" >&2
+      fi
+    fi
+    unlock_dump || status=1
+  fi
+  if (( status == 0 )); then echo "✅ 恢复演练通过：这份备份可以恢复成可用的库"; fi
+  exit "$status"
+}
+trap finish_verify EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
+
+# 按实际父目录识别受控成品，包括裸文件名、相对路径和带 ./ 的路径。
+# 同一份文件复验期间先收回回执，成功且字节仍匹配才原样归还。旧备份不补回执。
+parent=$(dirname -- "$DUMP")
+if [[ $parent -ef $BACKUP_DIR && ${DUMP##*/} =~ ^[a-zA-Z0-9_]+-[0-9]{8}-[0-9]{6}\.sql\.gz$ ]]; then
+  DUMP="$BACKUP_DIR/${DUMP##*/}"
+  lock_dump "$DUMP"
+  [[ -f $DUMP && ! -L $DUMP && ! -L $DUMP.verified ]] || exit 1
+  if [[ -e $DUMP.verified ]]; then
+    [[ -f $DUMP.verified ]] || exit 1
+    mv -T -- "$DUMP.verified" "$dump_lock/receipt"
+  fi
+fi
+ROOT_PW=$(sed -n 's/^MYSQL_ROOT_PASSWORD=//p' "$ENV_FILE" | head -1)
+if [ -z "$ROOT_PW" ]; then
+  echo "❌ 读不到 MYSQL_ROOT_PASSWORD（$ENV_FILE）" >&2
+  exit 1
+fi
 
 # ── 体积闸：过大的 dump 不往这个实例里灌 ──
 # 这个 MySQL 与 quizzy 共用，容器内存上限只有 384MB。2026-10-16 实测踩过：
@@ -63,11 +110,8 @@ if [ "$DUMP_BYTES" -gt "$MAX_BYTES" ]; then
   exit 3
 fi
 
-[[ $VERIFY_DB =~ ^[a-zA-Z0-9_]+$ && $DB =~ ^[a-zA-Z0-9_]+$ && ${VERIFY_DB,,} != ${DB,,} ]] || exit 1
 export MYSQL_PWD="$ROOT_PW"
-MY() { docker exec -i -e MYSQL_PWD "$MYSQL_CONTAINER" mysql -uroot --default-character-set=utf8mb4 "$@"; }
 
-source "$(dirname "$0")/backup-schema.sh"
 check_dump_rows "$DUMP"
 manifest=$(gzip -dc -- "$DUMP" | awk '/^-- fit-app-schema-/ {print}')
 native=0
@@ -80,17 +124,10 @@ elif [[ ${REQUIRE_MANIFEST:-0} == 1 ]]; then
   exit 1
 fi
 
-# 清理结果也是演练判据。建库失败时绝不接管同名旧库。
-cleanup() {
-  MY -e "DROP DATABASE IF EXISTS \`$VERIFY_DB\`;" >/dev/null 2>&1 &&
-    [[ $(MY -BN -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$VERIFY_DB'") == 0 ]] ||
-    { echo '未能确认清理临时库，保持隔离并核查残留' >&2; return 1; }
-}
-
 echo "==> 演练对象：$DUMP（$(du -h "$DUMP" | cut -f1)）"
 
 MY -e "CREATE DATABASE \`$VERIFY_DB\` DEFAULT CHARACTER SET utf8mb4;"
-trap 'status=$?; cleanup || status=1; quarantine "$status"; exit "$status"' EXIT
+created=1
 
 echo "==> 灌入临时库 $VERIFY_DB"
 gunzip -c "$DUMP" | MY "$VERIFY_DB" >/dev/null 2>&1 || { echo '导入临时库失败' >&2; exit 1; }
@@ -116,7 +153,8 @@ while IFS= read -r table; do
     native_update_grant) grant_found=1 ;;
     flyway_native_update_history) history_found=1 ;;
     log_error_group|log_error_event|log_audit|traffic_event)
-      [[ $(MY -BN "$VERIFY_DB" -e "SELECT COUNT(*) FROM $table" </dev/null) == 0 ]] || { echo "恢复库包含日志或访问明细" >&2; exit 1; } ;;
+      require_zero -BN "$VERIFY_DB" -e "SELECT COUNT(*) FROM $table" </dev/null ||
+        { echo "未能确认日志或访问表为空" >&2; exit 1; } ;;
   esac
 done <<< "$names"
 (( native == grant_found && native == history_found )) ||
@@ -138,12 +176,8 @@ echo "✅ 表数量一致：$RES_TABLES 张"
 
 # 判据 ③：预置食物库非空（它来自迁移种子，必然存在；为空说明 dump 被截断了）
 FOOD_ROWS=$(MY -N -e "SELECT COUNT(*) FROM \`$VERIFY_DB\`.food")
-if [ "$FOOD_ROWS" -le 0 ]; then
-  echo "❌ 恢复库的 food 表为空——dump 很可能被截断了" >&2
+if [[ ! $FOOD_ROWS =~ ^[1-9][0-9]*$ ]]; then
+  echo "❌ 无法确认恢复库的 food 表非空" >&2
   exit 1
 fi
 echo "✅ 预置食物库非空：$FOOD_ROWS 行"
-
-trap 'quarantine $?' EXIT
-cleanup
-echo "✅ 恢复演练通过：这份备份可以恢复成可用的库"

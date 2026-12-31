@@ -29,10 +29,8 @@ internal class InstallGuard(private val context: Context) {
     private val recovery = InstallRecovery()
     private var record: InstallRecord? = null
     private var foreground: Activity? = null
-    private var writer: Job? = null
+    private var submission = InstallSubmission()
     private var inProcess: String? = null
-    private var permission: (() -> Boolean)? = null
-    private var cancelRequested = false
     private var terminalFailure = false
     private var query: Deferred<*>? = null
     private val requests = Channel<Unit>(Channel.CONFLATED)
@@ -72,11 +70,10 @@ internal class InstallGuard(private val context: Context) {
                             requests.trySend(Unit)
                         }
                     } else if (blocked) {
-                        if (permission != null) {
+                        if (submission.permission != null) {
                             // The pending-action callback never arrived. Revoke the
                             // foreground launch and try to cancel, without assuming success.
-                            permission = null
-                            cancelRequested = true
+                            submission.cancel()
                             requests.trySend(Unit)
                         }
                         message = "请回到系统安装器完成或取消，再重新核对。仍无法确认时可重启设备后重试"
@@ -87,8 +84,8 @@ internal class InstallGuard(private val context: Context) {
     }
 
     private fun publish() {
-        blocked = writer != null || protectsWrites(record)
-        pending = writer != null || record?.stage != InstallStage.IDLE
+        blocked = submission.writing || protectsWrites(record)
+        pending = submission.writing || record?.stage != InstallStage.IDLE
     }
 
     fun clearMessage() { message = null }
@@ -100,16 +97,15 @@ internal class InstallGuard(private val context: Context) {
     }
 
     fun pause() {
+        val interrupted = submission.pause()
         foreground = null
         timer?.cancel()
-        if (writer != null || permission != null) cancel()
+        if (interrupted) recheck()
     }
 
     fun cancel() {
         if (!enabled) return
-        permission = null
-        cancelRequested = true
-        writer?.cancel()
+        submission.cancel()
         recheck()
     }
 
@@ -151,7 +147,7 @@ internal class InstallGuard(private val context: Context) {
     }
 
     private suspend fun conflict() {
-        permission = null
+        submission.takePermission()
         recovery.reset()
         message = "安装记录与系统不一致，请核实安装状态"
         val previous = record
@@ -183,7 +179,7 @@ internal class InstallGuard(private val context: Context) {
         }
         val snapshot = bounded { installer.snapshot(current) }
         val decision = recovery.decide(
-            current, snapshot, SystemClock.elapsedRealtime(), cancelRequested, terminalFailure,
+            current, snapshot, SystemClock.elapsedRealtime(), submission.cancelRequested, terminalFailure,
             restarted = inProcess == null || current?.task?.id != inProcess,
         )
         when (decision) {
@@ -207,12 +203,11 @@ internal class InstallGuard(private val context: Context) {
     private suspend fun finish(current: InstallRecord?, original: Boolean) {
         persist(InstallRecord(current?.generation ?: 0L, InstallStage.IDLE, null))
         message = if (original) {
-            if (cancelRequested) "安装已取消，可继续使用当前版本"
+            if (submission.cancelRequested) "安装已取消，可继续使用当前版本"
             else message ?: "仍在使用原版本，可重新检查更新"
         } else null
-        permission = null
+        submission = InstallSubmission()
         inProcess = null
-        cancelRequested = false
         terminalFailure = false
     }
 
@@ -227,16 +222,16 @@ internal class InstallGuard(private val context: Context) {
         if (!enabled || blocked || pending || !serial.tryLock()) {
             throw UpdateException("正在核对上次安装，请稍后重试")
         }
-        writer = coroutineContext.job
+        val attempt = InstallSubmission(coroutineContext.job)
+        submission = attempt
         publish()
-        cancelRequested = false
         terminalFailure = false
-        permission = null
+        var submitted = false
         clearMessage()
 
         fun checkpoint() {
             coroutineContext.ensureActive()
-            if (!blocked || cancelRequested || foreground == null || !safe() || !canInstall()) {
+            if (!blocked || attempt.cancelRequested || foreground == null || !safe() || !canInstall()) {
                 throw UpdateException("安装条件已变化，请在前台重新检查")
             }
             update.checkTime(System.currentTimeMillis() / 1000)
@@ -270,28 +265,29 @@ internal class InstallGuard(private val context: Context) {
             val staged = preparing.copy(task = task.copy(installerId = id))
             persist(staged)
             checkpoint()
-            installer.submit(staged, file, update) {
+            installer.submit(staged, file, update, attempt) {
                 // Streams have been synced and closed. No cached or coalesced GET here.
-                checkpoint()
-                revalidate()
-                check(withContext(Dispatchers.IO) { installedApk(context) } == previous)
-                checkpoint()
-                if (record != staged || read() != staged) {
-                    conflict()
-                    throw UpdateException("安装记录异常，请重新核对")
-                }
-                persist(staged.copy(stage = InstallStage.COMMITTING))
-                checkpoint()
+                attempt.authorize(
+                    checkpoint = ::checkpoint,
+                    revalidate = {
+                        revalidate()
+                        check(withContext(Dispatchers.IO) { installedApk(context) } == previous)
+                        if (record != staged || read() != staged) {
+                            conflict()
+                            throw UpdateException("安装记录异常，请重新核对")
+                        }
+                    },
+                    markCommitting = { persist(staged.copy(stage = InstallStage.COMMITTING)) },
+                    canConfirm = safe,
+                )
                 inProcess = task.id
-                permission = safe
             }
+            submitted = true
         } catch (e: Exception) {
-            permission = null
-            cancelRequested = true
             if (e is CancellationException || e is UpdateException) throw e
             throw UpdateException("未能提交安装，请检查系统限制和可用空间后重试")
         } finally {
-            writer = null
+            attempt.writerFinished(submitted)
             publish()
             serial.unlock()
             recheck()
@@ -324,10 +320,10 @@ internal class InstallGuard(private val context: Context) {
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Int.MIN_VALUE)
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> present(current, intent)
-            PackageInstaller.STATUS_SUCCESS -> permission = null
+            PackageInstaller.STATUS_SUCCESS -> submission.takePermission()
             else -> {
                 val failure = installFailure(status) ?: return
-                permission = null
+                submission.takePermission()
                 terminalFailure = true
                 message = failure
             }
@@ -337,14 +333,13 @@ internal class InstallGuard(private val context: Context) {
 
     private suspend fun present(current: InstallRecord, intent: Intent) {
         if (current.stage == InstallStage.PRESENTED || terminalFailure) return
-        val allowed = permission
-        permission = null
+        val allowed = submission.takePermission()
         val host = foreground
-        if (host != null && !host.isFinishing && !host.isDestroyed && !cancelRequested && allowed?.invoke() == true &&
+        if (host != null && !host.isFinishing && !host.isDestroyed && !submission.cancelRequested && allowed?.invoke() == true &&
             runCatching { check(canInstall()); host.confirmInstallation(intent) }.isSuccess) {
             persist(current.copy(stage = InstallStage.PRESENTED))
         } else {
-            cancelRequested = true
+            submission.cancel()
             message = "已无法打开本次系统确认，请等待核对后重试"
         }
     }

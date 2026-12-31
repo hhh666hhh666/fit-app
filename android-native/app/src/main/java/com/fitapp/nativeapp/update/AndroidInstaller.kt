@@ -68,6 +68,7 @@ internal class AndroidInstaller(private val app: Context) {
         record: InstallRecord,
         file: File,
         update: UpdateManifest,
+        submission: InstallSubmission,
         authorize: suspend () -> Unit,
     ) = withContext(Dispatchers.IO) {
         val task = requireNotNull(record.task)
@@ -86,7 +87,7 @@ internal class AndroidInstaller(private val app: Context) {
             val sender = PendingIntent.getBroadcast(app, id, callback, flags).intentSender
             withContext(Dispatchers.Main.immediate) { authorize() }
             ensureActive()
-            session.commit(sender)
+            submission.commit { session.commit(sender) }
         }
     }
 }

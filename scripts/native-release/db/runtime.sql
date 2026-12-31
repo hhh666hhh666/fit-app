@@ -30,6 +30,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`workout` TO `fit_service`@`%`
 GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`workout_block` TO `fit_service`@`%`;
 GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`workout_set` TO `fit_service`@`%`;
 GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`traffic_event` TO `fit_service`@`%`;
-GRANT SELECT, INSERT ON `fit_app`.`log_error_event` TO `fit_service`@`%`;
-GRANT SELECT, INSERT, UPDATE ON `fit_app`.`log_error_group` TO `fit_service`@`%`;
+-- 管理端数据空间按预览清理异常明细和空分组。
+GRANT SELECT, INSERT, DELETE ON `fit_app`.`log_error_event` TO `fit_service`@`%`;
+GRANT SELECT, INSERT, UPDATE, DELETE ON `fit_app`.`log_error_group` TO `fit_service`@`%`;
 GRANT SELECT (`id`) ON `fit_app`.`user` TO `fit_admission`@`%`;

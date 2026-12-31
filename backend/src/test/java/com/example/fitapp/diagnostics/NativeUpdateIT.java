@@ -9,6 +9,7 @@ import com.example.fitapp.module.auth.service.AuthService;
 import com.example.fitapp.module.auth.vo.LoginVO;
 import com.example.fitapp.module.nativeupdate.UpdateFixture;
 import com.example.fitapp.security.JwtUtil;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -36,6 +37,7 @@ import java.time.Instant;
 import static com.example.fitapp.module.nativeupdate.UpdateFixture.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** 真实 MySQL。管理员只初始化隔离实例，三种身份通过各自连接运行迁移、准入和业务。 */
@@ -117,13 +119,15 @@ class NativeUpdateIT {
     @Autowired private AccountService accounts;
     @Autowired private TransactionTemplate tx;
     @Autowired private JdbcTemplate runtime;
+    @Autowired private ObjectMapper json;
 
     @Test
     void upgradeRecoveryAndDeletionThroughRestrictedRuntime() throws Exception {
-        assertThat(runtime.queryForObject("SELECT CURRENT_USER()", String.class)).isEqualTo("fit_service@%");
         var legacy = register("legacy");
         assertThat(jwt.parseToken(login("legacy")).updateEpoch()).isNull();
         request(STABLE, legacy.token()).andExpect(status().isServiceUnavailable());
+        runtime.update("UPDATE user SET admin=1 WHERE id=?", legacy.userId());
+        verifySpaceCleanup(legacy.token());
         accounts.delete(legacy.userId(), deletion("legacy"));
         ControlledMigration.migrate("native-update", migration, logs);
         ControlledMigration.migrate("native-update", migration, logs);
@@ -150,6 +154,8 @@ class NativeUpdateIT {
         }
         invite(actor.userId(), GRANT, EPOCH);
         invite(other.userId(), OTHER, EPOCH);
+        verifySpaceCleanup(token);
+        assertThat(ids()).containsExactly(actor.userId(), other.userId());
         request(STABLE, token).andExpect(status().isOk()).andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data").doesNotHaveJsonPath());
         request(APK, token).andExpect(status().isNotFound());
@@ -202,6 +208,52 @@ class NativeUpdateIT {
         register("invited");
         request(APK, login("invited")).andExpect(status().isForbidden());
         delivered(login("second"));
+    }
+
+    /** 建邀请表前后均通过受限运行连接，走管理员鉴权、预览、确认及实际事务。 */
+    private void verifySpaceCleanup(String token) throws Exception {
+        assertThat(runtime.queryForObject("SELECT CURRENT_USER()", String.class)).isEqualTo("fit_service@%");
+        assertThat(runtime.queryForList("SELECT * FROM information_schema.schema_privileges")).isEmpty();
+        runtime.update("""
+                INSERT INTO log_error_group(fingerprint,first_ms,last_ms)
+                VALUES ('empty',1,1),('active',1,1),('late',1,1)
+                """);
+        String insert = """
+                INSERT INTO log_error_event(event_key,fingerprint,started_ms,terminal_ms,written_ms,expires_ms,
+                    source,route_key,site_key,error_type,reason_code)
+                VALUES (?,?,1,1,1,1,'SERVER','private','','IO','UNKNOWN')
+                """;
+        runtime.update(insert, "first", "active");
+        String ticket = preview(token, "EMPTY_GROUPS", 2);
+        // 预览后新增明细，确认时必须跳过这个分组。
+        runtime.update(insert, "next", "late");
+        cleanOnce(token, ticket, 1, 1);
+        assertThat(runtime.queryForList("SELECT fingerprint FROM log_error_group ORDER BY fingerprint", String.class))
+                .containsExactly("active", "late");
+        cleanOnce(token, preview(token, "ERRORS", 2), 2, 0);
+        assertThat(runtime.queryForList("SELECT event_key FROM log_error_event")).isEmpty();
+        cleanOnce(token, preview(token, "EMPTY_GROUPS", 2), 2, 0);
+        assertThat(runtime.queryForList("SELECT fingerprint FROM log_error_group")).isEmpty();
+    }
+
+    private String preview(String token, String category, int count) throws Exception {
+        var response = mvc.perform(post("/api/admin/space/preview").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("""
+                                {"category":"%s","before":"2020-01-01"}
+                                """.formatted(category)))
+                .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.count").value(count))
+                .andReturn().getResponse();
+        return json.readTree(response.getContentAsByteArray()).at("/data/ticket").asText();
+    }
+
+    private void cleanOnce(String token, String ticket, int removed, int skipped) throws Exception {
+        var request = post("/api/admin/space/clean").header("Authorization", "Bearer " + token)
+                .contentType("application/json").content("""
+                        {"ticket":"%s","confirmation":"永久删除"}
+                        """.formatted(ticket));
+        mvc.perform(request).andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.removed").value(removed)).andExpect(jsonPath("$.data.skipped").value(skipped));
+        mvc.perform(request).andExpect(jsonPath("$.code").value(409));
     }
 
     private void invite(long user, String grant, String epoch) {
