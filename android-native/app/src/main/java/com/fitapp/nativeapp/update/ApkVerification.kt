@@ -122,13 +122,21 @@ internal fun trustedInstallSource(context: Context): Boolean {
 }
 
 @Suppress("DEPRECATION")
+internal fun archiveMetadata(pm: PackageManager, file: File): ApkMetadata {
+    // Android 9 and 10 only collect archive certificates when GET_SIGNATURES is set.
+    // Still verify the current signers from signingInfo on API 28 and above.
+    val flags = if (Build.VERSION.SDK_INT in 28..29) {
+        certificateFlags or PackageManager.GET_SIGNATURES
+    } else certificateFlags
+    return requireNotNull(pm.getPackageArchiveInfo(file.absolutePath, flags)).metadata()
+}
+
 internal fun verifyArchive(context: Context, file: File, update: UpdateManifest): InstalledApk {
     require(file.parentFile == updateCache(context) && file.extension == "apk")
     require(Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS))
     require(update.applicationId == context.packageName && update.signerSha256 == BuildConfig.UPDATE_SIGNER_SHA256)
     val current = installedApk(context)
-    val info = requireNotNull(context.packageManager.getPackageArchiveInfo(file.absolutePath, certificateFlags))
-    info.metadata().verifyTarget(update, current, Build.VERSION.SDK_INT)
+    archiveMetadata(context.packageManager, file).verifyTarget(update, current, Build.VERSION.SDK_INT)
     require(file.inputStream().use { digestApk(it, update.apkBytes) } == update.apkSha256)
     return current
 }

@@ -8,7 +8,7 @@ const fixture = code => ({ path: code + '.apk', hash: String(code).repeat(64) })
 const files = { first: fixture(2), wrong: fixture('3-other'), next: fixture(3) }
 
 function simulate({ api = 28, avd = options.avd, existing = false, qemu = true, usb = false,
-  reconnect = false, wrong = 'UPDATE_INCOMPATIBLE', changeUid = false, smoke = false } = {}) {
+  reconnect = false, wrong = 'UPDATE_INCOMPATIBLE', changeUid = false, smoke = false, tests = 3 } = {}) {
   const writes = []
   let code = 0, transport = 1
   const component = pkg + '/com.fitapp.nativeapp.MainActivity'
@@ -30,7 +30,13 @@ function simulate({ api = 28, avd = options.avd, existing = false, qemu = true, 
     }
     assert.equal(args[2], 'shell')
     if (args[3] === 'sha256sum') return ok(fixture(code).hash + '  base.apk')
-    if (args[4] === 'instrument') return ok('OK (2 tests)')
+    if (args[4] === 'instrument') {
+      assert.deepEqual(args[8].split(','), [
+        'com.fitapp.nativeapp.update.InstallJournalDeviceTest',
+        'com.fitapp.nativeapp.update.ArchiveSignatureTest',
+      ])
+      return ok(`OK (${tests} tests)`)
+    }
     if (args[4] === 'start') return ok('Status: ok\nActivity: ' + component)
     const response = {
       'getprop ro.kernel.qemu': qemu ? '1' : '',
@@ -74,13 +80,18 @@ test('异签未按预期失败、连接变化或 UID 改变均停止', async () 
   }
 })
 
+test('只返回原有的两项 Debug 检查时不能判为通过', async () => {
+  await assert.rejects(simulate({ smoke: true, tests: 2 }).verify(), /APK 归档签名测试失败/)
+})
+
 test('两次冷启动，异签被拒后才允许同签更新，无授权和清理命令', async () => {
-  for (const api of [26, 28, 31, 34]) {
-    const mock = simulate({ api, smoke: api === 28 })
+  for (const api of [26, 28, 29, 31, 34]) {
+    const smoke = api === 28 || api === 29
+    const mock = simulate({ api, smoke })
     const result = await mock.verify()
     assert.equal(result.api, api)
     assert.equal(result.coldStarts, 2)
-    assert.equal(result.debugTests, api === 28 ? 2 : 0)
+    assert.equal(result.debugTests, smoke ? 3 : 0)
     assert.deepEqual(mock.writes.slice(0, 3), [
       ['--user', '0', '2.apk'], ['-r', '--user', '0', '3-other.apk'], ['-r', '--user', '0', '3.apk'],
     ])
