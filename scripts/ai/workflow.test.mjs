@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { affected, command } from './preflight.mjs';
-import { dependencies, inputKey, plan, reusable, schedule, summarize } from './verify.mjs';
+import { bash, dependencies, inputKey, plan, reusable, schedule, summarize } from './verify.mjs';
 import { validate } from './create-pr.mjs';
 import { checkRun, inspect, jobs, watch } from './watch-ci.mjs';
 
@@ -44,6 +44,47 @@ test('验证覆盖仓库守卫和各工程，工作流名称与 CI 同步', () =
   assert.ok(yaml.includes('working-directory: android-native'));
   assert.ok(yaml.includes('run: ./gradlew --no-daemon ' + tasks.join(' ')));
   assert.equal(dependencies(['android-native']), null);
+});
+
+test('双层代理按完整差异执行，拉取或探针失败时阻断 CI', t => {
+  const yaml = fs.readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.ok(yaml.includes('run: bash scripts/ci-log-proxy.sh "$BASE_SHA"'));
+  const script = fileURLToPath(new URL('../ci-log-proxy.sh', import.meta.url)).replaceAll('\\', '/');
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fit-proxy-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => command('git', args, { cwd });
+  git('init', '-q', '-b', 'topic');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.invalid');
+  function commit(file) {
+    const full = path.join(cwd, file);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.appendFileSync(full, 'changed\n');
+    git('add', '--', file);
+    git('commit', '-qm', 'fixture');
+    return git('rev-parse', 'HEAD');
+  }
+  // 只替换外部命令，真实执行脚本中的 Git 比较和失败传递。
+  const run = (base, fail = '') => command(bash(), ['-c', `
+    docker() { echo "docker $*"; if [[ "$2" == "$FAIL" ]]; then return 8; fi; }
+    python3() { echo "python3 $*"; if [[ "$FAIL" == probe ]]; then return 9; fi; }
+    source "$1" "$2"
+  `, 'test', script, base], { cwd, env: { ...process.env, FAIL: fail } });
+  const expected = 'docker pull python:3.12-slim\ndocker pull nginx:1.30-alpine\npython3 -B scripts/test-log-proxy.py';
+  const first = commit('README.md');
+  let base = commit('README.md');
+  assert.doesNotMatch(run(first), /docker|python3/);
+  for (const file of ['deploy/nginx/site.conf.example', 'frontend/nginx.conf', 'scripts/test-log-proxy.py',
+    'scripts/ci-log-proxy.sh', '.github/workflows/ci.yml']) {
+    commit(file);
+    const tip = commit('README.md');
+    assert.equal(run(base), expected);
+    base = tip;
+  }
+  for (const unknown of ['', '0'.repeat(40), 'f'.repeat(40)]) assert.equal(run(unknown), expected);
+  assert.throws(() => run(first, 'python:3.12-slim'), { status: 8 });
+  assert.throws(() => run(first, 'nginx:1.30-alpine'), { status: 8 });
+  assert.throws(() => run(first, 'probe'), { status: 9 });
 });
 
 test('摘要保留测试数量和去重后的警告，忽略测试标题中的提醒', () => {

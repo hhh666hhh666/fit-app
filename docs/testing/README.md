@@ -74,6 +74,8 @@ npm run build
 
 [清理和查询测试](../../scripts/test-server-logs.py)还模拟恢复后账号编号和操作编号同时复用，核对隔离目录不可查询、两天的文件按各自写入日到期。[部署测试](../../scripts/test-log-deploy.sh)用模拟的 rsync 和 ossutil 检查默认备份来源，避免纳入技术日志。
 
+[CI 的双层代理检查](../../scripts/ci-log-proxy.sh)在现有文档检查任务中执行。PR 比较目标提交与检出的合并结果，主干推送比较推送前后的提交。宿主站点样例、前端 Nginx 配置、探针、检查脚本或 [CI 工作流](../../.github/workflows/ci.yml)任一发生变化时，先拉取 Python 和 Nginx 镜像，再运行探针。无法判断差异时也运行。镜像拉取或探针失败会使任务失败。
+
 要单独复测双层代理，在已缓存 `python:3.12-slim` 和 `nginx:1.30-alpine` 的本机 Docker 环境运行 [`python3 -B scripts/test-log-proxy.py`](../../scripts/test-log-proxy.py)。脚本使用三个共享回环的断网容器，不发布端口。测试会缩小两层请求体限额及超时，用模拟后端产生 502 和 504，并用对照站点验证容器输出和 syslog 接收正常。该测试不读取宿主站点配置。
 
 其中 12 次请求专测原生更新。清单和 APK 下载都要检查两层各自产生的 502、504，核对 JSON、禁止缓存和禁止嗅探响应头。另查上游 429 的 `Retry-After`、上游 502 和 504 的原始正文，以及 APK 断流后收到的字节。对照站点以外的请求标记不得进入日志。
