@@ -1,9 +1,11 @@
 import { readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { checkDirectory, readFile } from '../sign/io.mjs'
 import { parseJson, requireThat, sha256 } from '../sign/json.mjs'
-import { apkDigest, loadCurrent, paths } from '../control/storage.mjs'
+import { apkDigest, loadCurrent, repairPaths } from '../control/storage.mjs'
+import { repairLedgerPath } from '../sign/repair-ledger.mjs'
+import { checkBinding } from './registration.mjs'
 
 // Both local verifiers authenticate their own originals. While holding the external
 // write fence also compare the other side's bytes against the independently anchored
@@ -19,14 +21,18 @@ function original(dir, fields, record) {
     sha256(readFile(join(dir, 'receipt.json'))) === record.receiptSha256, '对端归档与外部登记不符')
 }
 
-export function checkSigningOriginals(ledger, expected) {
+export function checkSigningOriginals(ledger, expected, reg = {}) {
   requireThat(expected, '缺少签名端登记')
-  const bytes = readFile(join(ledger, 'ledger.json'), 16 * 1024 * 1024)
+  const path = repairLedgerPath(ledger, reg)
+  const bytes = readFile(path, 16 * 1024 * 1024)
   requireThat(sha256(bytes) === expected, '对端账本改变')
-  const { schema, records } = parseJson(bytes)
-  requireThat(schema === 2 && Array.isArray(records) && records.length <= 3, '签名端账本异常')
-  const entries = ['ledger.json']
+  const state = parseJson(bytes)
+  const { schema, records } = state
+  checkBinding(reg, state)
+  requireThat(schema === (reg.httpsSha256 ? 3 : 2) && Array.isArray(records) && records.length <= 3, '签名端账本异常')
+  const entries = [basename(path)]
   for (const [i, record] of records.entries()) {
+    checkBinding(reg, record)
     requireThat(record.sequence === BigInt(20 + i) && record.status === 'signed', '对端有未确认预留')
     entries.push(String(record.sequence))
     original(join(ledger, String(record.sequence)), record, record)
@@ -34,9 +40,11 @@ export function checkSigningOriginals(ledger, expected) {
   requireThat(isDeepStrictEqual(readdirSync(ledger).sort(), entries.sort()), '对端存在未核实的锁或占号')
 }
 
-export function checkControlOriginals(root, expected, index, verifyAudience) {
-  const target = paths(root, true)
+export function checkControlOriginals(root, expected, index, verifyAudience, reg = {}) {
+  const target = repairPaths(root, reg)
   const state = loadCurrent(target, expected)
+  checkBinding(reg, state.repair)
+  requireThat(state.repair.schema === (reg.httpsSha256 ? 2 : undefined), '控制端私有模式不符')
   const active = state.current
   const phase = index === 0 ? 'initial' : 'complete'
   requireThat(!state.paused && !state.pending && !state.repair.invalidated && state.repair.phase === phase &&
@@ -45,6 +53,7 @@ export function checkControlOriginals(root, expected, index, verifyAudience) {
     readFile(join(target.api, 'migration.ready'), 32).equals(Buffer.from(state.authEpoch)), '签包时通道未就绪')
   verifyAudience(target.api, state.audience, state.authEpoch)
   for (const [i, record] of state.versions.entries()) {
+    checkBinding(reg, record)
     requireThat(record.fields.sequence === BigInt(20 + i), '控制端历史顺序不符')
     original(join(target.vault, 'candidate-' + record.fields.sequence), record.fields, record)
   }

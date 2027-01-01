@@ -2,18 +2,12 @@ import { existsSync, mkdtempSync, readdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { checkOrdinaryRecipe, repairRecipeDigest } from '../build/recipe.mjs'
+import { httpsBinding, repairRole } from '../repair/registration.mjs'
 import { parsePin, verifyManifest, verifyCandidate, verifyReceipt } from '../sign/protocol.mjs'
 import { requireThat, sha256 } from '../sign/json.mjs'
 import { apkDigest, copyBundle, dropHandoff, read, syncDir } from './storage.mjs'
 
-// Never select the role or the expected recipe from a candidate's own metadata.
-function repairRole(session, index) {
-  const role = ['A', 'B', 'C'][index]
-  requireThat(role, '仅接受三版演练原件')
-  return { roundId: session.roundId, role, planSha256: role === 'B' ? session.planSha256 : null }
-}
-
-function readBundle(dir, { config: { trust, tools }, verifyApk, now, session }, index, stagedAt = now()) {
+function readBundle(dir, { config: { trust, tools }, verifyApk, now, session }, index, stagedAt = now(), audit) {
   if (session) requireThat(readdirSync(dir).length === 4, '演练原件目录不符')
   const raw = read(join(dir, 'manifest.json'))
   const manifest = verifyManifest(raw, trust, now())
@@ -36,7 +30,7 @@ function readBundle(dir, { config: { trust, tools }, verifyApk, now, session }, 
     requireThat(receipt.recipeSha256 === repairRecipeDigest(receipt, trust, repair), '演练构建配方不匹配')
   } else checkOrdinaryRecipe(receipt)
   verifyBytes(apk, manifest)
-  verifyApk(apk, manifest, trust, tools, repair)
+  verifyApk(apk, manifest, trust, tools, repair, audit)
   const { sequence, versionCode, versionName, sourceCommit, signerSha256, apkBytes, apkSha256,
     trustEpoch, issuedAt, expiresAt, keyId, notes } = manifest
   return {
@@ -44,7 +38,7 @@ function readBundle(dir, { config: { trust, tools }, verifyApk, now, session }, 
       trustEpoch, jobId: binding.jobId, manifestSha256: binding.manifestSha256 },
     notesSha256: sha256(notes), receiptSha256: binding.receiptSha256, keyId, issuedAt, expiresAt,
     ...repair && { stagedAt, candidateSha256: sha256(candidate), sourceApprovalId: receipt.approvalId,
-      recipeSha256: receipt.recipeSha256 },
+      recipeSha256: receipt.recipeSha256, ...httpsBinding(repair) },
   }
 }
 
@@ -59,9 +53,9 @@ export function verifyPublished({ releases }, current) {
   verifyBytes(join(dir, 'app.apk'), current)
 }
 
-export function verifyOriginal(ctx, record) {
+export function verifyOriginal(ctx, record, audit) {
   const index = ctx.session && [20n, 21n, 22n].indexOf(record.fields.sequence)
-  const actual = readBundle(join(ctx.paths.vault, 'candidate-' + record.fields.sequence), ctx, index, record.stagedAt)
+  const actual = readBundle(join(ctx.paths.vault, 'candidate-' + record.fields.sequence), ctx, index, record.stagedAt, audit)
   requireThat(isDeepStrictEqual(actual, record), '暂存原件与账本不匹配')
 }
 

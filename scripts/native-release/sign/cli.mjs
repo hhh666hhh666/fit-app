@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { checkBinding } from '../repair/registration.mjs'
 import { readFile, saveNew } from './io.mjs'
 import { parseJson, requireThat, seconds, sha256, stringify } from './json.mjs'
 import { challengeKey, initKey, keyPin, loadKey, readPass, restoreKey } from './keys.mjs'
@@ -62,7 +63,9 @@ function run(cmd, args) {
     return { sha256: sha256(signed) }
   }
   const [path, source, authorization, role, apk] = args
-  const { trust, ledger, tools, apkDir, manifestDir, reserveDir } = config(path)
+  const settings = config(path)
+  checkBinding({}, settings, settings.trust)
+  const { trust, ledger, tools, apkDir, manifestDir, reserveDir } = settings
   if (args.length === 1 && cmd === 'init-ledger') {
     initLedger(ledger, trust)
     return { initialized: true }

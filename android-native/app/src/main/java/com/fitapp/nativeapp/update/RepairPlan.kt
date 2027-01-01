@@ -71,7 +71,7 @@ internal fun TrustedPayload.validFields() =
         apkSha256.matches(updateDigestPattern) && notesSha256.matches(updateDigestPattern) &&
         apkBytes in 1..MAX_APK_BYTES && sourceCommit.matches(Regex("[0-9a-f]{40}"))
 
-private fun verifyDrillIdentity(role: String, policy: UpdatePolicy, installed: InstalledApk) {
+internal fun verifyDrillIdentity(role: String, policy: UpdatePolicy, installed: InstalledApk) {
     val port = isolatedOrigin.matchEntire(policy.apiOrigin)?.groupValues?.get(1)?.toInt()
     val code = when (role) {
         "A" -> 2L

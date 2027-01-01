@@ -5,6 +5,8 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { newPrivateDir, readFile, saveNew, syncDir } from '../sign/io.mjs'
 import { parseJson, requireThat, seconds, sha256, stringify } from '../sign/json.mjs'
 import { checkTrust, parsePin, verifyManifest } from '../sign/protocol.mjs'
+import { verifyHttps } from '../https/policy.mjs'
+import { httpsBinding } from './registration.mjs'
 
 const path = '/api/native-updates/stable'
 const apk = sequence => path + '/' + sequence + '/apk'
@@ -12,14 +14,21 @@ const id = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value)
 const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const digest = value => sha256(stringify(value))
 
-export function initDeliveries(directory, roundId) {
+function registrationKey(roundId, mode) {
+  const { httpsSha256 } = httpsBinding(mode)
+  // The legacy reader requires exactly 32 bytes, so cannot reuse a dedicated registry.
+  return httpsSha256 ? roundId + ':' + httpsSha256 : roundId
+}
+
+export function initDeliveries(directory, roundId, mode = {}) {
   requireThat(id(roundId), '交付轮次无效')
+  const key = registrationKey(roundId, mode)
   newPrivateDir(directory)
-  saveNew(join(directory, 'round'), roundId)
+  saveNew(join(directory, 'round'), key)
   syncDir(dirname(directory))
 }
 
-function expectedInventory({ roundId, instanceId, authEpoch, readers, routesSha256, preflightBootId, trust }) {
+function expectedInventory({ roundId, instanceId, authEpoch, readers, routesSha256, preflightBootId, trust }, mode) {
   checkTrust(trust)
   requireThat(trust.trustEpoch === 2 && trust.manifestKeys.length === 2 &&
     [roundId, instanceId, authEpoch, preflightBootId].every(id) && hash(routesSha256), '读服务登记或新信任无效')
@@ -28,10 +37,10 @@ function expectedInventory({ roundId, instanceId, authEpoch, readers, routesSha2
     new Set(readers.map(r => r.id)).size === readers.length &&
     new Set([preflightBootId, ...readers.map(r => r.bootId)]).size === readers.length + 1, '读实例重复或登记缺失')
   const { applicationId, apiOrigin, signerSha256, trustEpoch, manifestKeys } = trust
-  const configSha256 = digest({ applicationId, apiOrigin, signerSha256, trustEpoch, manifestKeys,
+  const configSha256 = digest({ applicationId, apiOrigin, signerSha256, trustEpoch, manifestKeys, ...mode,
     authEpoch, migrationReady: authEpoch, readOnly: true, flyway: false, logsMigrate: false })
   return {
-    roundId, routesSha256, readers: readers.map(({ id, bootId }) => ({ id, bootId, configSha256 })),
+    roundId, ...mode, routesSha256, readers: readers.map(({ id, bootId }) => ({ id, bootId, configSha256 })),
     oldIsolated: true, drained: true, cacheDisabled: true, privateNetwork: true, noBypass: true,
     deviceBlocked: true, terminalAuthorized: true, rolesSeparated: true,
   }
@@ -69,6 +78,7 @@ function checkState(state, registration, stage, manifest, raw) {
   const versionCode = stage === 'B' ? 3 : stage === 'C' ? 4 : 2
   const sequence = BigInt(versionCode + 18)
   requireThat(state.repair?.roundId === roundId && state.repair.phase === 'complete' && state.repair.trustEpoch === 2 &&
+    same(httpsBinding(state.repair), httpsBinding(registration)) &&
     state.repair.planSha256 === registration.planSha256 && state.repair.invalidated === false &&
     state.instanceId === instanceId && state.authEpoch === authEpoch && state.paused === (stage === 'paused') &&
     state.pending === null && state.staged === null && state.withdrawnThrough === 2 && state.highestSequence === sequence &&
@@ -120,22 +130,31 @@ export function createGates(input, adapters) {
   const { roundId, trust, planSha256, directory, preflightBootId } = registration
   const closed = join(directory, 'closed')
   const { now: clock = seconds, inspect, inventory, get, verifyApk } = adapters
-  const expected = expectedInventory(registration)
+  const mode = httpsBinding(registration)
+  const expected = expectedInventory(registration, mode)
+  requireThat(!!mode.httpsSha256 === Object.hasOwn(registration, 'httpsPolicy'), '交付连接策略缺失或多余')
+  let previous = mode.httpsSha256 ? clock() : 1
+  const policy = mode.httpsSha256 && verifyHttps(registration.httpsPolicy, {
+    ...mode, roundId, apiOrigin: trust.apiOrigin, manifestKeys: trust.manifestKeys,
+  })
+  if (policy) requireThat(Number.isSafeInteger(previous) && previous >= policy.notBefore && previous < policy.notAfter,
+    '交付连接策略不在授权期限内')
+  const registry = registrationKey(roundId, mode)
   const routes = [...expected.readers.map(r => r.id), 'balance']
   requireThat(hash(planSha256), '缺少受审计划摘要')
   let evidence
   let busy = false
-  let previous = 1
 
   function now() {
     const time = clock()
     requireThat(Number.isSafeInteger(time) && time >= previous, '核验时钟无效或回退')
+    if (policy) requireThat(time >= policy.notBefore && time < policy.notAfter, '交付连接策略不在有效期')
     previous = time
     return time
   }
 
   function registered() {
-    requireThat(readFile(join(directory, 'round'), 32).toString() === roundId, '交付登记不符')
+    requireThat(readFile(join(directory, 'round'), registry.length).toString() === registry, '交付登记不符')
     requireThat(!existsSync(join(directory, 'pending')), '交付未决，先核实结果')
     deliveries(directory)
   }
@@ -167,7 +186,8 @@ export function createGates(input, adapters) {
   async function read(route, actor, target, status, manifest) {
     await isolated()
     const origin = trust.apiOrigin
-    const observed = await get({ route, actor, origin, path: target, method: 'GET', redirect: 'error',
+    if (policy) now()
+    const observed = await get({ route, actor, origin, ...mode, path: target, method: 'GET', redirect: 'error',
       headers: { 'Accept-Encoding': 'identity', 'Cache-Control': 'no-cache, no-store' } })
     if (actor === 'device' || actor === 'direct' || (route === 'preflight' && target !== path)) {
       // Only a positively observed network denial may return null. Timeout and unknown must throw.
@@ -246,12 +266,12 @@ export function createGates(input, adapters) {
     await recheck(proof)
     registered()
     if (active) evidence = proof
-    return { stage, readers: routes.length - 1, snapshotSha256: state.snapshotSha256 }
+    return { stage, ...mode, readers: routes.length - 1, snapshotSha256: state.snapshotSha256 }
   }
 
   async function preflight({ stage, state }) {
     requireThat(same(await adapters.preflight(stage), {
-      roundId, stage, ...state.current, apiOrigin: trust.apiOrigin, syntheticOnly: true,
+      roundId, ...mode, stage, ...state.current, apiOrigin: trust.apiOrigin, syntheticOnly: true,
       independent: true, readOnly: true, noDelivery: true, loginHttps: true, updateHttps: true,
       ...stage === 'B' ? { bootId: preflightBootId, installedA: state.versions[0].fields.apkSha256,
         baselineVerified: true, rejectedFloor: true } : { sameVersion: true },
@@ -263,7 +283,8 @@ export function createGates(input, adapters) {
     const { state, manifest } = evidence
     const { instanceId, authEpoch, generation, audienceSha256, ledgerSha256, snapshotSha256 } = state
     const { versionCode, versionName, signerSha256, applicationId, apiOrigin } = manifest
-    return { roundId, instanceId, authEpoch, generation, audienceSha256, ledgerSha256, snapshotSha256,
+    if (policy) now()
+    return { roundId, ...mode, instanceId, authEpoch, generation, audienceSha256, ledgerSha256, snapshotSha256,
       inventorySha256: digest(expected), preflightBootId, planSha256, versionCode, versionName, signerSha256, applicationId,
       apiOrigin, channel: 'stable', ...state.current }
   }
@@ -273,9 +294,9 @@ export function createGates(input, adapters) {
     requireThat(!existsSync(closed), 'B 交付窗口已关闭')
     requireThat(id(approvalId) && id(grantId), '交付编号无效')
     const { state } = evidence
-    const request = { grantId, authEpoch: state.authEpoch, ledgerSha256: state.ledgerSha256, ...state.current }
+    const request = { grantId, ...mode, authEpoch: state.authEpoch, ledgerSha256: state.ledgerSha256, ...state.current }
     const { versionName, versionCode, signerSha256 } = scope
-    const original = { ...state.current, versionName, versionCode, signerSha256 }
+    const original = { ...state.current, ...mode, versionName, versionCode, signerSha256 }
     let approved
 
     async function authorize() {
@@ -284,6 +305,7 @@ export function createGates(input, adapters) {
       const time = now()
       requireThat(id(emergencyId) && emergencyId !== approvalId && Number.isSafeInteger(issuedAt) &&
         Number.isSafeInteger(expiresAt) && issuedAt > 0 && issuedAt <= time && time < expiresAt &&
+        (!policy || (issuedAt >= policy.notBefore && expiresAt <= policy.notAfter)) &&
         expiresAt - issuedAt <= 600 && same(record, { ...scope, approvalId, emergencyId, grantId, issuedAt, expiresAt }) &&
         (!approved || same(record, approved)), '应急范围或收件批准无效')
       approved = record
@@ -323,6 +345,7 @@ export function createGates(input, adapters) {
       mark()
       saveNew(claim, digest(scope))
       await verify()
+      if (policy) now()
       const result = await adapters.handoff(approvalId, structuredClone(original))
       requireThat(result === 'delivered' || result === 'cancelled', '交付结果待核实')
       if (result === 'cancelled') await baseline(true)
@@ -335,7 +358,7 @@ export function createGates(input, adapters) {
 
   async function cleared() {
     requireThat(same(await adapters.clearance(), {
-      deliveriesClosed: true, copiesIsolated: true, normalMigrated: true, anomalyMigrated: true,
+      ...mode, deliveriesClosed: true, copiesIsolated: true, normalMigrated: true, anomalyMigrated: true,
     }), '交付、临时副本或迁移未核清')
   }
 
@@ -351,13 +374,13 @@ export function createGates(input, adapters) {
       await blocked(21)
       await cleared()
       await recheck(evidence)
-      const marker = { roundId, planSha256, scopeSha256, ...evidence.state.current }
+      const marker = { roundId, ...mode, planSha256, scopeSha256, ...evidence.state.current }
       if (existsSync(closed)) requireThat(same(parseJson(readFile(closed)), marker), '交付窗口封存记录不符')
       else {
         mark()
         saveNew(closed, stringify(marker))
       }
-      return { stage: 'migrated', readers: routes.length - 1, snapshotSha256: scope.snapshotSha256 }
+      return { stage: 'migrated', ...mode, readers: routes.length - 1, snapshotSha256: scope.snapshotSha256 }
     })
   }
 
@@ -367,7 +390,7 @@ export function createGates(input, adapters) {
     const marker = parseJson(readFile(closed))
     const { scopeSha256 } = marker
     const { manifestSha256, apkSha256 } = evidence.state.versions[1].fields
-    requireThat(same(marker, { roundId, planSha256, scopeSha256, sequence: 21n, manifestSha256, apkSha256 }) &&
+    requireThat(same(marker, { roundId, ...mode, planSha256, scopeSha256, sequence: 21n, manifestSha256, apkSha256 }) &&
       hash(scopeSha256) && delivered(scopeSha256), 'B 交付历史不符')
     await blocked(22)
     await cleared()
@@ -376,7 +399,7 @@ export function createGates(input, adapters) {
     registered()
     const { snapshotSha256, generation } = evidence.state
     evidence = undefined
-    return { roundId, snapshotSha256, generation, inventorySha256: digest(expected) }
+    return { roundId, ...mode, snapshotSha256, generation, inventorySha256: digest(expected) }
   }
 
   return { probe: (...args) => exclusive(() => probe(...args)), deliveryScope,

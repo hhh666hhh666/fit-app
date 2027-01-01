@@ -10,6 +10,7 @@ import java.util.zip.*;
 /** Standalone JDK 21 helper. Never load classes from a candidate. */
 final class Probe {
     private static final String REPAIR_PLAN = "assets/repair-plan.json";
+    private static final String ISOLATED_HTTPS = "assets/isolated-https.json";
     public static void main(String[] args) throws Exception {
         Path path = Path.of(args[1]);
         switch (args[0]) {
@@ -57,9 +58,12 @@ final class Probe {
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 String name = entry.getName();
+                String basename = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
+                basename = basename.substring(basename.lastIndexOf('/') + 1);
                 if (!seen.add(name) || name.startsWith("/") || name.contains("\\") || name.contains("../")
                         || name.startsWith("./") || name.contains("/./") || name.contains("//") || name.indexOf(0) >= 0
-                        || !name.equals(REPAIR_PLAN) && name.toLowerCase(Locale.ROOT).matches("(.*/)?repair-plan[.]json/?")
+                        || !name.equals(REPAIR_PLAN) && basename.equalsIgnoreCase("repair-plan.json")
+                        || !name.equals(ISOLATED_HTTPS) && basename.equalsIgnoreCase("isolated-https.json")
                         || unsigned && name.toUpperCase(Locale.ROOT).matches("META-INF/(SIG-.*|.*\\.(SF|RSA|DSA|EC))")) {
                     throw new ZipException();
                 }
@@ -71,8 +75,10 @@ final class Probe {
             }
             emit(read(zip, "assets/native-update.json", 8192));
             emit(read(zip, "assets/CHANGELOG.md", 256 * 1024));
-            if (seen.contains(REPAIR_PLAN)) emit(read(zip, REPAIR_PLAN, 16 * 1024));
-            else System.out.println("-");
+            for (String asset : List.of(REPAIR_PLAN, ISOLATED_HTTPS)) {
+                if (seen.contains(asset)) emit(read(zip, asset, 16 * 1024));
+                else System.out.println("-");
+            }
             config.forEach((k, v) -> System.out.println(k + "=" + v));
         }
     }

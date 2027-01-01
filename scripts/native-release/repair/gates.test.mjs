@@ -17,7 +17,7 @@ function key(name) {
   return { privateKey, pin: name + ':' + publicKey.export({ type: 'spki', format: 'der' }).toString('base64') }
 }
 const primary = key('new')
-const trust = {
+const standardTrust = {
   applicationId: 'com.fitapp.nativeapp.updateTest', apiOrigin: 'https://updates.test.invalid',
   signerSha256: sha256('cert'), trustEpoch: 2, manifestKeys: [primary.pin, key('reserve').pin],
 }
@@ -26,27 +26,31 @@ const json = (status, data) => new Response(stringify({ code: status === 200 ? 0
 const apk = bytes => new Response(bytes, { headers: { ...headers,
   'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': String(bytes.length) } })
 
-function fixture(t) {
+function fixture(t, tls) {
+  const mode = tls ? { httpsSha256: sha256(tls.raw) } : {}
+  const trust = tls ? { ...standardTrust, apiOrigin: tls.apiOrigin } : standardTrust
+  const start = tls?.now ?? 1000
   const base = mkdtempSync(join(tmpdir(), 'repair-gates-'))
   t.after(() => rmSync(base, { recursive: true, force: true }))
   const directory = join(base, 'book')
   const readers = [1, 2].map(() => ({ id: id(), bootId: id() }))
-  const roundId = id()
+  const roundId = tls?.roundId ?? id()
   const authEpoch = id()
   const planSha256 = sha256('plan')
   const routesSha256 = digest(readers)
   const instanceId = id()
   const preflightBootId = id()
   const registration = { directory, readers, roundId, authEpoch, instanceId, planSha256, routesSha256, trust, preflightBootId }
-  initDeliveries(directory, roundId)
-  const configSha256 = digest({ ...trust, authEpoch, migrationReady: authEpoch, readOnly: true, flyway: false, logsMigrate: false })
+  if (tls) Object.assign(registration, mode, { httpsPolicy: tls.raw })
+  initDeliveries(directory, roundId, mode)
+  const configSha256 = digest({ ...trust, ...mode, authEpoch, migrationReady: authEpoch, readOnly: true, flyway: false, logsMigrate: false })
   const inventory = {
-    roundId, routesSha256, readers: readers.map(r => ({ ...r, configSha256 })),
+    roundId, ...mode, routesSha256, readers: readers.map(r => ({ ...r, configSha256 })),
     oldIsolated: true, drained: true, cacheDisabled: true, privateNetwork: true, noBypass: true,
     deviceBlocked: true, terminalAuthorized: true, rolesSeparated: true,
   }
   const state = {
-    repair: { roundId, trustEpoch: 2, phase: 'complete', invalidated: false, planSha256 },
+    repair: { roundId, ...mode, trustEpoch: 2, phase: 'complete', invalidated: false, planSha256 },
     authEpoch, instanceId, generation: 4, pending: null, staged: null, withdrawnThrough: 2,
     ledgerSha256: sha256('ledger'), disabledSha256: sha256('disabled'),
     audienceCount: 1, audienceSha256: sha256('invite'), versions: [{ fields: { apkSha256: sha256('A') } }],
@@ -56,8 +60,8 @@ function fixture(t) {
     draftBytes: 20, draftUnsubmitted: true, trainingCount: 2, trainingMatched: true, syncReconciled: true,
     unsaved: false, pending: 0, activeWrites: false, installSession: false, installedSha256: sha256('A'), consent: true,
   }
-  const clearance = { deliveriesClosed: true, copiesIsolated: true, normalMigrated: true, anomalyMigrated: true }
-  const f = { now: 1000, base, registration, state, inventory, conditions, clearance, grantId: id(),
+  const clearance = { ...mode, deliveriesClosed: true, copiesIsolated: true, normalMigrated: true, anomalyMigrated: true }
+  const f = { now: start, base, registration, state, inventory, conditions, clearance, grantId: id(),
     requests: [], checks: 0, handoffs: 0, apkCalls: 0 }
   f.set = stage => {
     const code = stage === 'B' ? 3 : stage === 'C' ? 4 : 2
@@ -67,7 +71,7 @@ function fixture(t) {
     const { manifestKeys, ...target } = trust
     f.manifest = { schema: 1, keyId: 'new', ...target, channel: 'stable', versionName: '0.1.' + code,
       versionCode: code, sequence, apkSha256: sha256(bytes), apkBytes: bytes.length, sourceCommit: 'f'.repeat(40),
-      minSdk: 26, notes: 'isolated', issuedAt: 900, expiresAt: 5000 }
+      minSdk: 26, notes: 'isolated', issuedAt: start - 100, expiresAt: start + 4000 }
     f.raw = code > 2 ? signManifest(f.manifest, primary.privateKey, f.now) : undefined
     Object.assign(state, { generation: state.generation + 1, paused: stage === 'paused', highestSequence: sequence,
       highestVersionCode: code, snapshotSha256: sha256(stage),
@@ -90,7 +94,7 @@ function fixture(t) {
   const adapters = {
     now: () => f.now, inspect: () => state, inventory: () => inventory,
     preflight: stage => ({
-      roundId, stage, ...state.current, apiOrigin: trust.apiOrigin, syntheticOnly: true,
+      roundId, ...mode, stage, ...state.current, apiOrigin: trust.apiOrigin, syntheticOnly: true,
       independent: true, readOnly: true, noDelivery: true, loginHttps: true, updateHttps: true,
       ...stage === 'B' ? { bootId: preflightBootId, installedA: sha256('A'), baselineVerified: true,
         rejectedFloor: true } : { sameVersion: true },
@@ -107,10 +111,10 @@ function fixture(t) {
     conditions: () => conditions, approval: () => f.record, clearance: () => clearance,
     checkDelivery(request) {
       f.checks++
-      assert.deepEqual(request, { grantId: f.grantId, authEpoch, ledgerSha256: state.ledgerSha256, ...state.current })
+      assert.deepEqual(request, { ...mode, grantId: f.grantId, authEpoch, ledgerSha256: state.ledgerSha256, ...state.current })
       f.duringCheck?.()
       const { versionCode, versionName, signerSha256 } = f.manifest
-      return { ...state.current, versionCode, versionName, signerSha256, checkedAt: f.now }
+      return { ...state.current, ...mode, versionCode, versionName, signerSha256, checkedAt: f.now }
     },
     handoff(approvalId, original) {
       f.handoffs++
@@ -169,7 +173,7 @@ test('拒绝常规源、重名实例、未完成交接、仅有空响应或旧�
   const f = fixture(t)
   const reg = f.registration
   for (const apiOrigin of ['http://127.0.0.1:8080', 'https://example.com', 'https://updates.test.invalid/foo']) {
-    assert.throws(() => createGates({ ...reg, trust: { ...trust, apiOrigin } }, f.adapters))
+    assert.throws(() => createGates({ ...reg, trust: { ...reg.trust, apiOrigin } }, f.adapters))
   }
   assert.throws(() => createGates({ ...reg, readers: [reg.readers[0], reg.readers[0]] }, f.adapters), /重复/)
   f.state.repair.phase = 'adopted'
@@ -444,6 +448,56 @@ test('在线回执必须为本次核对、现行原件及同一证书，时钟�
   f.now = f.manifest.expiresAt
   await assert.rejects(f.deliver(), /清单已过期/)
   assert.equal(f.handoffs, 0)
+})
+
+test('隔离 HTTPS 交付须从独立登记一直核对到在线回执、重启、迁移封存与开放', async t => {
+  const { createHttpsFixture } = await import('../https/fixture.mjs')
+  const base = mkdtempSync(join(tmpdir(), 'https-gates-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const roundId = id(), apiOrigin = 'https://127.0.0.1:18843'
+  const { raw } = createHttpsFixture(base, { roundId, apiOrigin })
+  const now = Math.floor(Date.now() / 1000)
+  const tls = { raw: Buffer.from(stringify({ ...parseJson(raw), notAfter: now + 900 })), roundId, apiOrigin, now }
+  const f = fixture(t, tls)
+  const expected = sha256(tls.raw)
+  const { httpsPolicy, ...noPolicy } = f.registration
+  assert.throws(() => createGates(noPolicy, f.adapters), /策略/)
+  assert.throws(() => createGates({ ...f.registration, httpsSha256: sha256('swapped') }, f.adapters), /摘要/)
+  const { httpsSha256, ...noBinding } = noPolicy
+  await assert.rejects(createGates(noBinding, f.adapters).probe('B', f.raw))
+  delete f.state.repair.httpsSha256
+  await assert.rejects(f.probe('B'), /交接/)
+  f.state.repair.httpsSha256 = expected
+  f.inventory.httpsSha256 = sha256('wrong')
+  await assert.rejects(f.probe('B'), /配置/)
+  f.inventory.httpsSha256 = expected
+  const preflight = f.adapters.preflight
+  f.adapters.preflight = stage => ({ ...preflight(stage), httpsSha256: sha256('swapped') })
+  await assert.rejects(f.probe('B'), /预检/)
+  f.adapters.preflight = preflight
+  assert.equal((await f.probe('B')).httpsSha256, expected)
+  f.approve()
+  assert.equal(f.record.httpsSha256, expected)
+  const check = f.adapters.checkDelivery
+  f.adapters.checkDelivery = request => ({ ...check(request), httpsSha256: sha256('stale') })
+  await assert.rejects(f.deliver(), /交付复核/)
+  assert.equal(f.handoffs, 0)
+  f.adapters.checkDelivery = check
+  await f.probe('B')
+  f.approve()
+  await f.deliver()
+  assert.equal((await f.gate.migrationClearance()).httpsSha256, expected)
+  f.gate = f.restart()
+  f.set('C')
+  await f.probe('C')
+  assert.equal((await f.gate.openC()).httpsSha256, expected)
+  const expired = fixture(t, tls)
+  await expired.probe('B')
+  expired.approve()
+  expired.duringCheck = () => { expired.now += 900 }
+  await assert.rejects(expired.deliver(), /有效期/)
+  assert.equal(expired.handoffs, 0)
+  assert.throws(() => expired.restart(), /期限/)
 })
 
 test('交付占用或结束记录丢失不允许重放', async t => {

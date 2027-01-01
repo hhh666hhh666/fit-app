@@ -1,21 +1,19 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { parseJson, requireThat, seconds, sha256, stringify } from '../sign/json.mjs'
+import { requireThat, seconds, sha256, stringify } from '../sign/json.mjs'
 import { signRepairBuild } from '../sign/offline.mjs'
 import { initRepairLedger, readRepairLedger, freezeRepairLedger, rotateRepairLedger,
-  completeRepairLedger, repairLedgerSha256 } from '../sign/repair-ledger.mjs'
+  completeRepairLedger, repairLedgerPath, repairLedgerSha256 } from '../sign/repair-ledger.mjs'
 import { executeRepair, frozenSummary, repairSnapshot } from '../control/validator.mjs'
+import { checkVault, repairPaths } from '../control/storage.mjs'
 import { handoff, checkApprovals } from './handoff.mjs'
 import { checkTransition, makePlan } from './plan.mjs'
 import { checkSigningOriginals, checkControlOriginals } from './originals.mjs'
+import { checkArchivedHttps, checkBinding } from './registration.mjs'
 import { witness } from './witness.mjs'
 
-export function registrationHash({ root, ledger, witnessRoot, tools, oldTrust, newTrust, roundId, rotationId,
-  sourceCommit, resumeKey, audienceKey }) {
-  return sha256(stringify({ root, ledger, witnessRoot, tools, oldTrust, newTrust, roundId, rotationId,
-    sourceCommit, resumeKey, audienceKey }))
-}
+export { registrationHash } from './registration.mjs'
 
 // The custodian supplies independently verified directories, public registration,
 // live readers and an external monotonic checkpoint. No keys are accepted here.
@@ -24,14 +22,14 @@ export function coordinator(registration, checks, anchor, clock = seconds) {
   const { root, ledger, tools, oldTrust, newTrust, roundId, resumeKey, audienceKey } = reg
   const config = { environment: 'isolated', root, trust: oldTrust, tools, resumeKey, audienceKey }
   checkTransition(oldTrust, newTrust, [resumeKey, audienceKey])
-  const log = witness({ root: reg.witnessRoot, roundId, anchor, clock, snapshots() {
+  const log = witness({ root: reg.witnessRoot, roundId, anchor, clock, registration: reg, verifyHistory, snapshots() {
+    checkVault(repairPaths(root, reg))
     return {
-      ledger: existsSync(join(ledger, 'ledger.json')) ? repairLedgerSha256(ledger) : null,
-      control: existsSync(join(root, 'public/state.json')) ? repairSnapshot(config) : null,
+      ledger: existsSync(repairLedgerPath(ledger, reg)) ? repairLedgerSha256(ledger, reg) : null,
+      control: existsSync(join(root, 'public/state.json')) ? repairSnapshot(config, reg) : null,
     }
   } })
   let raw = null
-  const registry = registrationHash(reg)
   if (reg.plan) {
     const { bytes, rawA, rawX, checkedAt } = reg.plan
     const rebuilt = makePlan({ ...reg, id: reg.rotationId, rawA, rawX, now: checkedAt })
@@ -43,27 +41,46 @@ export function coordinator(registration, checks, anchor, clock = seconds) {
     requireThat(sha256(raw) === reg.handoffSha256, '冻结证据不符')
   } else requireThat(!reg.handoffSha256, '缺失冻结依据')
 
+  // A restart must supply the exact frozen evidence even if the only operation
+  // is to reconcile an interrupted adoption or query an existing receipt.
+  function verifyHistory(history, action) {
+    if (reg.httpsSha256) checkArchivedHttps(reg, history[0].at)
+    const intents = history.filter(e => e.type === 'intent' && e.action === 'adopt')
+    if (!raw) {
+      // guardRepair still permits an emergency pause or narrower audience when
+      // handoff evidence has been lost. Never use this path to replay a receipt.
+      requireThat(!intents.length || ['pause', 'cancel', 'challenge', 'submit'].includes(action), '缺失承接的冻结依据')
+      return
+    }
+    for (const who of ['ledger', 'control']) {
+      const stored = history.find(e => e.type === 'confirmed' && e.action === 'freeze' && e.side === who)
+      requireThat(stored && history[stored.index - 1].frozen === sha256(stringify(reg.frozen[who])),
+        '交接材料与锁内冻结原件不符')
+    }
+    const adopted = history.find(e => e.type === 'confirmed' && e.action === 'adopt' && e.side === 'ledger')
+    for (const entry of intents) {
+      requireThat(entry.side === 'ledger' || entry.side === 'control' && adopted?.index < entry.index,
+        '承接顺序或回执不符')
+      const retry = entry.side === 'control' &&
+        !isDeepStrictEqual(entry.evidence, history[adopted.index - 1].evidence)
+      checkApprovals(reg, raw, entry.evidence, entry.at, retry ? adopted.digest : null)
+    }
+  }
+
   function requireProbe(stage, expected) {
     const p = checks.readiness?.(stage, expected)
     requireThat(p?.stage === stage && p.snapshotSha256 === expected && Number.isSafeInteger(p.readers) &&
       p.readers > 0, '缺少本轮读服务核验或交付证明')
+    checkBinding(reg, p)
   }
 
   function apply(side, action, fn, proof = null, requested) {
     return log.run(side, action, (fence, history) => {
-      requireThat(history[0].registry === registry, '独立登记与本轮身份不符')
       const confirmed = (who, op) => history.find(e =>
         e.type === 'confirmed' && e.action === op && e.side === who)
       const receipt = who => confirmed(who, 'adopt')
       const before = history.at(-1).current
       const both = op => confirmed('ledger', op) && confirmed('control', op)
-      if (raw) {
-        for (const who of ['ledger', 'control']) {
-          const stored = confirmed(who, 'freeze')
-          requireThat(stored && history[stored.index - 1].frozen === sha256(stringify(reg.frozen[who])),
-            '交接材料与锁内冻结原件不符')
-        }
-      }
       const adopted = receipt('ledger')
       const prior = adopted && history[adopted.index - 1].evidence
       function audit(who) {
@@ -73,8 +90,6 @@ export function coordinator(registration, checks, anchor, clock = seconds) {
         requireThat(intent.evidence && intent.digest === done.digest &&
           intent.current[who] === (who === 'ledger' ? reg.frozen.ledger.sha256 : reg.frozen.control.snapshotSha256),
         '收据与冻结状态不符')
-        const retry = who === 'control' && !isDeepStrictEqual(intent.evidence, prior)
-        checkApprovals(reg, raw, intent.evidence, intent.at, retry ? adopted.digest : null)
       }
       function verifyRotation(stage, state) {
         requireThat(raw && both('freeze'), '未独立登记冻结快照')
@@ -140,12 +155,12 @@ export function coordinator(registration, checks, anchor, clock = seconds) {
           }
         }
         if (restricted && stage !== 'after') {
-          checkSigningOriginals(ledger, before.ledger)
+          checkSigningOriginals(ledger, before.ledger, reg)
           liveGate?.()
         }
         if (action === 'sign' && stage !== 'after') {
           const index = stage === 'before' ? state.records.length : state.records.length - 1
-          checkControlOriginals(root, before.control, index, checks.verifyAudience)
+          checkControlOriginals(root, before.control, index, checks.verifyAudience, reg)
           if (index !== 0) requireProbe(index === 1 ? 'empty' : 'migrated', before.control)
         }
         if (action === 'stage' && stage === 'commit') {
@@ -166,7 +181,7 @@ export function coordinator(registration, checks, anchor, clock = seconds) {
         }
         return fence.checkFence(stage, digest, state, frozen)
       }
-      return fn({ ...rest, ...fence, verifyRotation, checkFence }, history)
+      return fn({ ...rest, ...fence, clock, verifyRotation, checkFence }, history)
     }, proof)
   }
 

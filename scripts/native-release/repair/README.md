@@ -14,6 +14,7 @@ node scripts/native-release/repair/drill.mjs --build
 | 不带参数 | 仅输出用法 |
 | `--synthetic` | 现场生成不可运行的最小 APK，使用真实工具验包、签名和切换。用于快速核对两端历史和交付顺序 |
 | `--build` | 使用已有 Gradle 缓存和 `--offline` 构建三个 `updateTest` APK，签验后自动运行 Kotlin 客户端互通检查。不能与同工作树的其他 Gradle 任务并发。缺少依赖先停下，另按受控构建步骤准备 |
+| `--synthetic` 或 `--build` 加 `--https` | 每次新建[隔离 HTTPS](../https/README.md)轮次，固定同一个回环源和一份公开策略。该开关不启动 HTTPS 分发服务，网络测试单独运行 |
 | 以上任一演练再加 `--server` | 需要本轮后端 JAR 和 [MySQL 8.4 一次性夹具](../db/README.md)。每版在独立回环 HTTP 服务和新库上验证登录、清单、文件、拒绝路径及注销级联，不改变 APK 的固定 HTTPS 源。未验证相同服务实例重启或双层代理切换 |
 
 ## 如何判断结果
@@ -26,7 +27,7 @@ node scripts/native-release/repair/drill.mjs --build
 
 ## Kotlin 客户端互通
 
-本机与 CI 的 `--build` 每轮都执行 `:app:verifyUpdateTestRepair`。脚本只向独立临时目录复制三版签后 APK、原始签名清单、X、两代公开配置和计划摘要。[JVM 测试入口](../../../android-native/app/src/testUpdateTest/java/com/fitapp/nativeapp/update/RepairInterop.kt)复用 `updateTest` 单测运行环境，调用客户端代码验证各份清单、包的大小和摘要。计划只从 B 的唯一资产读取，按 Kotlin 序列化结果逐字节核对，并检查 A、C 均无计划。
+本机与 CI 的 `--build` 每轮都执行 `:app:verifyUpdateTestRepair`。脚本只向独立临时目录复制三版签后 APK、原始签名清单、X、两代公开配置和计划摘要。`--https` 另将受审的公开描述及登记值用于 C 的测试构建，并从 A、B、C 原件分别读取对应资产。[JVM 测试入口](../../../android-native/app/src/testUpdateTest/java/com/fitapp/nativeapp/update/RepairInterop.kt)复用 `updateTest` 单测运行环境，调用客户端代码验证各份清单、包的大小和摘要。计划只从 B 的唯一资产读取，按 Kotlin 序列化结果逐字节核对，并检查 A、C 均无计划。
 
 成功时应分别看到 A 和 X 两条互通通过记录。异常组要能保存 64 位最大有符号序号并拒绝回退到 A。两组都要在 B 迁移一次，重新打开信任文件后拒绝等下限的 B 清单，接受 C 并保留新记录。校验失败时命令以非零状态退出。这里用新建的信任存储实例模拟重启，跳过 Android 专用的父目录同步，设备重启与断电仍需单独验收。
 
@@ -40,6 +41,6 @@ node scripts/native-release/repair/drill.mjs --build
 
 ## 设备验收仍需单独完成
 
-设备须使用同批受审原件，逐档核实[业务与更新连接](../../../docs/rfc/0007-repair-drill.md#3-一轮只用三个可安装版本)。本脚本使用保留测试域名，不能直接作为手机联网环境。不得改动系统信任、关闭 TLS 校验或换用另改的包。条件不足时保持待验收。
+设备须使用同批受审原件，逐档核实[业务与更新连接](../../../docs/rfc/0007-repair-drill.md#3-一轮只用三个可安装版本)。默认使用保留测试域名。`--https` 构建仅使用一次性回环材料，脚本退出后没有可用的分发密钥与监听入口。两种模式都不能直接作为手机联网环境。不得改动系统信任、关闭 TLS 校验或换用另改的包。条件不足时保持待验收。
 
 只在隔离的 A、B、C 构建中记录 `FitUpdateDrill` 的事件类别和摘要。用 `prepare`、`manifest`、`download` 对照实装 APK，用 `migrated`、`retained`、`accepted`、`synced` 对照正式信任文件字节。原子替换后看见 `migrated` 仍需等待 `synced` 并用独立文件证据与请求顺序复核。保留用户确认、非空业务基准、真实自动检查间隔和实装前后结果，禁止登记账号、令牌、草稿正文或设备标识。

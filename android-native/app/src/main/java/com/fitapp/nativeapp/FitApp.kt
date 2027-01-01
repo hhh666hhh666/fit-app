@@ -10,6 +10,7 @@ import androidx.room.Room
 import androidx.room.withTransaction
 import com.fitapp.nativeapp.update.InstallGuard
 import com.fitapp.nativeapp.update.ForegroundReplay
+import com.fitapp.nativeapp.update.installedHttps
 import com.fitapp.nativeapp.update.UpdateCoordinator
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -25,6 +26,9 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 
 class FitApplication:Application() {
     val app by lazy { FitApp(this) }
+    // One immutable decision per installed process. Failure is sticky and never means ordinary TLS.
+    private val connections by lazy { runCatching { installedHttps(this) } }
+    internal fun https() = connections.getOrElse { throw ApiError(-2, "隔离连接配置无效，已停止联网") }
 }
 
 data class Destination(val route:String,val id:Long=0,val arg:String="",val instance:Long=0)
@@ -43,7 +47,7 @@ class FitApp(val context:Context) {
     private val vault=SessionVault(context,origin)
     private val database=Room.databaseBuilder(context,LocalData::class.java,"native.db").build()
     private val records=database.records()
-    private val transport=Transport(BuildConfig.API)
+    private val transport=Transport(BuildConfig.API, https = { (context.applicationContext as FitApplication).https() })
     private val process=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     internal val installGuard = InstallGuard(context)
     internal var scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)

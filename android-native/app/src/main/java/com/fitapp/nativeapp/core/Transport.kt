@@ -1,5 +1,6 @@
 package com.fitapp.nativeapp
 
+import com.fitapp.nativeapp.update.IsolatedHttps
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -21,16 +22,23 @@ internal interface Service {
     @Streaming @GET suspend fun stream(@Url url:String,@HeaderMap headers:Map<String,String>):retrofit2.Response<ResponseBody>
 }
 
+internal fun businessHttpBuilder(idleSeconds: Long = 20) = OkHttpClient.Builder()
+    .followRedirects(false).followSslRedirects(false)
+    // Retire idle sockets before the server closes them. Never replay a write on failure.
+    .connectionPool(ConnectionPool(5, idleSeconds, TimeUnit.SECONDS))
+    .retryOnConnectionFailure(false).connectTimeout(15,TimeUnit.SECONDS)
+    .readTimeout(120,TimeUnit.SECONDS).writeTimeout(90,TimeUnit.SECONDS)
+
 internal class Transport(
     private val base: String,
-    idleSeconds: Long = 20
+    idleSeconds: Long = 20,
+    https: () -> IsolatedHttps? = { null },
 ) {
-    private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        // Retire idle sockets before the server closes them. Never replay a write on failure.
-        .connectionPool(ConnectionPool(5, idleSeconds, TimeUnit.SECONDS))
-        .retryOnConnectionFailure(false).connectTimeout(15,TimeUnit.SECONDS)
-        .readTimeout(120,TimeUnit.SECONDS).writeTimeout(90,TimeUnit.SECONDS).build()
-    private val api = Retrofit.Builder().baseUrl("$base/").client(client).build().create(Service::class.java)
+    // Both entry points run on IO. A failed installed policy must leave local startup usable.
+    private val api by lazy {
+        val client = https()?.business ?: businessHttpBuilder(idleSeconds).build()
+        Retrofit.Builder().baseUrl("$base/").client(client).build().create(Service::class.java)
+    }
 
     private fun url(path:String):String {
         require(path.startsWith("/") && !path.startsWith("//") && !path.contains('\\'))

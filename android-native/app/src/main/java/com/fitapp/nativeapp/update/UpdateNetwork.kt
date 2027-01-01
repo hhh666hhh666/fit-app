@@ -21,19 +21,21 @@ private const val MAX_RESULT = 48 * 1024
 private const val MAX_ERROR = 8 * 1024
 private val jsonType = Regex("""application/json(?:\s*;\s*charset\s*=\s*(?:"utf-8"|utf-8))?""", RegexOption.IGNORE_CASE)
 
-// A separate network stack prevents Retrofit from buffering large errors. A 503 with
-// Retry-After: 0 can otherwise provoke an automatic follow-up even with retries disabled.
-internal val updateHttp = OkHttpClient.Builder()
+// A separate network stack prevents Retrofit from buffering large errors.
+internal fun updateHttpBuilder() = OkHttpClient.Builder()
     .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
     .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
     .callTimeout(15, TimeUnit.MINUTES)
-    .addNetworkInterceptor { chain ->
+
+// A 503 with Retry-After: 0 can provoke an automatic follow-up even with retries disabled.
+internal val updateHttp by lazy {
+    updateHttpBuilder().addNetworkInterceptor { chain ->
         val request = chain.request()
         if (request.tag(AtomicBoolean::class.java)?.compareAndSet(false, true) != true)
             throw IOException("Repeated update request")
         chain.proceed(request)
-    }
-    .build()
+    }.build()
+}
 
 internal class UpdateNetwork(
     private val policy: UpdatePolicy,

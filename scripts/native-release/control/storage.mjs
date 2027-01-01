@@ -5,6 +5,7 @@ import {
 import { createHash, randomBytes } from 'node:crypto'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { httpsBinding } from '../repair/registration.mjs'
 import { newPrivateDir, syncDir } from '../sign/io.mjs'
 import { parseJson, requireThat, sha256, stringify } from '../sign/json.mjs'
 
@@ -98,13 +99,25 @@ export function dropHandoff(temp) {
   rmdirSync(temp)
 }
 
+const vaults = new Map([[false, 'private'], [true, 'private-repair'], ['https', 'private-repair-https']])
+
 export function paths(root, repair = false) {
+  requireThat(vaults.has(repair), '通道模式无效')
   const api = join(root, 'public')
   const releases = join(api, 'releases')
-  // Older tools require "private" before they can take a lock or touch the pointer.
-  const vault = join(root, repair ? 'private-repair' : 'private')
+  // Each generation of tools must find its own vault before taking the writer lock.
+  const vault = join(root, vaults.get(repair))
   const state = join(api, 'state.json')
   return { root, api, vault, releases, state }
+}
+
+export const repairPaths = (root, reg) => paths(root, httpsBinding(reg).httpsSha256 ? 'https' : true)
+
+export function checkVault({ root, vault }) {
+  for (const name of vaults.values()) {
+    const path = join(root, name)
+    requireThat(path === vault || !existsSync(path), '禁止混用通道目录')
+  }
 }
 
 export function initialize({ root, api, releases, vault }) {
@@ -121,8 +134,7 @@ export function initialize({ root, api, releases, vault }) {
 }
 
 export function exclusive({ root, vault, api, releases }, fn) {
-  const other = vault === paths(root).vault ? paths(root, true).vault : paths(root).vault
-  requireThat(!existsSync(other), '禁止混用通道目录')
+  checkVault({ root, vault })
   for (const dir of [vault, api, releases]) directory(dir)
   requireThat([api, releases].every(dir => lstatSync(dir).dev === lstatSync(vault).dev), '暂存和交付必须在同一文件系统')
   // No state in SQLite. The OS releases this advisory writer lock even after SIGKILL.
@@ -142,6 +154,7 @@ export function load(path) {
 }
 
 export function loadCurrent(paths, expected) {
+  checkVault(paths)
   const { snapshotSha256, ...view } = load(paths.state)
   requireThat(typeof snapshotSha256 === 'string' && /^[a-f0-9]{64}$/.test(snapshotSha256), '缺失账本摘要')
   requireThat(expected === undefined || snapshotSha256 === expected, '通道前态与登记不符')
@@ -156,6 +169,7 @@ export function loadCurrent(paths, expected) {
 // The sole committed pointer is public/state.json. Its digest binds a pre-synced
 // immutable private snapshot. Readers never receive old pointers or challenge details.
 export function commit(paths, data, fault) {
+  checkVault(paths)
   const { schema, paused, current, authEpoch, audience, generation, pending, ...details } = data
   const view = { schema, paused, current, authEpoch, audience, generation, pending: pending ? true : null }
   const snapshot = Buffer.from(stringify({ ...details, pending, viewSha256: digest(view) }))

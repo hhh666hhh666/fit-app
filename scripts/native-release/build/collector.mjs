@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { checkDirectory, checkFile, readFile, saveNew } from '../sign/io.mjs'
 import { requireThat, seconds, sha256, stringify } from '../sign/json.mjs'
 import { signReceipt, verifyReceipt } from '../sign/protocol.mjs'
-import { verifyUnsigned } from '../sign/apk.mjs'
+import { verifyLocalDrill, verifyUnsigned } from '../sign/apk.mjs'
 import { checkOrdinaryRecipe } from './recipe.mjs'
 
 const digest = /^[0-9a-f]{64}$/
@@ -56,14 +56,17 @@ export function collect({ directory, target, approved, before, after, privateKey
   checkDirectory(target)
   requireThat(readdirSync(target).length === 0, '交接目录已有文件')
   requireThat(before === after && before === approved.sourceSha256 && digest.test(before), '源码快照已改变')
-  if (repair === undefined) checkOrdinaryRecipe(approved)
+  const local = repair === undefined && checkOrdinaryRecipe(approved) === 'local'
+    && trust === undefined && tools === undefined
+  requireThat(local || (trust && tools), '受控任务需要独立信任配置与完整验包工具')
   const apk = singleArtifact(directory, 'app-updateTest-unsigned.apk')
   const payload = {
     ...approved, unsignedBytes: apk.length, unsignedSha256: sha256(apk), issuedAt: seconds(),
   }
   const output = join(target, 'app-updateTest-unsigned.apk')
   saveNew(output, apk)
-  if (repair !== undefined || tools !== undefined) verifyUnsigned(output, payload, trust, tools, repair)
+  if (local) verifyLocalDrill(output, payload)
+  else verifyUnsigned(output, payload, trust, tools, repair)
   requireThat(sha256(readFile(output, 268435456)) === payload.unsignedSha256, '移交摘要不符')
   const receipt = signReceipt(payload, privateKey)
   if (trust !== undefined) verifyReceipt(receipt, trust)

@@ -22,7 +22,7 @@ mvn -B -ntp test
 mvn -B -ntp verify
 ```
 
-当前测试目录没有以 `IT` 结尾的测试类。执行成功时仍要查看实际运行的用例，不能据此宣称已验证真实数据库、迁移和 HTTP 契约。
+例如 [LogCenterIT](../../backend/src/test/java/com/example/fitapp/diagnostics/LogCenterIT.java)、[TrafficIT](../../backend/src/test/java/com/example/fitapp/insights/TrafficIT.java) 和 [NativeUpdateIT](../../backend/src/test/java/com/example/fitapp/diagnostics/NativeUpdateIT.java)。查看 Failsafe 报告中的实际执行数和跳过项，按用例范围判断数据库、迁移与 HTTP 契约覆盖情况。
 
 ## 用户前端
 
@@ -136,6 +136,8 @@ bash scripts/check-todo-archive.sh
 ### 三版同签修复演练
 
 在仓库根目录执行 `node scripts/native-release/repair/drill.mjs --build`。CI 用同一命令检查本轮签后 APK 与 Kotlin 客户端的互通，核对正常组和异常组的迁移、重启回读与后继版接受结果。前提、成功提示和设备验收边界见[三版演练说明](../../scripts/native-release/repair/README.md#kotlin-客户端互通)。
+
+[隔离 HTTPS 测试](../../scripts/native-release/https/README.md)将证书和实际 APK 的核对与独立回环服务测试分开记录。前者在新三版入口追加 `--https`，后者通过 `node scripts/native-release/https/network.mjs` 运行两套客户端并核对服务端计数。均不改系统信任。
 
 ### 其他验收
 

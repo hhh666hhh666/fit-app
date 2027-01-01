@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { digest, id, load, paths, read } from '../control/storage.mjs'
 import { saveNew } from '../sign/io.mjs'
 import { parseJson, requireThat, seconds, stringify } from '../sign/json.mjs'
+import { httpsBinding } from './registration.mjs'
 import { createGates, initDeliveries } from './gates.mjs'
 
 function response(status, data) {
@@ -33,20 +34,22 @@ function simulatedRead(root, grantId, authEpoch, { actor, path }) {
     : read(join(release, 'app.apk'), 268435456))
 }
 
-export async function simulatedGates({ root, roundId, trust, planSha256, inspect, verifyApk, grantId,
-  checkDelivery, now = seconds }) {
+export async function simulatedGates(input) {
+  const { root, roundId, trust, planSha256, inspect, verifyApk, grantId, checkDelivery, now = seconds } = input
+  const mode = httpsBinding(input)
   const { authEpoch, instanceId, versions } = await inspect()
   const directory = join(dirname(root), 'deliveries-' + roundId)
-  initDeliveries(directory, roundId)
+  initDeliveries(directory, roundId, mode)
   const readers = [1, 2].map(() => ({ id: id(), bootId: id() }))
   const preflightBootId = id()
   const routesSha256 = digest(readers)
   const { applicationId, apiOrigin, signerSha256, trustEpoch, manifestKeys } = trust
-  const configSha256 = digest({ applicationId, apiOrigin, signerSha256, trustEpoch, manifestKeys,
+  const configSha256 = digest({ applicationId, apiOrigin, signerSha256, trustEpoch, manifestKeys, ...mode,
     authEpoch, migrationReady: authEpoch, readOnly: true, flyway: false, logsMigrate: false })
   const approvals = new Map()
   let delivered = false
   const gate = createGates({
+    ...mode, ...Object.hasOwn(input, 'httpsPolicy') && { httpsPolicy: input.httpsPolicy },
     roundId, trust, planSha256, directory, instanceId, authEpoch, routesSha256, readers, preflightBootId,
   }, {
     inspect, verifyApk, now,
@@ -60,14 +63,14 @@ export async function simulatedGates({ root, roundId, trust, planSha256, inspect
     preflight(stage) {
       const { current } = load(paths(root).state)
       return {
-        roundId, stage, ...current, apiOrigin, syntheticOnly: true,
+        roundId, ...mode, stage, ...current, apiOrigin, syntheticOnly: true,
         independent: true, readOnly: true, noDelivery: true, loginHttps: true, updateHttps: true,
         ...stage === 'B' ? { bootId: preflightBootId, installedA: versions[0].fields.apkSha256,
           baselineVerified: true, rejectedFloor: true } : { sameVersion: true },
       }
     },
     inventory: () => ({
-      roundId, routesSha256, readers: readers.map(r => ({ ...r, configSha256 })),
+      roundId, ...mode, routesSha256, readers: readers.map(r => ({ ...r, configSha256 })),
       oldIsolated: true, drained: true, cacheDisabled: true, privateNetwork: true, noBypass: true,
       deviceBlocked: true, terminalAuthorized: true, rolesSeparated: true,
     }),
@@ -89,7 +92,7 @@ export async function simulatedGates({ root, roundId, trust, planSha256, inspect
       return 'delivered'
     },
     clearance: () => ({
-      deliveriesClosed: delivered, copiesIsolated: true, normalMigrated: delivered, anomalyMigrated: delivered,
+      ...mode, deliveriesClosed: delivered, copiesIsolated: true, normalMigrated: delivered, anomalyMigrated: delivered,
     }),
   })
   return { ...gate, approve() {

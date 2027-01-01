@@ -6,7 +6,7 @@ import { stringify } from './json.mjs'
 import { tool } from './io.mjs'
 
 // A synthetic, non-runnable APK. Never pass untrusted source or a candidate to javac.
-export function synthetic(dir, tools, trust, repair, planBytes) {
+export function synthetic(dir, tools, trust, repair, planBytes, httpsBytes) {
   const { javaHome, buildTools } = tools
   const { applicationId: app, apiOrigin, signerSha256, trustEpoch, manifestKeys } = trust
   const code = repair?.role ? { A: 2, B: 3, C: 4 }[repair.role] : 2
@@ -18,6 +18,7 @@ export function synthetic(dir, tools, trust, repair, planBytes) {
   }))
   writeFileSync(join(assets, 'CHANGELOG.md'), '## 0.1.' + code + '\n\nUpdates.\n')
   if (planBytes !== undefined) writeFileSync(join(assets, 'repair-plan.json'), planBytes)
+  if (httpsBytes !== undefined) writeFileSync(join(assets, 'isolated-https.json'), httpsBytes)
   const xml = [
     '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="' + app + '"',
     'android:versionCode="' + code + '" android:versionName="0.1.' + code + '">',
@@ -47,6 +48,8 @@ export function synthetic(dir, tools, trust, repair, planBytes) {
     'public static final String APPLICATION_ID="' + app + '",BUILD_TYPE="updateTest",VERSION_NAME="0.1.' + code + '",',
     // Keep the original two-version fixture without either repair constant.
     repair ? 'UPDATE_REPAIR_ROLE="' + repair.role + '",UPDATE_REPAIR_SHA256="' + (repair.planSha256 ?? '') + '",' : '',
+    repair?.httpsSha256 !== undefined ? 'UPDATE_HTTPS_SHA256="' + repair.httpsSha256 +
+      '",UPDATE_HTTPS_ROUND="' + (repair.httpsSha256 ? repair.roundId : '') + '",' : '',
     'API="' + apiOrigin + '/api",UPDATE_SIGNER_SHA256="' + signerSha256 + '",',
     'UPDATE_KEYS="' + manifestKeys.join(',') + '";}',
   ].join('\n'))
