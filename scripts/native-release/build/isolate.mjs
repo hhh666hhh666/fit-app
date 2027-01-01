@@ -34,8 +34,12 @@ export function recipeFor(plan) {
 }
 
 function hasHttps(plan) {
-  requireThat(!Object.hasOwn(plan, 'httpsSha256') && !Object.hasOwn(plan.trust, 'httpsSha256') &&
-    !Object.hasOwn(plan.trust, 'isolatedHttps'), '隔离 HTTPS 参数位置错误')
+  // Only the host path and repair.httpsSha256 are task inputs. The raw policy
+  // and Gradle properties belong to other boundaries and must never be ignored.
+  for (const fields of [plan, plan.trust, plan.tools ?? {}]) {
+    requireThat(!Object.keys(fields).some(key => key === 'httpsPolicy' || key === 'httpsSha256' ||
+      key.startsWith('updateTestHttps') || (fields !== plan && key === 'isolatedHttps')), '隔离 HTTPS 参数位置错误')
+  }
   const enabled = Object.hasOwn(plan.repair ?? {}, 'httpsSha256')
   requireThat(Object.hasOwn(plan, 'isolatedHttps') === enabled, '仅隔离 HTTPS 三版任务须提供描述文件')
   if (enabled) {
@@ -45,7 +49,7 @@ function hasHttps(plan) {
   return enabled
 }
 
-function frozenInputs(plan, javaHome, roots = []) {
+function frozenInputs(plan, javaHome, roots = [], httpsEnabled = hasHttps(plan)) {
   function input(path, name) {
     requireThat(typeof path === 'string' && isAbsolute(path), '需要' + name + '绝对路径')
     const source = realpathSync(path)
@@ -59,7 +63,7 @@ function frozenInputs(plan, javaHome, roots = []) {
     requireThat(repair.normal.payload.sourceCommit === plan.head, '修复计划与本轮源码不符')
     oldKeys = repair.oldKeys
   } else requireThat(!Object.hasOwn(plan, 'repairPlan'), '只有修复版 B 需要计划')
-  if (hasHttps(plan)) {
+  if (httpsEnabled) {
     https = input(plan.isolatedHttps, 'HTTPS 描述')
     verifyBuildHttps(https, plan.trust, plan.repair, javaHome, oldKeys)
   }
@@ -135,12 +139,13 @@ export function legacyHostTools(plan) {
 }
 
 export function checkPlan(plan, hash) {
+  const httpsEnabled = hasHttps(plan)
   decision(plan, hash)
   for (const path of [plan.source, plan.dependencies, plan.tasks]) checkDirectory(path)
   const roots = [plan.source, plan.dependencies, plan.tasks].map(path => realpathSync(path) + sep)
   requireThat(!roots.some((p, i) => roots.some((q, j) => i !== j && p.startsWith(q))), '源码、依赖、任务目录必须分离')
   if (plan.tools !== undefined) checkToolDirectories(plan.tools, roots)
-  frozenInputs(plan, plan.tools?.javaHome, roots)
+  frozenInputs(plan, plan.tools?.javaHome, roots, httpsEnabled)
   requireThat(!existsSync(join(plan.tasks, plan.taskId)), '任务号已用，不得重跑')
   for (const [, target] of mounts.filter(([, target]) => target.startsWith('/src/'))) {
     const placeholder = join(plan.source, target.slice(5))

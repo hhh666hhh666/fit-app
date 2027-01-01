@@ -1,7 +1,7 @@
 import test from 'node:test'
 import { generateKeyPairSync, randomBytes, X509Certificate } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -143,8 +143,17 @@ test('H01 仅专用三版挂载描述副本。拒绝错源、漏项、额外参�
   const digest = sha256('approved')
   for (const old of [ordinary, a, b, c]) {
     assert.throws(() => check({ ...old, isolatedHttps: path }), /描述文件/)
-    assert.throws(() => check({ ...old, httpsSha256: digest }), /参数位置/)
     const job = check(old)
+    for (const extra of [{ httpsPolicy: '{}' }, { httpsSha256: digest }, { updateTestHttps: path },
+      { updateTestHttpsRound: 'a'.repeat(32) }, { updateTestHttpsSha256: digest }, { isolatedHttps: path }]) {
+      const misplaced = [{ ...old, trust: { ...old.trust, ...extra } }, { ...old, tools: { ...old.tools, ...extra } }]
+      if (!extra.isolatedHttps) misplaced.push({ ...old, ...extra })
+      for (const input of misplaced) {
+        const decoded = parseJson(stringify(input))
+        assert.throws(() => check(decoded), /参数位置/)
+        assert.throws(() => argumentsFor(decoded, job, 1000, 1000), /参数位置/)
+      }
+    }
     assert.ok(!argumentsFor(old, job, 1000, 1000).join(' ').includes('isolated-https'))
     if (old === ordinary) continue
     const plan = withHttps(old, path, digest)
@@ -176,14 +185,17 @@ test('H01 仅专用三版挂载描述副本。拒绝错源、漏项、额外参�
 test('H01 核对三版唯一的 HTTPS 资产、登记摘要、轮次及实际 DEX，B 同时核对计划',
   { skip: !javaHome && !buildTools }, t => {
     const { root, a, b, c, raw, privateKey } = drill(t, loopback)
+    // Register real directories for the isolated task. The fixture separately needs
+    // the configured SDK layout to locate platforms/android-34 beside build-tools.
     const tools = { javaHome, buildTools }
+    const hostTools = { javaHome: realpathSync(javaHome), buildTools: realpathSync(buildTools) }
     const directory = () => mkdtempSync(join(root, 'https-'))
     const { roundId } = a.repair
     const { raw: policy, httpsSha256, key } = createHttpsFixture(directory(), { apiOrigin: loopback, roundId, javaHome })
     key.fill(0)
     const path = join(root, 'policy')
     writeFileSync(path, policy)
-    const task = old => withHttps({ ...old, tools }, path, httpsSha256)
+    const task = old => withHttps({ ...old, tools: hostTools }, path, httpsSha256)
     const checkFile = (apk, plan) => {
       const bytes = readFileSync(apk)
       verifyUnsigned(apk, { ...sourceFields(plan), unsignedBytes: bytes.length, unsignedSha256: sha256(bytes) },
