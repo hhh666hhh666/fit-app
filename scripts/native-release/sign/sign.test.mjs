@@ -73,6 +73,7 @@ test('口令只经受限输入，缺失、错误和重复制钥均停止', t => 
 
 function checkBackupPair(dir, source, role, secret, pin, tools) {
   const restore = (from, to, expected = pin) => restoreKey(from, to, secret, role, expected, tools)
+  const keyFile = role === 'apk' ? 'android.p12' : 'signer.pem'
   const offline = join(dir, 'offline')
   const offsite = join(dir, 'offsite')
   restore(source, offline)
@@ -83,13 +84,28 @@ function checkBackupPair(dir, source, role, secret, pin, tools) {
   const target = join(dir, 'second')
   assert.throws(() => restore(offsite, target, 'wrong'), /独立核对/)
   assert.ok(!existsSync(target))
-  truncateSync(join(offline, role === 'apk' ? 'android.p12' : 'signer.pem'), 0)
+  truncateSync(join(offline, keyFile), 0)
   assert.throws(() => restore(offline, target), /文件无效/)
   assert.ok(!existsSync(target))
 
   const second = restore(offsite, target)
   assert.equal(second.pin, pin)
-  assert.throws(() => restore(offsite, target), { code: 'EEXIST' })
+  const files = ['public.json', keyFile].sort()
+  const original = files.map(name => readFile(join(target, name)))
+  const refuseOverwrite = attempt => {
+    assert.throws(attempt, { code: 'EEXIST', path: target })
+    assert.deepEqual(readdirSync(target).sort(), files)
+    // Compare bytes without printing key material in assertion failures.
+    files.forEach((name, i) => assert.ok(original[i].equals(readFile(join(target, name))), name + ' was modified'))
+  }
+  refuseOverwrite(() => restore(offsite, target))
+
+  const other = join(dir, 'other-' + role)
+  const otherSecret = password()
+  const otherPin = initKey(other, otherSecret, role, tools)
+  assert.notEqual(otherPin, pin)
+  assert.equal(challengeKey(other, otherSecret, role, otherPin, tools).pin, otherPin)
+  refuseOverwrite(() => restoreKey(other, target, otherSecret, role, otherPin, tools))
   assert.equal(challengeKey(target, secret, role, pin, tools).pin, pin)
   return [first, second]
 }
