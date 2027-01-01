@@ -133,6 +133,10 @@ bash scripts/check-todo-archive.sh
 
 按 [R51-01](https://github.com/hhh666hhh666/fit-app/pull/51#issuecomment-8279064877) 保留[两次独立对照](https://github.com/hhh666hhh666/fit-app/pull/51)。使用相同的两版演练包，每组使用全新模拟器。在活动会话期间一读到新版和摘要就打开，系统随后以 `pkg removed` 结束进程。等原会话明确成功后再打开，约 10 秒后进程号未变，仍在前台。两组各测一次。过早启动只用于单独复现，不能据此判断厂商真机会有相同表现。
 
+### 三版同签修复演练
+
+在仓库根目录执行 `node scripts/native-release/repair/drill.mjs --build`。CI 用同一命令检查本轮签后 APK 与 Kotlin 客户端的互通，核对正常组和异常组的迁移、重启回读与后继版接受结果。前提、成功提示和设备验收边界见[三版演练说明](../../scripts/native-release/repair/README.md#kotlin-客户端互通)。
+
 ### 其他验收
 
 使用[隔离演练入口](../../scripts/native-release/README.md)，同时验证客户端和后端对同一组签名向量的判定。用 `mvn -B -ntp -Dit.test=NativeUpdateIT verify` 在后端运行一次性数据库集成测试，另跑[迁移、权限和备份演练](../../scripts/native-release/db/README.md)。后端 CI 还执行[回执与同步故障注入](../../scripts/test-backup-receipts.sh)，覆盖查询报错、路径别名、回执撤回和归还失败、批量暂存后撤销、传输中断及原件隔离。在目录初检后插入同库和跨库复验，检查未决时不删旧件、不启动下一份上传，核清后可恢复轮换。另测网络等待时撤权，以及新回执发布失败后下一轮仍能保留并同步两份有效备份。原生工程分别执行 Debug、QA、Release 和 updateTest 单测，构建 Debug 设备测试、未签 Release 和两版演练包。用[可控安装器替身](../../android-native/app/src/test/java/com/fitapp/nativeapp/update/InstallSubmissionTest.kt)验证取消与提交的先后。记录 Lint 时区分构建类型、运行环境、报告时间、PR 提交与实际检出提交，保留分类计数，提交前的本地报告单独注明。先测[模拟器异签与同签覆盖](../../scripts/native-release/device/README.md)，再单独验证应用内安装来源授权、取消、回调中断、会话保护与业务数据。命令行覆盖不能替代系统确认流程。验收按 [RFC 0005 第 8、9 节](../rfc/0005-native-updates.md)逐项登记，缺少真机、独立生产控制或恢复证据时保持正式分发关闭。

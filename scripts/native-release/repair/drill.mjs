@@ -24,7 +24,7 @@ const android = join(repo, 'android-native')
 const args = process.argv.slice(2)
 const withServer = args.includes('--server')
 if (!args.length) {
-  console.log('仅隔离演练。--synthetic 使用不可运行的夹具，--build 离线构建三个本机演练包。可加 --server 在回环地址验证各代服务。')
+  console.log('仅隔离演练。--synthetic 使用不可运行的夹具，--build 离线构建三版并用 Kotlin 客户端核对签后原件。可加 --server 在回环地址验证各代服务。')
   process.exit(0)
 }
 assert(args.length === (withServer ? 2 : 1) && ['--synthetic', '--build'].includes(args[0]))
@@ -48,6 +48,19 @@ function secret(role) {
   return { dir, pass, pin, key: role === 'apk' ? null : loadKey(dir, pass, role) }
 }
 
+function pins(trust) {
+  return 'apiOrigin=' + trust.apiOrigin + '\nsignerSha256=' + trust.signerSha256 +
+    '\nmanifestKeys=' + trust.manifestKeys.join(',') + '\ntrustEpoch=' + trust.trustEpoch + '\n'
+}
+
+function gradle(...tasks) {
+  const command = ['-classpath', 'gradle/wrapper/gradle-wrapper.jar', 'org.gradle.wrapper.GradleWrapperMain',
+    '--offline', '--no-daemon', '--no-build-cache', '--no-configuration-cache', '--max-workers=2',
+    '-Pkotlin.compiler.execution.strategy=in-process',
+    '-Dorg.gradle.jvmargs=-Xmx1900m -XX:MaxMetaspaceSize=640m -Dfile.encoding=UTF-8', ...tasks]
+  execFileSync(join(tools.javaHome, 'bin/java'), command, { cwd: android, windowsHide: true, stdio: 'inherit' })
+}
+
 async function build(trust, repair, plan, versionCode) {
   if (!realBuild) {
     const { synthetic } = await import('../sign/synthetic.mjs')
@@ -58,16 +71,31 @@ async function build(trust, repair, plan, versionCode) {
   }
   const dir = join(android, 'app/build/outputs/apk/updateTest')
   if (existsSync(dir)) renameSync(dir, dir + '-prior-' + id())
-  const properties = file('apiOrigin=' + trust.apiOrigin + '\nsignerSha256=' + trust.signerSha256 +
-    '\nmanifestKeys=' + trust.manifestKeys.join(',') + '\ntrustEpoch=' + trust.trustEpoch + '\n')
-  const command = ['-classpath', 'gradle/wrapper/gradle-wrapper.jar', 'org.gradle.wrapper.GradleWrapperMain',
-    '--offline', '--no-daemon', '--no-build-cache', '--no-configuration-cache', '--max-workers=2',
-    '-Pkotlin.compiler.execution.strategy=in-process',
-    '-Dorg.gradle.jvmargs=-Xmx1900m -XX:MaxMetaspaceSize=640m -Dfile.encoding=UTF-8',
-    '-PupdateTestTrust=' + properties, '-PupdateTestCode=' + versionCode, '-PupdateTestRepairRole=' + repair.role,
-    ...(plan ? ['-PupdateTestRepairPlan=' + file(plan)] : []), ':app:assembleUpdateTest']
-  execFileSync(join(tools.javaHome, 'bin/java'), command, { cwd: android, windowsHide: true, stdio: 'inherit' })
+  gradle('-PupdateTestTrust=' + file(pins(trust)), '-PupdateTestCode=' + versionCode,
+    '-PupdateTestRepairRole=' + repair.role, ...(plan ? ['-PupdateTestRepairPlan=' + file(plan)] : []),
+    ':app:assembleUpdateTest')
   return dir
+}
+
+// Only public inputs cross into the JVM. The sole plan is inside the signed B APK.
+function verifyClient({ ledger, oldTrust, newTrust, planSha256 }, rawX) {
+  const inputs = mkdtempSync(join(tmpdir(), 'fit-repair-client-'))
+  try {
+    for (const [role, sequence] of Object.entries({ A: '20', B: '21', C: '22' })) {
+      const dir = join(ledger, sequence)
+      saveNew(join(inputs, role + '.apk'), readFile(join(dir, 'app.apk'), 268435456))
+      saveNew(join(inputs, role + '.json'), readFile(join(dir, 'manifest.json')))
+    }
+    saveNew(join(inputs, 'X.json'), rawX)
+    saveNew(join(inputs, 'B.sha256'), planSha256)
+    saveNew(join(inputs, 'old.properties'), pins(oldTrust))
+    const current = join(inputs, 'current.properties')
+    saveNew(current, pins(newTrust))
+    gradle('-PupdateTestTrust=' + current, '-PupdateTestCode=4', '-PupdateTestRepairRole=C',
+      '-PupdateTestRepairInputs=' + inputs, ':app:verifyUpdateTestRepair')
+  } finally {
+    rmSync(inputs, { recursive: true, force: true, maxRetries: 3 })
+  }
 }
 
 async function run() {
@@ -260,6 +288,7 @@ async function run() {
   assert.deepEqual(final.state.records.map(r => r.manifestSha256), channel.versions.map(r => r.fields.manifestSha256))
   assert.equal(channel.disabledSha256, control.disabledSha256)
   round.control(['pause'])
+  if (realBuild) verifyClient(reg, rawX)
   console.log('A → B → C 账本及模拟交付核对通过。未验证真实路由隔离或设备。')
 }
 
