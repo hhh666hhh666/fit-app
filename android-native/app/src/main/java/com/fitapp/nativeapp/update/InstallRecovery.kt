@@ -13,12 +13,21 @@ internal data class SessionSnapshot(
     val installed: InstalledApk?,
     val trustedSource: Boolean,
 ) {
+    // Also used after a timeout. Compare evidence without advancing recovery
+    // samples or treating an unreadable package as a mismatch.
     fun conflicts(record: InstallRecord?, terminalFailure: Boolean): Boolean {
-        if (listConflict(record, all, terminalFailure)) return true
+        if (listConflict(record, all, terminalFailure) || installedConflicts(record?.task)) return true
         if (record?.task?.installerId == null) return false
         val session = all.singleOrNull()
         // Android may remove a successfully abandoned session between the two reads.
         return session != byId && !(byId == null && session?.retiring(record, terminalFailure) == true)
+    }
+
+    private fun installedConflicts(task: InstallTask?): Boolean {
+        val actual = installed ?: return false
+        if (task == null || actual == task.previous || actual == task.target) return false
+        return actual.versionCode <= task.target.versionCode ||
+            actual.signerSha256 != task.target.signerSha256 || !trustedSource
     }
 
     companion object {
@@ -109,7 +118,6 @@ internal class InstallRecovery {
         restarted: Boolean = true,
     ): InstallDecision {
         if (snapshot == null) return interrupt(InstallDecision.WAIT)
-        val task = record?.task
         if (snapshot.conflicts(record, terminalFailure)) return interrupt(InstallDecision.CONFLICT)
         val session = snapshot.all.singleOrNull()
         if (session != null) {
@@ -126,9 +134,6 @@ internal class InstallRecovery {
         if (record?.stage == InstallStage.IDLE) return interrupt(InstallDecision.IDLE)
 
         val actual = snapshot.installed ?: return interrupt(InstallDecision.WAIT)
-        if (task != null && actual != task.previous && actual != task.target &&
-            !(actual.versionCode > task.target.versionCode && actual.signerSha256 == task.target.signerSha256 &&
-                snapshot.trustedSource)) return interrupt(InstallDecision.CONFLICT)
         if ((record == null || record.stage == InstallStage.CONFLICT) && !snapshot.trustedSource) {
             return interrupt(InstallDecision.WAIT)
         }

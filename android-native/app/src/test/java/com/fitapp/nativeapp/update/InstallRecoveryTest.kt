@@ -169,6 +169,42 @@ class InstallRecoveryTest {
         assertEquals(FINISH, recovery.decide(submitting, actual, 10000))
     }
 
+    @Test fun latePackageEvidenceDetectsTheSameConflictsAsTimelyRecovery() {
+        val prior = original.copy(versionCode = 2)
+        val higher = target.copy(versionCode = 5, versionName = "1.2.0")
+        val conflicts = listOf(
+            empty.copy(installed = original), // between the previous and target versions
+            empty.copy(installed = prior.copy(versionCode = 1)),
+            empty.copy(installed = prior.copy(sha256 = target.sha256)),
+            empty.copy(installed = target.copy(sha256 = prior.sha256)),
+            empty.copy(installed = target.copy(versionName = "other")),
+            empty.copy(installed = higher, trustedSource = false),
+            empty.copy(installed = higher.copy(signerSha256 = "0".repeat(64))),
+        )
+        for (id in listOf(null, task.installerId)) {
+            val record = copying.copy(task = task.copy(previous = prior, installerId = id))
+            for (snapshot in conflicts) {
+                for (abandoned in listOf(false, true)) {
+                    assertTrue(snapshot.conflicts(record, terminalFailure = abandoned))
+                    assertEquals(CONFLICT, recovery.decide(record, snapshot, 1, terminalFailure = abandoned))
+                }
+            }
+        }
+    }
+
+    @Test fun lateCompatibleOrMissingPackageCannotCountAsARecoverySample() {
+        val higher = target.copy(versionCode = 5, versionName = "1.2.0")
+        for (snapshot in listOf(empty.copy(trustedSource = false), empty.copy(installed = target, trustedSource = false),
+            empty.copy(installed = higher), empty.copy(installed = null))) {
+            assertEquals(WAIT, recovery.decide(copying, null, 3000))
+            assertFalse(snapshot.conflicts(copying, terminalFailure = false))
+            assertFalse(snapshot.conflicts(copying, terminalFailure = true))
+            assertEquals(SAMPLE_AGAIN, recovery.decide(copying, empty, 5000))
+            assertEquals(SAMPLE_AGAIN, recovery.decide(copying, empty, 5999))
+            assertEquals(FINISH, recovery.decide(copying, empty, 6000))
+        }
+    }
+
     @Test fun failedCallbackCannotOverrideAnUnexpectedInstalledPackage() {
         for (other in listOf(target.copy(sha256 = original.sha256), target.copy(signerSha256 = "0".repeat(64)),
             original.copy(versionName = "0.0.1"), original.copy(versionCode = 2))) {
