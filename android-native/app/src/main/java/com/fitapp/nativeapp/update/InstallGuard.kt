@@ -4,10 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -63,12 +61,19 @@ internal class InstallRechecks(private val scope: CoroutineScope, private val no
 
 /** One per FitApplication. The main thread owns UI state and revocation. The mutex
  * serializes the durable transitions, including across suspensions on IO. */
-internal class InstallGuard(private val context: Context) {
-    private val enabled = BuildConfig.NATIVE_UPDATES_ENABLED
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+internal class InstallGuard(
+    private val installer: InstallDevice,
+    private val enabled: Boolean,
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher,
+    private val now: () -> Long,
+) {
+    constructor(context: Context) : this(
+        AndroidInstaller(context), BuildConfig.NATIVE_UPDATES_ENABLED,
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), Dispatchers.IO, SystemClock::elapsedRealtime,
+    )
+
     private val serial = Mutex()
-    private val journal by lazy { InstallJournal(context.noBackupFilesDir) }
-    private val installer = AndroidInstaller(context)
     private val recovery = InstallRecovery()
     private var record: InstallRecord? = null
     private var foreground: Activity? = null
@@ -76,7 +81,7 @@ internal class InstallGuard(private val context: Context) {
     private var inProcess: String? = null
     private var terminalFailure = false
     private var query: Deferred<*>? = null
-    private val rechecks = InstallRechecks(scope, SystemClock::elapsedRealtime)
+    private val rechecks = InstallRechecks(scope, now)
     private var deadline = 0L
 
     var blocked by mutableStateOf(enabled)
@@ -105,7 +110,7 @@ internal class InstallGuard(private val context: Context) {
                     }
                 }
                 if (pending && foreground != null) {
-                    val remaining = deadline - SystemClock.elapsedRealtime()
+                    val remaining = deadline - now()
                     if (remaining > 0) {
                         rechecks.schedule(remaining)
                     } else if (blocked) {
@@ -150,30 +155,22 @@ internal class InstallGuard(private val context: Context) {
 
     fun recheck() {
         if (!enabled) return
-        deadline = SystemClock.elapsedRealtime() + 30_000L
+        deadline = now() + 30_000L
         rechecks.request()
     }
 
-    fun canInstall(): Boolean = enabled && context.packageManager.canRequestPackageInstalls()
+    fun canInstall(): Boolean = enabled && installer.canInstall()
 
-    fun settings(): Intent = Intent(
-        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", context.packageName, null)
-    )
+    fun settings(): Intent = installer.settings()
 
-    private suspend fun read(): InstallRecord? = withContext(Dispatchers.IO) {
-        runCatching { journal.read() }.getOrNull()?.takeIf {
-            val task = it.task
-            task == null || task.source == BuildConfig.API && task.applicationId == context.packageName &&
-                task.target.signerSha256 == BuildConfig.UPDATE_SIGNER_SHA256
-        }
-    }
+    private suspend fun read(): InstallRecord? = withContext(io) { installer.readRecord() }
 
     private suspend fun persist(next: InstallRecord) {
         // Once a disk transition begins, cancellation must not leave the in-memory
         // and on-disk generation out of sync. The caller checks cancellation again.
         withContext(NonCancellable) {
             try {
-                withContext(Dispatchers.IO) { journal.write(next) }
+                withContext(io) { installer.writeRecord(next) }
                 record = next
             } catch (e: Exception) {
                 val actual = read()
@@ -220,7 +217,7 @@ internal class InstallGuard(private val context: Context) {
     ): T? {
         if (query?.isCompleted == false) return null
         val observed = record
-        val work = scope.async(Dispatchers.IO) {
+        val work = scope.async(io) {
             val result = runCatching { block() }.getOrNull()
             if (observed != null && !protectsWrites(observed) && result != null && contradicts(result)) {
                 protectIfCurrent(observed)
@@ -253,7 +250,7 @@ internal class InstallGuard(private val context: Context) {
             installer.snapshot(current, failed)
         }
         val decision = recovery.decide(
-            current, snapshot, SystemClock.elapsedRealtime(), submission.cancelRequested, terminalFailure,
+            current, snapshot, now(), submission.cancelRequested, terminalFailure,
             restarted = inProcess == null || current?.task?.id != inProcess,
         )
         when (decision) {
@@ -325,11 +322,11 @@ internal class InstallGuard(private val context: Context) {
             }
             val snapshot = bounded<SessionSnapshot>({ it.conflicts(idle, false) }) { installer.snapshot(idle) }
                 ?: throw UpdateException("系统安装服务暂不可用，请稍后重试")
-            if (recovery.decide(idle, snapshot, SystemClock.elapsedRealtime()) != InstallDecision.IDLE) {
+            if (recovery.decide(idle, snapshot, now()) != InstallDecision.IDLE) {
                 conflict()
                 throw UpdateException("系统仍有待处理的安装，请先核对")
             }
-            val previous = withContext(Dispatchers.IO) { verifyArchive(context, file, update) }
+            val previous = withContext(io) { installer.verify(file, update) }
             val target = InstalledApk(update.versionCode, update.versionName, update.apkSha256, update.signerSha256)
             val task = InstallTask(
                 UUID.randomUUID().toString(), UUID.randomUUID().toString(), source, session, update.applicationId,
@@ -339,7 +336,7 @@ internal class InstallGuard(private val context: Context) {
             checkpoint()
             persist(preparing)
             checkpoint()
-            val id = withContext(Dispatchers.IO) { installer.create(update) }
+            val id = withContext(io) { installer.create(update) }
             val staged = preparing.copy(task = task.copy(installerId = id))
             persist(staged)
             checkpoint()
@@ -349,7 +346,7 @@ internal class InstallGuard(private val context: Context) {
                     checkpoint = ::checkpoint,
                     revalidate = {
                         revalidate()
-                        check(withContext(Dispatchers.IO) { installedApk(context) } == previous)
+                        check(withContext(io) { installer.installed() } == previous)
                         if (record != staged || read() != staged) {
                             conflict()
                             throw UpdateException("安装记录异常，请重新核对")
@@ -379,7 +376,7 @@ internal class InstallGuard(private val context: Context) {
                 val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
                 if (record?.accepts(intent.action, id) == false) return@launch
                 val name = intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)
-                if (name != null && name != context.packageName) return@launch
+                if (name != null && name != installer.packageName) return@launch
                 withTimeoutOrNull(7_500L) {
                     serial.withLock { handleResult(id, intent) }
                 }

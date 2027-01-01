@@ -11,7 +11,9 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageInstaller.SessionInfo
 import android.content.pm.PackageInstaller.SessionParams
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import com.fitapp.nativeapp.BuildConfig
 import com.fitapp.nativeapp.FitApplication
 import kotlinx.coroutines.Dispatchers
@@ -20,12 +22,46 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
-internal class AndroidInstaller(private val app: Context) {
+/** System calls and durable evidence used by the process-wide install controller. */
+internal interface InstallDevice {
+    val packageName: String
+    fun readRecord(): InstallRecord?
+    fun writeRecord(record: InstallRecord)
+    suspend fun snapshot(record: InstallRecord?, terminalFailure: Boolean = false): SessionSnapshot
+    fun verifiedRepair(record: InstallRecord): Boolean
+    suspend fun abandon(record: InstallRecord, expected: OwnedSession): AbandonResult
+    fun canInstall(): Boolean
+    fun settings(): Intent
+    fun verify(file: File, update: UpdateManifest): InstalledApk
+    fun installed(): InstalledApk
+    fun create(update: UpdateManifest): Int
+    suspend fun submit(
+        record: InstallRecord, file: File, update: UpdateManifest,
+        submission: InstallSubmission, authorize: suspend () -> Unit,
+    )
+}
+
+internal class AndroidInstaller(private val app: Context) : InstallDevice {
+    private val journal by lazy { InstallJournal(app.noBackupFilesDir) }
     private val installer get() = app.packageManager.packageInstaller
     private val client by lazy { UpdateClient(app) }
     private val approvedRepairs = emptyList<InstallRepair>()
 
-    fun verifiedRepair(record: InstallRecord): Boolean {
+    override val packageName get() = app.packageName
+    override fun readRecord() = runCatching { journal.read() }.getOrNull()?.takeIf {
+        val task = it.task
+        task == null || task.source == BuildConfig.API && task.applicationId == app.packageName &&
+            task.target.signerSha256 == BuildConfig.UPDATE_SIGNER_SHA256
+    }
+    override fun writeRecord(record: InstallRecord) = journal.write(record)
+    override fun canInstall() = app.packageManager.canRequestPackageInstalls()
+    override fun settings() = Intent(
+        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", app.packageName, null)
+    )
+    override fun verify(file: File, update: UpdateManifest) = verifyArchive(app, file, update)
+    override fun installed() = installedApk(app)
+
+    override fun verifiedRepair(record: InstallRecord): Boolean {
         val plan = approvedRepairs.singleOrNull { it.repairVersion == BuildConfig.VERSION_CODE.toLong() }
             ?: return false
         return plan.permits(record, client.prepare(), trustedInstallSource(app))
@@ -42,7 +78,7 @@ internal class AndroidInstaller(private val app: Context) {
         record, terminalFailure, installer.mySessions.map { it.ownedSession() }
     ) { id -> installer.getSessionInfo(id)?.ownedSession() }
 
-    fun snapshot(record: InstallRecord?, terminalFailure: Boolean = false): SessionSnapshot {
+    override suspend fun snapshot(record: InstallRecord?, terminalFailure: Boolean): SessionSnapshot {
         val result = sessions(record, terminalFailure)
         // Ordinary idle foreground checks never hash the APK or gate business startup.
         if (result.all.isNotEmpty() || result.byId != null || record?.stage == InstallStage.IDLE) return result
@@ -52,7 +88,7 @@ internal class AndroidInstaller(private val app: Context) {
         return result.copy(installed = actual, trustedSource = needsSource && trustedInstallSource(app))
     }
 
-    suspend fun abandon(record: InstallRecord, expected: OwnedSession): AbandonResult {
+    override suspend fun abandon(record: InstallRecord, expected: OwnedSession): AbandonResult {
         val context = currentCoroutineContext()
         return sessions(record, terminalFailure = false).abandonIfUnchanged(record, expected) {
             context.ensureActive()
@@ -60,7 +96,7 @@ internal class AndroidInstaller(private val app: Context) {
         }
     }
 
-    fun create(update: UpdateManifest): Int {
+    override fun create(update: UpdateManifest): Int {
         val params = SessionParams(SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(app.packageName)
             setSize(update.apkBytes)
@@ -70,7 +106,7 @@ internal class AndroidInstaller(private val app: Context) {
         return installer.createSession(params)
     }
 
-    suspend fun submit(
+    override suspend fun submit(
         record: InstallRecord,
         file: File,
         update: UpdateManifest,
