@@ -56,6 +56,9 @@ function expected(ctx, state, request, grants) {
 
   if (action === 'audience') {
     const old = new Set(state.audience)
+    if (state.repair && state.repair.phase !== 'initial') {
+      requireThat(grants.length < old.size && grants.every(g => old.has(g)), '冻结后仅可紧急收窄受众')
+    }
     // Revocation must remain possible after account deletion or loss of the database.
     if (grants.some(grant => !old.has(grant))) validateScope(ctx, grants, authEpoch)
   } else if (action === 'withdraw') {
@@ -163,6 +166,8 @@ export function submit(ctx, state, file) {
     approvalId, action, approvalSha256, audienceSha256, time, expiresAt, generation: state.generation + 1,
     sequence: approved.sequence ?? approved.previousSequence,
     manifestSha256: approved.manifestSha256 ?? approved.previousManifestSha256,
+    ...state.repair && { instanceId: approved.instanceId, previousSequence: approved.previousSequence,
+      previousManifestSha256: approved.previousManifestSha256 },
   }
   state.pending = null
   state.receipts.push(receipt)

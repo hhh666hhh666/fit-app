@@ -8,7 +8,7 @@
 
 ```sh
 node scripts/native-release/drill.mjs
-node --test scripts/native-release/build/*.test.mjs scripts/native-release/control/*.test.mjs scripts/native-release/device/*.test.mjs scripts/native-release/sign/*.test.mjs
+node --test scripts/native-release/build/*.test.mjs scripts/native-release/control/*.test.mjs scripts/native-release/device/*.test.mjs scripts/native-release/repair/*.test.mjs scripts/native-release/sign/*.test.mjs
 node scripts/native-release/drill.mjs --build --keep-apks
 ```
 
@@ -19,6 +19,10 @@ node scripts/native-release/drill.mjs --build --keep-apks
 - [签名测试](./sign/README.md)需要另设两个工具路径才能跑真实 Android 签名测试。[通道测试](./control/README.md)包含异常退出及拒绝路径。共用的[清单样本](./vectors/meta.json)使用固定时钟与一次性公钥，不能用于发布。
 
 演练在同一进程模拟来源、准入和审批角色，记录本地源码摘要、当前提交和测试运行编号。没有关联 CI 的本地测试使用合成编号。工作树可能含未合入代码，这些记录只用于接口联调。真实环境必须独立核对源码、远端检查、任务身份和受众，不能直接采用演练生成的批准。
+
+## 三版同签修复演练
+
+[三版专用入口](./repair/README.md)使用独立轮次，按 A、B、C 核对旧版、修复包与后继版。详见[构建与验包](./build/README.md)及[读服务和手工交付](./repair/GATES.md)。原两版入口不读取修复计划，也不接管专用账本。
 
 ## 独立构建配方
 

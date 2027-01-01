@@ -1,10 +1,12 @@
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { checkTrust, parsePin } from '../sign/protocol.mjs'
 import { parseJson, requireThat, seconds } from '../sign/json.mjs'
 import { challenge, invalidate, scope, submit } from './approval.mjs'
 import { forbidden, stage, verifyPublished } from './artifacts.mjs'
-import { commit, digest, exclusive, id, initialize, loadCurrent, paths, quarantine, read, reconcile } from './storage.mjs'
+import { advanceRepair, fence, guardRepair, initialRepair, invalidateRotation, prepareRepair } from './repair.mjs'
+import { commit, digest, exclusive, id, initialize, load, loadCurrent, paths, quarantine, read, reconcile } from './storage.mjs'
 
 function authority({ environment, trust, resumeKey, audienceKey }) {
   requireThat(environment === 'isolated' && trust.approvalKey && trust.signingApprovalKey &&
@@ -36,7 +38,7 @@ function checkpoint(state) {
   return digest({ identity, versions, disabled, receipts, highestSequence, highestVersionCode, withdrawnThrough, current })
 }
 
-function summary(state, time) {
+function summary(state, time, snapshotSha256) {
   const { instanceId, paused, current, generation, authEpoch, highestSequence, highestVersionCode, pending } = state
   const record = state.versions.find(r => r.fields.sequence === current?.sequence)
   const last = state.versions.at(-1)?.fields
@@ -48,6 +50,11 @@ function summary(state, time) {
     ledgerSha256: checkpoint(state), audienceCount: state.audience.length, audienceSha256: scope(state.audience),
     expiresAt: record?.expiresAt ?? null,
     renewal: days === null || days > 30 ? null : days <= 0 ? 'expired' : days <= 7 ? '7d' : '30d',
+    ...state.repair && {
+      repair: state.repair, snapshotSha256, disabledSha256: digest(state.disabled),
+      identity: state.identity, authority: state.authority, withdrawnThrough: state.withdrawnThrough,
+      versions: state.versions, receipts: state.receipts,
+    },
   }
 }
 
@@ -70,18 +77,31 @@ function validateState(state, config) {
 function persist(ctx, state, receipt) {
   const release = validateState(state, ctx.config)
   state.updatedAt = Math.max(state.updatedAt ?? 0, ctx.now())
-  commit(ctx.paths, state, point => {
+  const committed = commit(ctx.paths, state, (point, hash) => {
     ctx.fault(point)
+    if (ctx.session && point === 'before-commit') {
+      fence(ctx, 'commit', hash, state)
+      if (ctx.snapshotSha256 === null) requireThat(!existsSync(ctx.paths.state), '禁止覆盖已初始化通道')
+      else loadCurrent(ctx.paths, ctx.snapshotSha256)
+      ctx.recheck?.()
+    }
     if (receipt && point === 'before-commit') {
       const now = ctx.now()
       requireThat(now >= state.updatedAt && now < receipt.expiresAt, '提交前批准已失效')
       if (['activate', 'resume'].includes(receipt.action)) requireThat(now < release.expiresAt, '提交前清单已失效')
     }
   })
+  if (ctx.session) {
+    ctx.snapshotSha256 = committed
+    ctx.fault('after-sync')
+    requireThat(isDeepStrictEqual(loadCurrent(ctx.paths, committed), state), '演练提交回读不一致')
+    ctx.fault('after-readback')
+  }
   reconcile(ctx.paths, state)
 }
 
 function stop(ctx, state) {
+  invalidateRotation(state)
   invalidate(state, 'pause')
   state.paused = true
   state.generation++
@@ -106,24 +126,34 @@ function checkDelivery(ctx, state, current, path) {
 
 // The lock covers re-reading and checking the current bytes as well as the final rename.
 // Malformed approvals fail without modifying state. Damage to a live installation closes it.
-function run(ctx, [op, arg, extra]) {
-  const { config, paths, now } = ctx
+function run(ctx, args) {
+  const [op, arg, extra] = args
+  const { paths, now, session } = ctx
   if (op === 'init') {
-    const state = initial(config)
+    const state = initial(ctx.config)
+    if (session) state.repair = initialRepair(ctx)
     persist(ctx, state)
-    return summary(state, now())
+    return summary(state, now(), ctx.snapshotSha256)
   }
   let state
   try {
-    state = loadCurrent(paths)
+    state = loadCurrent(paths, ctx.snapshotSha256)
   } catch (error) {
-    quarantine(paths)
+    // A stale executor must not move a newer pointer. Repair ingress defaults
+    // closed outside the controller, including on missing or conflicting evidence.
+    if (!session) quarantine(paths)
     throw error
   }
+  requireThat(Object.hasOwn(state, 'repair') === !!session, '通道模式与私有快照不符')
+  if (session) {
+    fence(ctx, 'before', ctx.snapshotSha256, state)
+    guardRepair(ctx, state, args)
+  }
+  const { config } = ctx
   const current = validateState(state, config)
   if (op === 'pause') {
     stop(ctx, state)
-    return summary(state, now())
+    return summary(state, now(), ctx.snapshotSha256)
   }
   if (!state.paused) {
     try {
@@ -131,12 +161,12 @@ function run(ctx, [op, arg, extra]) {
       requireThat(read(join(paths.api, 'migration.ready'), 32).equals(Buffer.from(state.authEpoch)), '迁移标记不匹配')
       if (current) verifyPublished(paths, current.fields)
     } catch (error) {
-      stop(ctx, state)
+      if (!session) stop(ctx, state)
       throw error
     }
   }
   reconcile(paths, state)
-  if (op === 'inspect') return summary(state, now())
+  if (op === 'inspect') return summary(state, now(), ctx.snapshotSha256)
   if (op === 'check-delivery') return checkDelivery(ctx, state, current, arg)
   if (op === 'receipt') {
     const prior = state.receipts.find(entry => entry.approvalId === arg)
@@ -148,6 +178,11 @@ function run(ctx, [op, arg, extra]) {
   if (op !== 'rotate') requireThat(authority(config) === state.authority, '信任配置变更，须暂停并核对账本')
   let result
   switch (op) {
+    case 'freeze':
+    case 'adopt':
+    case 'complete':
+      advanceRepair(ctx, state, op)
+      break
     case 'restore':
     case 'rotate':
       requireThat(state.paused && arg === checkpoint(state), '先暂停并比对外部账本')
@@ -174,6 +209,7 @@ function run(ctx, [op, arg, extra]) {
     case 'submit': {
       const { receipt, replay } = submit(ctx, state, arg)
       if (replay) return receipt
+      if (receipt.action === 'audience') invalidateRotation(state)
       result = receipt
       break
     }
@@ -181,29 +217,62 @@ function run(ctx, [op, arg, extra]) {
   }
   if (op !== 'challenge') state.generation++
   persist(ctx, state, op === 'submit' ? result : undefined)
-  return result ?? summary(state, now())
+  return result ?? summary(state, now(), ctx.snapshotSha256)
 }
 
-export function execute(config, args, { verifyApk, verifyAudience, now = seconds, fault = () => {} }) {
+function dispatch(config, args, { verifyApk, verifyAudience, now = seconds, fault = () => {} }, session) {
   const [op] = args
   const arity = {
     init: 1, pause: 1, inspect: 1, receipt: 2, restore: 2, rotate: 2, cancel: 1,
     stage: 2, submit: 2, 'check-delivery': 2,
+    ...session && { freeze: 1, adopt: 1, complete: 1 },
   }
   requireThat(op === 'challenge' ? [2, 3].includes(args.length) : args.length === arity[op], '管理命令或参数错误')
-  const ctx = { config, paths: paths(config.root), verifyApk, verifyAudience, now, fault }
+  const ctx = { config, paths: paths(config.root, !!session), verifyApk, verifyAudience, now, fault, session }
+  if (session) {
+    ctx.authorities = prepareRepair(config, session, op, authority)
+    ctx.snapshotSha256 = session.expectedSha256
+  }
   if (op === 'init') {
     authority(config)
+    if (session) fence(ctx, 'before', null, null)
     initialize(ctx.paths)
   }
   return exclusive(ctx.paths, () => {
     try {
-      return run(ctx, args)
+      const result = run(ctx, args)
+      if (session) fence(ctx, 'after', ctx.snapshotSha256, loadCurrent(ctx.paths, ctx.snapshotSha256))
+      return result
     } catch (error) {
       // A failed submit may already have synced a publication directory. Re-read the sole
       // commit point, even if rename succeeded but the reply or final directory sync failed.
-      if (op === 'submit') reconcile(ctx.paths, loadCurrent(ctx.paths))
+      if (op === 'submit' && !session) reconcile(ctx.paths, loadCurrent(ctx.paths))
       throw error
     }
   })
+}
+
+export function execute(config, args, checks) {
+  return dispatch(config, args, checks)
+}
+
+export function executeRepair(config, args, checks, session) {
+  requireThat(session, '缺少演练外部登记')
+  return dispatch(config, args, checks, session)
+}
+
+// Bind the exact, public handoff summary to the private snapshot before the
+// writer leaves the freeze operation. A frozen channel has no live time fields.
+export function frozenSummary(state, snapshotSha256) {
+  requireThat(state.paused && !state.current && !state.pending && state.repair?.phase === 'frozen',
+    '非冻结控制快照')
+  return summary(state, state.updatedAt, snapshotSha256)
+}
+
+// Diagnostic read for the independent coordinator. Never grants admission.
+export function repairSnapshot(config) {
+  const target = paths(config.root, true)
+  const hash = load(target.state).snapshotSha256
+  requireThat(loadCurrent(target, hash).repair && !existsSync(paths(config.root).vault), '通道模式不符')
+  return hash
 }

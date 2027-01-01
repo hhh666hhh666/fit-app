@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { probe, readFile, tool } from './io.mjs'
 import { parseJson, requireThat, sha256, utf8 } from './json.mjs'
 import { checkTrust } from './protocol.mjs'
+import { validatePlan } from '../repair/plan.mjs'
+import { checkOrdinaryRecipe, checkRepairTarget, repairRecipeDigest } from '../build/recipe.mjs'
 
 const pkg = 'com.fitapp.nativeapp'
 const limit = 268435456
@@ -81,13 +83,19 @@ function checkManifest(xml, expected) {
   requireThat(all.every(e => ['intent-filter', 'meta-data', 'action', 'category'].includes(e.tag)), '存在未经核对的组件或权限')
 }
 
-function inspect(path, expected, trust, tools, mode) {
+function inspect(path, expected, trust, tools, mode, repair) {
   checkTrust(trust)
+  if (repair !== undefined) checkRepairTarget(expected, trust, repair)
   const { applicationId, apiOrigin, trustEpoch, signerSha256, manifestKeys } = trust
   requireThat(expected.applicationId === applicationId && expected.apiOrigin === apiOrigin && expected.trustEpoch === trustEpoch
     && expected.signerSha256 === signerSha256 && expected.minSdk === 26, 'APK 目标不符')
   checkManifest(tool(tools, 'aapt2', ['dump', 'xmltree', resolve(path), '--file', 'AndroidManifest.xml']), expected)
-  const [config, changelog, ...fields] = probe(tools, mode, path).split(/\r?\n/)
+  const [config, changelog, asset, ...fields] = probe(tools, mode, path).split(/\r?\n/)
+  if (repair?.role === 'B') {
+    requireThat(asset !== '-', '修复版缺少计划资产')
+    const plan = validatePlan(Buffer.from(asset, 'base64'), trust, repair.planSha256)
+    requireThat(plan.normal.payload.sourceCommit === expected.sourceCommit, '计划与实际来源提交不符')
+  } else requireThat(asset === '-', '仅修复版允许计划资产')
   const actual = parseJson(Buffer.from(config, 'base64'))
   requireThat(isDeepStrictEqual(actual, { applicationId, apiOrigin, trustEpoch, signerSha256, manifestKeys, enabled: true }),
     '包内信任配置不符')
@@ -95,6 +103,11 @@ function inspect(path, expected, trust, tools, mode) {
     DEBUG: false, APPLICATION_ID: applicationId, BUILD_TYPE: 'updateTest', VERSION_CODE: expected.versionCode,
     VERSION_NAME: expected.versionName, API: apiOrigin + '/api', NATIVE_UPDATES_ENABLED: true,
     UPDATE_KEYS: manifestKeys.join(','), UPDATE_SIGNER_SHA256: signerSha256, UPDATE_TRUST_EPOCH: trustEpoch,
+  }
+  // Earlier ordinary builds lack both fields. A partial pair or any nonempty value fails closed.
+  if (repair !== undefined || fields.some(field => field.startsWith('UPDATE_REPAIR_'))) {
+    constants.UPDATE_REPAIR_ROLE = repair?.role ?? ''
+    constants.UPDATE_REPAIR_SHA256 = repair?.planSha256 ?? ''
   }
   requireThat(isDeepStrictEqual(fields, Object.keys(constants).sort().map(key => key + '=' + constants[key])),
     'DEX BuildConfig 不匹配')
@@ -104,12 +117,15 @@ function inspect(path, expected, trust, tools, mode) {
     && !expected.notes.includes('### '), '包内用户说明不符')
 }
 
-export function verifyUnsigned(path, receipt, trust, tools) {
+export function verifyUnsigned(path, receipt, trust, tools, repair) {
+  if (repair !== undefined) {
+    requireThat(receipt.recipeSha256 === repairRecipeDigest(receipt, trust, repair), '修复配方摘要不符')
+  } else checkOrdinaryRecipe(receipt)
   unsignedZip(apkBytes(path, receipt.unsignedBytes, receipt.unsignedSha256))
-  inspect(path, receipt, trust, tools, 'unsigned')
+  inspect(path, receipt, trust, tools, 'unsigned', repair)
 }
 
-export function verifyApk(path, manifest, trust, tools) {
+export function verifyApk(path, manifest, trust, tools, repair) {
   apkBytes(path, manifest.apkBytes, manifest.apkSha256)
   tool(tools, 'zipalign', ['-c', '-p', '4', resolve(path)])
   const report = tool(tools, 'java', ['-Duser.language=en', '-jar', join(tools.buildTools, 'lib/apksigner.jar'),
@@ -119,5 +135,5 @@ export function verifyApk(path, manifest, trust, tools) {
     && report.includes('Verified using v2 scheme (APK Signature Scheme v2): true')
     && !report.some(line => /^Verified using v3.*: true$/.test(line))
     && cert.length === 1 && cert[0] === 'Signer #1 certificate SHA-256 digest: ' + trust.signerSha256, '签名方案或证书不匹配')
-  inspect(path, manifest, trust, tools, 'signed')
+  inspect(path, manifest, trust, tools, 'signed', repair)
 }
