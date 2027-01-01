@@ -82,6 +82,11 @@ jobs:
           bash scripts/test-log-deploy.sh
           bash scripts/test-log-mysql.sh
 
+      - name: 双层代理与原生更新回归
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/ci-log-proxy.sh "$BASE_SHA"
+
   backend:
     name: 后端 · Maven 单测
     runs-on: ubuntu-latest
