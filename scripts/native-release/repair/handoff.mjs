@@ -6,6 +6,7 @@ import { parseJson, requireThat, seconds, sha256, stringify } from '../sign/json
 import { parsePin } from '../sign/protocol.mjs'
 import { repairPins as pins } from '../sign/repair-ledger.mjs'
 import { checkTransition, validatePlan } from './plan.mjs'
+import { checkArchivedHttps, checkBinding, checkLiveHttps, httpsBinding, registeredBinding } from './registration.mjs'
 
 const token = () => randomBytes(16).toString('hex')
 const id = value => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value)
@@ -16,6 +17,7 @@ const hash = obj => sha256(stringify(obj))
 // frozen bytes for auditing after the live stores have moved on.
 export function handoff(reg, ledger, channel, rawPlan) {
   const { roundId, rotationId, oldTrust, newTrust, sourceCommit, resumeKey, audienceKey, planSha256 } = reg
+  const binding = registeredBinding(reg)
   checkTransition(oldTrust, newTrust, [resumeKey, audienceKey])
   const plan = validatePlan(rawPlan, newTrust, planSha256)
   const { state, sha256: ledgerSha256 } = ledger
@@ -36,6 +38,9 @@ export function handoff(reg, ledger, channel, rawPlan) {
   '交接前必须两侧冻结、撤下 A 且无其他占号')
   const a = state.records[0]
   const v = channel.versions[0]
+  checkBinding(reg, state, channel.repair, a, v)
+  requireThat(binding.httpsSha256 ? state.schema === 3 && channel.repair.schema === 2 :
+    (state.schema === undefined || state.schema === 2) && channel.repair.schema === undefined, '冻结快照模式不符')
   const p = plan.normal.payload
   const expectedOld = oldTrust.manifestKeys.map(pin => {
     const { id: keyId, b64 } = parsePin(pin)
@@ -53,7 +58,8 @@ export function handoff(reg, ledger, channel, rawPlan) {
       'manifestSha256', 'apkSha256', 'apkBytes'].every(k => v.fields[k] === a[k]),
   '原件、历史与迁移计划不一致')
   return Buffer.from(stringify({
-    schema: 1, environment: 'isolated', channel: 'stable', roundId, rotationId, sourceCommit,
+    schema: binding.httpsSha256 ? 2 : 1, ...binding, environment: 'isolated', channel: 'stable',
+    roundId, rotationId, sourceCommit,
     applicationId: oldTrust.applicationId, apiOrigin: oldTrust.apiOrigin, signerSha256: oldTrust.signerSha256,
     oldEpoch: 1, newEpoch: 2, oldPins: pins(oldTrust), newPins: pins(newTrust),
     approvalPins: hash([resumeKey, audienceKey]), ledgerSha256, snapshotSha256, checkpoint,
@@ -68,16 +74,27 @@ const keyFor = (reg, role) => {
   requireThat(role === 'ledger' || role === 'control', '未知交接岗位')
   return parsePin(role === 'ledger' ? reg.oldTrust.signingApprovalKey : reg.resumeKey)
 }
-const input = (role, body) => Buffer.from('fit-native-repair-' + role + '-v1\0' + stringify(body))
+const input = (role, body) => Buffer.from('fit-native-repair-' + role +
+  (body.httpsSha256 ? '-v2\0' : '-v1\0') + stringify(body))
+
+function handoffBinding(record) {
+  const binding = httpsBinding(record)
+  requireThat(record.schema === (binding.httpsSha256 ? 2 : 1), '交接格式与隔离连接模式不符')
+  return binding
+}
 
 // A new pair of approvals can authorize only the missing step after a partial commit.
 export function challenge(raw, adoptedLedger = null, now = seconds()) {
   requireThat(adoptedLedger === null || digest(adoptedLedger), '承接回执有误')
-  return { handoffSha256: sha256(raw), adoptedLedger, challenge: token(), issuedAt: now, expiresAt: now + 600 }
+  return { handoffSha256: sha256(raw), ...handoffBinding(parseJson(raw)), adoptedLedger, challenge: token(),
+    issuedAt: now, expiresAt: now + 600 }
 }
 
 export function approveTransition(reg, request, role, privateKey, expectedRequestHash) {
   const { id: keyId, publicKey } = keyFor(reg, role)
+  checkBinding(registeredBinding(reg), request)
+  checkLiveHttps(reg)
+  requireThat(request.handoffSha256 === reg.handoffSha256 && digest(reg.handoffSha256), '换代批准与交接登记不符')
   requireThat(digest(expectedRequestHash) && hash(request) === expectedRequestHash, '申请与受审原件不一致')
   const body = { ...request, role, keyId, approvalId: token() }
   const signature = sign('sha256', input(role, body), privateKey)
@@ -89,13 +106,16 @@ export function checkApprovals(reg, raw, proof, at, adoptedLedger = null) {
   const { request } = proof
   const { issuedAt, expiresAt } = request
   const record = parseJson(raw)
+  const binding = registeredBinding(reg)
+  checkBinding(binding, handoffBinding(record), request, proof.ledger, proof.control)
+  if (binding.httpsSha256) checkArchivedHttps(reg, at)
   requireThat(record.roundId === reg.roundId && record.rotationId === reg.rotationId &&
     record.oldPins === pins(reg.oldTrust) && record.newPins === pins(reg.newTrust) &&
     record.approvalPins === hash([reg.resumeKey, reg.audienceKey]) &&
     record.planSha256 === reg.planSha256 && reg.handoffSha256 === sha256(raw) &&
     id(request.challenge) && [at, issuedAt, expiresAt].every(Number.isSafeInteger) &&
     issuedAt > 0 && issuedAt <= at && at < expiresAt && expiresAt - issuedAt <= 600 &&
-    stringify(request) === stringify({ handoffSha256: reg.handoffSha256, adoptedLedger,
+    stringify(request) === stringify({ handoffSha256: reg.handoffSha256, ...binding, adoptedLedger,
       challenge: request.challenge, issuedAt, expiresAt }), '换代挑战已失效或前态不符')
   for (const role of ['ledger', 'control']) {
     const { id: keyId, publicKey } = keyFor(reg, role)

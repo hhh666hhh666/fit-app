@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { checkTransition } from '../repair/plan.mjs'
+import { checkBinding, checkLiveHttps, registeredBinding } from '../repair/registration.mjs'
 import { requireThat } from '../sign/json.mjs'
 import { verifyOriginal } from './artifacts.mjs'
 import { digest, id, read } from './storage.mjs'
@@ -17,14 +18,18 @@ export function prepareRepair(config, session, op, authority) {
     typeof session.checkFence === 'function' && typeof session.verifyRotation === 'function' &&
     (op === 'init' ? session.expectedSha256 === null : hex(session.expectedSha256, 64)), '缺失演练登记或操作前态')
   const { oldTrust, newTrust } = session
+  registeredBinding(session)
   requireThat(isDeepStrictEqual(config.trust, oldTrust), '演练须从第一代固定配置启动')
   checkTransition(oldTrust, newTrust, [config.resumeKey, config.audienceKey])
   return { 1: authority(config), 2: authority({ ...config, trust: newTrust }) }
 }
 
-export function initialRepair({ session: { roundId, sourceCommit, root }, authorities }) {
-  const registrationSha256 = digest({ root, authorities })
-  return { roundId, sourceCommit, registrationSha256, trustEpoch: 1, phase: 'initial', rotationId: null, handoffSha256: null,
+export function initialRepair({ session, authorities }) {
+  const { roundId, sourceCommit, root } = session
+  const binding = registeredBinding(session)
+  const registrationSha256 = digest({ root, authorities, ...binding })
+  return { ...binding.httpsSha256 && { schema: 2, ...binding },
+    roundId, sourceCommit, registrationSha256, trustEpoch: 1, phase: 'initial', rotationId: null, handoffSha256: null,
     planSha256: null, usedRotationIds: [], invalidated: false }
 }
 
@@ -79,7 +84,7 @@ function verifyHistory(ctx, state) {
     const trust = i === 0 ? ctx.session.oldTrust : ctx.session.newTrust
     // The staging time is bound by the external snapshot. Live actions separately
     // recheck the same bytes with today's clock and the currently active pins.
-    verifyOriginal({ ...ctx, config: { ...ctx.config, trust }, now: () => record.stagedAt }, record)
+    verifyOriginal({ ...ctx, config: { ...ctx.config, trust }, now: () => record.stagedAt }, record, { at: record.stagedAt })
   }
   verifyReceipts(state, approvals)
   if (repair.phase !== 'initial') withdrawnA(state)
@@ -89,6 +94,7 @@ function verifyReceipts(state, approvals) {
   let current = null
   let generation = 0
   for (const r of state.receipts) {
+    checkBinding(state.repair, r)
     requireThat(hex(r.approvalId, 32) && !approvals.has(r.approvalId) && r.time < r.expiresAt &&
       r.time <= state.updatedAt && r.generation > generation && r.generation <= state.generation &&
       (current?.sequence ?? null) === r.previousSequence && (current?.manifestSha256 ?? null) === r.previousManifestSha256,
@@ -143,6 +149,11 @@ export function guardRepair(ctx, state, [op, arg]) {
   assertState(ctx, state)
   const { phase, invalidated } = state.repair
   const action = op === 'challenge' ? arg : op === 'submit' ? state.pending?.action : null
+  // Only audit and risk-reducing changes survive expiration. Audience changes
+  // are classified after the controller has read and compared the actual grants.
+  ctx.safeAfterExpiry = ['inspect', 'receipt', 'pause', 'cancel'].includes(op) ||
+    ['withdraw', 'reject'].includes(action)
+  if (!ctx.safeAfterExpiry && action !== 'audience') checkLiveHttps(ctx.session, ctx.now)
   // Revocation and pause remain available even if an original or a proof was lost.
   if (op === 'pause' || phase !== 'initial' && (action === 'audience' || op === 'cancel')) return
   requireThat(!['rotate', 'restore'].includes(op) && action !== 'resume', '演练禁止普通轮换、恢复或重开原指针')

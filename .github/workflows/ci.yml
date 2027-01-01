@@ -168,7 +168,7 @@ jobs:
     name: Android 原生 · 单测、Lint 与 Debug 构建
     # 26.04 的精简镜像不带 Android 命令行工具。
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -219,6 +219,13 @@ jobs:
           node scripts/native-release/drill.mjs --build
       - name: 三版修复包、跨代签验与 Kotlin 客户端互通
         run: node scripts/native-release/repair/drill.mjs --build
+      - name: 独立回环 HTTPS 与双客户端请求边界
+        run: |
+          node --test scripts/native-release/https/*.test.mjs
+          node scripts/native-release/https/gradle.mjs
+          node scripts/native-release/https/network.mjs
+      - name: 专用连接策略与三版签后原件
+        run: node scripts/native-release/repair/drill.mjs --build --https
 
   admin:
     name: 管理端 · 类型检查与构建

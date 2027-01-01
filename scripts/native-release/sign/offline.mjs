@@ -2,20 +2,22 @@ import { mkdirSync, renameSync, rmdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { checkOrdinaryRecipe } from '../build/recipe.mjs'
+import { checkBinding, checkLiveHttps } from '../repair/registration.mjs'
 import { apkBytes, verifyApk, verifyUnsigned } from './apk.mjs'
 import { checkDirectory, newPrivateDir, readFile, saveNew, syncDir, tool } from './io.mjs'
 import { parseJson, requireThat, seconds, sha256, stringify } from './json.mjs'
 import { challengeKey, keyPin, loadKey, signAligned } from './keys.mjs'
-import { prepareRepairSigning } from './repair-ledger.mjs'
+import { prepareRepairSigning, repairLedgerPath } from './repair-ledger.mjs'
 import {
   checkTrust, parsePin, signCandidate, signManifest, verifyBuildApproval,
   verifyCandidate, verifyManifest, verifyReceipt,
 } from './protocol.mjs'
 
 const maxLedger = 16 * 1024 * 1024
-const recordPath = ledger => join(ledger, 'ledger.json')
+const recordPath = ledger => repairLedgerPath(ledger)
 
 function pins(trust) {
+  checkBinding({}, trust)
   checkTrust(trust)
   const { applicationId, apiOrigin, trustEpoch, signerSha256, manifestKeys, receiptKey, signingApprovalKey } = trust
   requireThat(manifestKeys.length === 2 && receiptKey && signingApprovalKey, '签名端缺少信任材料')
@@ -44,13 +46,18 @@ function commit(ledger, state) {
 export function readLedger(ledger, trust) {
   checkDirectory(ledger)
   const { checksum, ...state } = parseJson(readFile(recordPath(ledger), maxLedger))
+  checkBinding({}, state)
   requireThat(checksum === sha256(stringify(state)) && state.schema === 1 && state.pinned === pins(trust)
     && Array.isArray(state.records), '账本或信任根不匹配')
-  for (const record of state.records) checkOrdinaryRecipe(record)
+  for (const record of state.records) {
+    checkBinding({}, record)
+    checkOrdinaryRecipe(record)
+  }
   return state
 }
 
 export function verifyOrdinaryReceipt(raw, trust, now) {
+  checkBinding({}, trust)
   const source = verifyReceipt(raw, trust, now)
   checkOrdinaryRecipe(source)
   return source
@@ -120,7 +127,7 @@ function existing(input, previous) {
   return apkBytes(apk, original.apkBytes, original.apkSha256)
 }
 
-function finish(input, state, record, key, bytes, dir, session) {
+function finish(input, state, record, key, bytes, dir, session, ctx) {
   const { trust, tools, receipt, ledger } = input
   const { manifestKeyId: keyId, sequence, applicationId, apiOrigin, trustEpoch, signerSha256, sourceCommit,
     versionCode, versionName, minSdk, notes, receiptSha256, taskId: jobId } = record
@@ -132,6 +139,7 @@ function finish(input, state, record, key, bytes, dir, session) {
   }
   verifyApk(apk, body, trust, tools, session?.repair)
   verifyBuildApproval(input.approval, trust, record.action)
+  checkLiveHttps(ctx)
   const signedAt = seconds()
   const expiresAt = signedAt + 180 * 86400
   const raw = signManifest({ ...body, issuedAt: signedAt, expiresAt }, key)
@@ -150,6 +158,8 @@ function finish(input, state, record, key, bytes, dir, session) {
 }
 
 function run(input, action, ctx) {
+  // Connection policy is never selected by a signing job or by the ordinary CLI.
+  checkBinding({}, input, input.trust)
   const { ledger, trust, tools, apk, apkDir, apkPass, manifestDir, manifestPass, role = 'manifest' } = input
   checkDirectory(ledger)
   const lock = join(ledger, '.signing')
@@ -180,10 +190,11 @@ function run(input, action, ctx) {
     mkdirSync(destination, { mode: 0o700 })
     if (action === 'sign') {
       const signed = join(lock, 'signed.apk')
+      checkLiveHttps(ctx)
       signAligned(tools, join(lock, 'aligned.apk'), signed, apkDir, apkPass, trust.signerSha256)
       original = readFile(signed, 268435456)
     }
-    return finish(input, state, record, key, original, destination, session)
+    return finish(input, state, record, key, original, destination, session, ctx)
   } finally {
     for (const name of ['unsigned.apk', 'aligned.apk', 'signed.apk']) {
       try { unlinkSync(join(lock, name)) } catch (e) { if (e.code !== 'ENOENT') throw e }

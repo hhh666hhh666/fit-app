@@ -1,12 +1,14 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { checkBinding, checkLiveHttps, httpsBinding } from '../repair/registration.mjs'
 import { checkTrust, parsePin } from '../sign/protocol.mjs'
 import { parseJson, requireThat, seconds } from '../sign/json.mjs'
 import { challenge, invalidate, scope, submit } from './approval.mjs'
 import { forbidden, stage, verifyPublished } from './artifacts.mjs'
 import { advanceRepair, fence, guardRepair, initialRepair, invalidateRotation, prepareRepair } from './repair.mjs'
-import { commit, digest, exclusive, id, initialize, load, loadCurrent, paths, quarantine, read, reconcile } from './storage.mjs'
+import { commit, digest, exclusive, id, initialize, load, loadCurrent, paths, quarantine, read, reconcile,
+  repairPaths } from './storage.mjs'
 
 function authority({ environment, trust, resumeKey, audienceKey }) {
   requireThat(environment === 'isolated' && trust.approvalKey && trust.signingApprovalKey &&
@@ -35,7 +37,8 @@ function initial(config) {
 
 function checkpoint(state) {
   const { identity, versions, disabled, receipts, highestSequence, highestVersionCode, withdrawnThrough, current } = state
-  return digest({ identity, versions, disabled, receipts, highestSequence, highestVersionCode, withdrawnThrough, current })
+  return digest({ identity, versions, disabled, receipts, highestSequence, highestVersionCode, withdrawnThrough, current,
+    ...state.repair && httpsBinding(state.repair) })
 }
 
 function summary(state, time, snapshotSha256) {
@@ -80,6 +83,7 @@ function persist(ctx, state, receipt) {
   const committed = commit(ctx.paths, state, (point, hash) => {
     ctx.fault(point)
     if (ctx.session && point === 'before-commit') {
+      if (!ctx.safeAfterExpiry) checkLiveHttps(ctx.session, ctx.now)
       fence(ctx, 'commit', hash, state)
       if (ctx.snapshotSha256 === null) requireThat(!existsSync(ctx.paths.state), '禁止覆盖已初始化通道')
       else loadCurrent(ctx.paths, ctx.snapshotSha256)
@@ -90,6 +94,7 @@ function persist(ctx, state, receipt) {
       requireThat(now >= state.updatedAt && now < receipt.expiresAt, '提交前批准已失效')
       if (['activate', 'resume'].includes(receipt.action)) requireThat(now < release.expiresAt, '提交前清单已失效')
     }
+    if (point === 'before-commit' && !ctx.safeAfterExpiry) checkLiveHttps(ctx.session, ctx.now)
   })
   if (ctx.session) {
     ctx.snapshotSha256 = committed
@@ -115,13 +120,15 @@ function checkDelivery(ctx, state, current, path) {
   const request = parseJson(read(path))
   const { grantId } = request
   const { authEpoch } = state
+  const binding = state.repair && httpsBinding(state.repair)
   requireThat(state.audience.includes(grantId) && isDeepStrictEqual(request,
-    { grantId, authEpoch, ledgerSha256: checkpoint(state), ...state.current }), '交付范围或原件不符')
+    { grantId, authEpoch, ledgerSha256: checkpoint(state), ...state.current, ...binding }), '交付范围或原件不符')
   ctx.verifyAudience(ctx.paths.api, [grantId], authEpoch)
   const time = ctx.now()
+  checkLiveHttps(ctx.session, ctx.now)
   requireThat(time >= state.updatedAt && time < current.expiresAt, '清单已过期或时钟异常')
   const { versionName, versionCode, signerSha256 } = current.fields
-  return { ...state.current, versionName, versionCode, signerSha256, checkedAt: time }
+  return { ...state.current, versionName, versionCode, signerSha256, checkedAt: time, ...binding }
 }
 
 // The lock covers re-reading and checking the current bytes as well as the final rename.
@@ -145,6 +152,7 @@ function run(ctx, args) {
     throw error
   }
   requireThat(Object.hasOwn(state, 'repair') === !!session, '通道模式与私有快照不符')
+  checkBinding({}, state)
   if (session) {
     fence(ctx, 'before', ctx.snapshotSha256, state)
     guardRepair(ctx, state, args)
@@ -228,13 +236,16 @@ function dispatch(config, args, { verifyApk, verifyAudience, now = seconds, faul
     ...session && { freeze: 1, adopt: 1, complete: 1 },
   }
   requireThat(op === 'challenge' ? [2, 3].includes(args.length) : args.length === arity[op], '管理命令或参数错误')
-  const ctx = { config, paths: paths(config.root, !!session), verifyApk, verifyAudience, now, fault, session }
+  checkBinding({}, config, config.trust)
+  const target = session ? repairPaths(config.root, session) : paths(config.root)
+  const ctx = { config, paths: target, verifyApk, verifyAudience, now, fault, session }
   if (session) {
     ctx.authorities = prepareRepair(config, session, op, authority)
     ctx.snapshotSha256 = session.expectedSha256
   }
   if (op === 'init') {
     authority(config)
+    checkLiveHttps(session, now)
     if (session) fence(ctx, 'before', null, null)
     initialize(ctx.paths)
   }
@@ -270,9 +281,11 @@ export function frozenSummary(state, snapshotSha256) {
 }
 
 // Diagnostic read for the independent coordinator. Never grants admission.
-export function repairSnapshot(config) {
-  const target = paths(config.root, true)
+export function repairSnapshot(config, reg = {}) {
+  const target = repairPaths(config.root, reg)
   const hash = load(target.state).snapshotSha256
-  requireThat(loadCurrent(target, hash).repair && !existsSync(paths(config.root).vault), '通道模式不符')
+  const { repair } = loadCurrent(target, hash)
+  requireThat(repair && (reg.httpsSha256 ? repair.schema === 2 : !Object.hasOwn(repair, 'schema')), '通道模式不符')
+  checkBinding(reg, repair)
   return hash
 }

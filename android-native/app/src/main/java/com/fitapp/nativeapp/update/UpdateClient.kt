@@ -3,6 +3,7 @@ package com.fitapp.nativeapp.update
 import android.content.Context
 import android.util.Log
 import com.fitapp.nativeapp.BuildConfig
+import com.fitapp.nativeapp.FitApplication
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -17,16 +18,18 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 
 internal fun updateCache(context: Context) = File(context.cacheDir, "native-updates")
 
+internal fun buildUpdatePolicy(): UpdatePolicy {
+    require(BuildConfig.NATIVE_UPDATES_ENABLED && BuildConfig.API.endsWith("/api"))
+    return UpdatePolicy(
+        BuildConfig.APPLICATION_ID, BuildConfig.API.removeSuffix("/api"), BuildConfig.UPDATE_TRUST_EPOCH,
+        BuildConfig.UPDATE_SIGNER_SHA256, BuildConfig.UPDATE_KEYS
+    )
+}
+
 /** The UI owns foreground/session eligibility and throttling. Every call here goes online. */
 internal class UpdateClient(context: Context, private val guard: InstallGuard? = null) {
     private val app = context.applicationContext
-    private val policy by lazy {
-        require(BuildConfig.NATIVE_UPDATES_ENABLED && BuildConfig.API.endsWith("/api"))
-        UpdatePolicy(
-            BuildConfig.APPLICATION_ID, BuildConfig.API.removeSuffix("/api"), BuildConfig.UPDATE_TRUST_EPOCH,
-            BuildConfig.UPDATE_SIGNER_SHA256, BuildConfig.UPDATE_KEYS
-        )
-    }
+    private val policy by lazy(::buildUpdatePolicy)
     private val observing = BuildConfig.BUILD_TYPE == "updateTest" &&
         BuildConfig.UPDATE_REPAIR_ROLE in setOf("A", "B", "C")
     private val observe: ((String, String) -> Unit)? = if (!observing) null else { event, digest ->
@@ -34,6 +37,7 @@ internal class UpdateClient(context: Context, private val guard: InstallGuard? =
     }
     private data class Prepared(val installed: InstalledApk, val trust: UpdateTrust)
     private fun network(installed: InstalledApk) = UpdateNetwork(policy,
+        calls = (app as FitApplication).https()?.updates ?: updateHttp,
         beforeRequest = { event -> observe?.invoke(event, installed.sha256) })
 
     /** Once per process, before allowing new downloads. An old process cannot resume a user choice. */

@@ -82,22 +82,29 @@ private val certificateFlags: Int
             else PackageManager.GET_SIGNATURES
 
 @Suppress("DEPRECATION")
+private fun PackageInfo.currentSigners() =
+    if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners else signatures
+
+@Suppress("DEPRECATION")
 private fun PackageInfo.metadata(): ApkMetadata {
     val app = requireNotNull(applicationInfo)
-    val current = if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners else signatures
     val code = if (Build.VERSION.SDK_INT >= 28) longVersionCode else versionCode.toLong()
     return ApkMetadata(
         packageName, code, versionName, app.minSdkVersion,
         app.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
         !splitNames.isNullOrEmpty() || !app.splitSourceDirs.isNullOrEmpty() ||
             !app.splitPublicSourceDirs.isNullOrEmpty(),
-        current.orEmpty().map { apkDigest(it.toByteArray()) },
+        currentSigners().orEmpty().map { apkDigest(it.toByteArray()) },
     )
 }
 
+internal fun installedApk(context: Context) = verifiedPackage(context).installed
+
+internal class VerifiedPackage(val installed: InstalledApk, val apk: File, val signer: ByteArray)
+
 @Suppress("DEPRECATION")
 @SuppressLint("PackageManagerGetSignatures")
-internal fun installedApk(context: Context): InstalledApk {
+internal fun verifiedPackage(context: Context): VerifiedPackage {
     require(BuildConfig.NATIVE_UPDATES_ENABLED && context.packageName == BuildConfig.APPLICATION_ID)
     val info = context.packageManager.getPackageInfo(context.packageName, certificateFlags)
     val current = info.metadata()
@@ -105,7 +112,8 @@ internal fun installedApk(context: Context): InstalledApk {
     require(current.versionCode == BuildConfig.VERSION_CODE.toLong() && current.versionName == BuildConfig.VERSION_NAME)
     val apk = File(requireNotNull(info.applicationInfo?.sourceDir))
     val hash = apk.inputStream().use { digestApk(it, apk.length()) }
-    return InstalledApk(current.versionCode, requireNotNull(current.versionName), hash, current.signers.single())
+    val installed = InstalledApk(current.versionCode, requireNotNull(current.versionName), hash, current.signers.single())
+    return VerifiedPackage(installed, apk, requireNotNull(info.currentSigners()).single().toByteArray())
 }
 
 @Suppress("DEPRECATION")

@@ -1,10 +1,10 @@
 import { join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { probe, readFile, tool } from './io.mjs'
-import { parseJson, requireThat, sha256, utf8 } from './json.mjs'
+import { checkFields, parseJson, requireThat, seconds, sha256, utf8 } from './json.mjs'
 import { checkTrust } from './protocol.mjs'
 import { validatePlan } from '../repair/plan.mjs'
-import { checkOrdinaryRecipe, checkRepairTarget, repairRecipeDigest } from '../build/recipe.mjs'
+import { checkOrdinaryRecipe, checkRepairTarget, repairRecipeDigest, verifyBuildHttps } from '../build/recipe.mjs'
 
 const pkg = 'com.fitapp.nativeapp'
 const limit = 268435456
@@ -83,38 +83,70 @@ function checkManifest(xml, expected) {
   requireThat(all.every(e => ['intent-filter', 'meta-data', 'action', 'category'].includes(e.tag)), '存在未经核对的组件或权限')
 }
 
-function inspect(path, expected, trust, tools, mode, repair) {
+function inspect(path, expected, trust, tools, mode, repair, at) {
   checkTrust(trust)
   if (repair !== undefined) checkRepairTarget(expected, trust, repair)
   const { applicationId, apiOrigin, trustEpoch, signerSha256, manifestKeys } = trust
   requireThat(expected.applicationId === applicationId && expected.apiOrigin === apiOrigin && expected.trustEpoch === trustEpoch
     && expected.signerSha256 === signerSha256 && expected.minSdk === 26, 'APK 目标不符')
   checkManifest(tool(tools, 'aapt2', ['dump', 'xmltree', resolve(path), '--file', 'AndroidManifest.xml']), expected)
-  const [config, changelog, asset, ...fields] = probe(tools, mode, path).split(/\r?\n/)
+  const [config, changelog, asset, httpsAsset, ...fields] = probe(tools, mode, path).split(/\r?\n/)
+  let oldKeys
   if (repair?.role === 'B') {
     requireThat(asset !== '-', '修复版缺少计划资产')
     const plan = validatePlan(Buffer.from(asset, 'base64'), trust, repair.planSha256)
+    oldKeys = plan.oldKeys
     requireThat(plan.normal.payload.sourceCommit === expected.sourceCommit, '计划与实际来源提交不符')
   } else requireThat(asset === '-', '仅修复版允许计划资产')
+  const https = Object.hasOwn(repair ?? {}, 'httpsSha256')
+  if (https) {
+    requireThat(httpsAsset !== '-', '隔离 HTTPS 包缺少描述资产')
+    verifyBuildHttps(Buffer.from(httpsAsset, 'base64'), trust, repair, tools.javaHome, oldKeys, at)
+  } else requireThat(httpsAsset === '-', '非专用包禁止 HTTPS 描述资产')
   const actual = parseJson(Buffer.from(config, 'base64'))
   requireThat(isDeepStrictEqual(actual, { applicationId, apiOrigin, trustEpoch, signerSha256, manifestKeys, enabled: true }),
     '包内信任配置不符')
+  checkDex(expected, fields, repair, manifestKeys)
+  const history = utf8(Buffer.from(changelog, 'base64')).replaceAll('\r\n', '\n').split(/^## /m)
+  const [version, ...text] = (history[1] ?? '').split('\n')
+  requireThat(history.length === 2 && version === expected.versionName && text.join('\n').trim() === expected.notes
+    && !expected.notes.includes('### '), '包内用户说明不符')
+}
+
+function checkDex(expected, fields, repair, manifestKeys) {
+  const { applicationId, apiOrigin, trustEpoch, signerSha256 } = expected
+  const https = Object.hasOwn(repair ?? {}, 'httpsSha256')
   const constants = {
     DEBUG: false, APPLICATION_ID: applicationId, BUILD_TYPE: 'updateTest', VERSION_CODE: expected.versionCode,
     VERSION_NAME: expected.versionName, API: apiOrigin + '/api', NATIVE_UPDATES_ENABLED: true,
-    UPDATE_KEYS: manifestKeys.join(','), UPDATE_SIGNER_SHA256: signerSha256, UPDATE_TRUST_EPOCH: trustEpoch,
+    UPDATE_SIGNER_SHA256: signerSha256, UPDATE_TRUST_EPOCH: trustEpoch,
+  }
+  if (manifestKeys !== undefined) constants.UPDATE_KEYS = manifestKeys.join(',')
+  else {
+    requireThat(fields.some(field => /^UPDATE_KEYS=.+/.test(field)), 'DEX 缺少清单公钥')
+    fields = fields.filter(field => !field.startsWith('UPDATE_KEYS='))
   }
   // Earlier ordinary builds lack both fields. A partial pair or any nonempty value fails closed.
   if (repair !== undefined || fields.some(field => field.startsWith('UPDATE_REPAIR_'))) {
     constants.UPDATE_REPAIR_ROLE = repair?.role ?? ''
     constants.UPDATE_REPAIR_SHA256 = repair?.planSha256 ?? ''
   }
+  if (https || fields.some(field => field.startsWith('UPDATE_HTTPS_'))) {
+    constants.UPDATE_HTTPS_SHA256 = https ? repair.httpsSha256 : ''
+    constants.UPDATE_HTTPS_ROUND = https ? repair.roundId : ''
+  }
   requireThat(isDeepStrictEqual(fields, Object.keys(constants).sort().map(key => key + '=' + constants[key])),
     'DEX BuildConfig 不匹配')
-  const history = utf8(Buffer.from(changelog, 'base64')).replaceAll('\r\n', '\n').split(/^## /m)
-  const [version, ...text] = (history[1] ?? '').split('\n')
-  requireThat(history.length === 2 && version === expected.versionName && text.join('\n').trim() === expected.notes
-    && !expected.notes.includes('### '), '包内用户说明不符')
+}
+
+// Only the pinned local drill omits trust and tools. It supplies no independent
+// manifest keys until signing, but we can already reject mixed-mode assets and DEX.
+export function verifyLocalDrill(path, receipt) {
+  requireThat(checkOrdinaryRecipe(receipt) === 'local', '仅本地两版脚本可使用此探针')
+  unsignedZip(apkBytes(path, receipt.unsignedBytes, receipt.unsignedSha256))
+  const [, , asset, httpsAsset, ...fields] = probe({ javaHome: process.env.JAVA_HOME }, 'unsigned', path).split(/\r?\n/)
+  requireThat(asset === '-' && httpsAsset === '-', '普通包不得含演练专用资产')
+  checkDex(receipt, fields)
 }
 
 export function verifyUnsigned(path, receipt, trust, tools, repair) {
@@ -125,7 +157,11 @@ export function verifyUnsigned(path, receipt, trust, tools, repair) {
   inspect(path, receipt, trust, tools, 'unsigned', repair)
 }
 
-export function verifyApk(path, manifest, trust, tools, repair) {
+// Only archive replay supplies the recorded signing or staging time. Live callers omit audit.
+export function verifyApk(path, manifest, trust, tools, repair, audit) {
+  if (audit !== undefined) {
+    checkFields(audit, { at: v => Number.isSafeInteger(v) && v > 0 && v <= seconds() })
+  }
   apkBytes(path, manifest.apkBytes, manifest.apkSha256)
   tool(tools, 'zipalign', ['-c', '-p', '4', resolve(path)])
   const report = tool(tools, 'java', ['-Duser.language=en', '-jar', join(tools.buildTools, 'lib/apksigner.jar'),
@@ -135,5 +171,5 @@ export function verifyApk(path, manifest, trust, tools, repair) {
     && report.includes('Verified using v2 scheme (APK Signature Scheme v2): true')
     && !report.some(line => /^Verified using v3.*: true$/.test(line))
     && cert.length === 1 && cert[0] === 'Signer #1 certificate SHA-256 digest: ' + trust.signerSha256, '签名方案或证书不匹配')
-  inspect(path, manifest, trust, tools, 'signed', repair)
+  inspect(path, manifest, trust, tools, 'signed', repair, audit?.at)
 }

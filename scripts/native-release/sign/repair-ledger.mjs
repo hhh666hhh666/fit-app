@@ -1,19 +1,27 @@
-// RFC 0007. This ledger starts with A. There is no conversion from schema 1.
+// Each round starts with A. Neither legacy ledger can be converted to schema 3.
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { repairRecipeDigest } from '../build/recipe.mjs'
 import { checkTransition } from '../repair/plan.mjs'
+import { checkBinding, checkLiveHttps, httpsBinding, registeredBinding, repairRole } from '../repair/registration.mjs'
 import { verifyApk } from './apk.mjs'
 import { checkDirectory, newPrivateDir, readFile, saveNew, syncDir } from './io.mjs'
 import { parseJson, requireThat, seconds, sha256, stringify, utf8 } from './json.mjs'
 import { checkTrust, parsePin, verifyBuildApproval, verifyCandidate, verifyManifest, verifyReceipt } from './protocol.mjs'
 
 const maxLedger = 16 * 1024 * 1024
-const path = ledger => join(ledger, 'ledger.json')
+const filename = reg => httpsBinding(reg).httpsSha256 ? 'ledger-https.json' : 'ledger.json'
+export function repairLedgerPath(ledger, reg = {}) {
+  const name = filename(reg)
+  const other = name === 'ledger.json' ? 'ledger-https.json' : 'ledger.json'
+  requireThat(!existsSync(join(ledger, other)), '禁止混用签名账本')
+  return join(ledger, name)
+}
+const path = ctx => repairLedgerPath(ctx.ledger, ctx)
 const hex = (value, length) => typeof value === 'string' && value.length === length && /^[a-f0-9]+$/.test(value)
-const roles = ['A', 'B', 'C']
+const maxVersions = 3
 
 function encode(state) {
   const raw = Buffer.from(stringify({ ...state, checksum: sha256(stringify(state)) }))
@@ -22,9 +30,16 @@ function encode(state) {
 }
 
 // Only an observation for the external journal, never authority to reset expectedSha256.
-export const repairLedgerSha256 = ledger => sha256(readFile(path(ledger), maxLedger))
+export function repairLedgerSha256(ledger, reg = {}) {
+  const raw = readFile(repairLedgerPath(ledger, reg), maxLedger)
+  const state = parseJson(raw)
+  checkBinding(reg, state)
+  requireThat(reg.httpsSha256 ? state.schema === 3 : [1, 2].includes(state.schema), '签名账本模式不符')
+  return sha256(raw)
+}
 
 function configuration(trust) {
+  checkBinding({}, trust)
   checkTrust(trust)
   const { applicationId, apiOrigin, signerSha256, receiptKey, signingApprovalKey, approvalKey,
     trustEpoch, manifestKeys } = trust
@@ -44,6 +59,7 @@ function generation(trust, first, last) {
 // single history. Recompute the exact immutable A prefix, including its original checksum.
 function snapshot(ctx, phase, records) {
   const { roundId, sourceCommit, rotationId, handoffSha256, planSha256 } = ctx
+  const binding = registeredBinding(ctx)
   const old = configuration(ctx.oldTrust)
   requireThat(hex(roundId, 32) && hex(sourceCommit, 40) && old.trustEpoch === 1, '专用账本须从第一代开始')
   const generations = [generation(old, 1, Math.min(1, records.length))]
@@ -51,7 +67,7 @@ function snapshot(ctx, phase, records) {
   if (phase !== 'initial') requireThat(hex(rotationId, 32) && rotationId !== roundId, '换代编号错误')
   const validLength = {
     initial: records.length <= 1, frozen: records.length === 1, adopted: records.length === 1,
-    complete: records.length >= 1 && records.length <= roles.length,
+    complete: records.length >= 1 && records.length <= maxVersions,
   }
   requireThat(typeof phase === 'string' && validLength[phase] === true, '签名阶段或占用历史不符')
   let frozenSha256 = null
@@ -63,17 +79,16 @@ function snapshot(ctx, phase, records) {
     frozenSha256 = sha256(encode(snapshot(ctx, 'frozen', records.slice(0, 1))))
   }
   return {
-    schema: 2, roundId, sourceCommit, phase, pinned: generations.at(-1).pinned, generations,
+    schema: binding.httpsSha256 ? 3 : 2, ...binding, roundId, sourceCommit, phase,
+    pinned: generations.at(-1).pinned, generations,
     rotationId: phase === 'initial' ? null : rotationId, handoffSha256: rotated ? handoffSha256 : null,
     planSha256: rotated ? planSha256 : null, frozenSha256, records,
   }
 }
 
 function target(state, index) {
-  const role = roles[index]
-  const { roundId, planSha256 } = state
   const trust = state.generations[index === 0 ? 0 : 1].trust
-  return { trust, repair: { roundId, role, planSha256: role === 'B' ? planSha256 : null } }
+  return { trust, repair: repairRole(state, index) }
 }
 
 function checkRequest(state, index, source, approved, receipt) {
@@ -95,7 +110,7 @@ function contents(dir, names) {
   requireThat(isDeepStrictEqual(readdirSync(dir).sort(), names.sort()), '账本目录或原件清单不符')
 }
 
-function auditRecord(ctx, state, index) {
+function auditRecord(ctx, state, index, archived = false) {
   const record = state.records[index]
   const { trust, repair } = target(state, index)
   const { reservedAt, signedAt, approval } = record
@@ -116,7 +131,7 @@ function auditRecord(ctx, state, index) {
   const { sequence, manifestKeyId, action, receiptSha256 } = approved
   const manifestSha256 = sha256(raw)
   requireThat(isDeepStrictEqual(record, {
-    ...source, sourceApprovalId: source.approvalId, approvalSha256: sha256(approval), approval,
+    ...source, ...httpsBinding(state), sourceApprovalId: source.approvalId, approvalSha256: sha256(approval), approval,
     action, receiptSha256, manifestKeyId, channel: 'stable', sequence, status: 'signed', reservedAt,
     signedAt, expiresAt, manifestSha256, apkBytes, apkSha256, candidateSha256: sha256(candidate),
   }) && isDeepStrictEqual(binding, {
@@ -126,7 +141,8 @@ function auditRecord(ctx, state, index) {
     && manifest.issuedAt === signedAt && expiresAt === signedAt + 180 * 86400
     && ['sourceCommit', 'versionCode', 'versionName', 'minSdk', 'notes'].every(key => manifest[key] === source[key])
     && !state.records.slice(0, index).some(r => r.apkSha256 === apkSha256), '清单与来源冲突或成品重复')
-  verifyApk(join(dir, 'app.apk'), manifest, trust, ctx.tools, repair)
+  // Only a record from the independently anchored history has a trusted past time.
+  verifyApk(join(dir, 'app.apk'), manifest, trust, ctx.tools, repair, archived ? { at: signedAt } : undefined)
 }
 
 function fence(ctx, stage, digest, state) {
@@ -138,19 +154,19 @@ function rotation(ctx, stage, state) {
 }
 
 function load(ctx) {
-  const raw = readFile(path(ctx.ledger), maxLedger)
+  const raw = readFile(path(ctx), maxLedger)
   const digest = sha256(raw)
   requireThat(digest === ctx.expectedSha256, '签名账本偏离独立登记')
   const { schema, phase, records } = parseJson(raw)
-  requireThat(schema === 2 && Array.isArray(records), '仅允许专用签名账本')
+  requireThat(schema === (ctx.httpsSha256 ? 3 : 2) && Array.isArray(records), '仅允许专用签名账本')
   const state = snapshot(ctx, phase, records)
   requireThat(raw.equals(encode(state)), '签名账本校验和、配置或交接前缀不符')
   fence(ctx, 'before', digest, state)
   requireThat(records.every(r => r.status === 'signed'), '存在未核清的预留，禁止继续签发')
-  contents(ctx.ledger, ['.signing', 'ledger.json', ...records.map((_, i) => String(20 + i))])
+  contents(ctx.ledger, ['.signing', filename(ctx), ...records.map((_, i) => String(20 + i))])
   if (state.handoffSha256) rotation(ctx, 'history', state)
-  for (let i = 0; i < records.length; i++) auditRecord(ctx, state, i)
-  requireThat(repairLedgerSha256(ctx.ledger) === digest, '重验期间签名账本改变')
+  for (let i = 0; i < records.length; i++) auditRecord(ctx, state, i, true)
+  requireThat(repairLedgerSha256(ctx.ledger, ctx) === digest, '重验期间签名账本改变')
   return { state, sha256: digest }
 }
 
@@ -160,19 +176,21 @@ function persist(ctx, previous, state, validate) {
   const temp = join(ctx.ledger, randomUUID() + '.tmp')
   saveNew(temp, raw)
   try {
+    checkLiveHttps(ctx)
     fence(ctx, 'commit', digest, state)
     validate?.()
-    requireThat(previous === null ? !existsSync(path(ctx.ledger)) : repairLedgerSha256(ctx.ledger) === previous,
+    requireThat(previous === null ? !existsSync(path(ctx)) : repairLedgerSha256(ctx.ledger, ctx) === previous,
       '签名账本提交前态改变')
+    checkLiveHttps(ctx)
   } catch (error) {
     // Remove only our own uncommitted temp on an explicit veto. A crash leaves
     // its lock and any unknown files for independent reconciliation.
     unlinkSync(temp)
     throw error
   }
-  renameSync(temp, path(ctx.ledger))
+  renameSync(temp, path(ctx))
   syncDir(ctx.ledger)
-  requireThat(readFile(path(ctx.ledger), maxLedger).equals(raw), '签名账本回读不一致')
+  requireThat(readFile(path(ctx), maxLedger).equals(raw), '签名账本回读不一致')
   fence(ctx, 'after', digest, state)
   return { state, sha256: digest }
 }
@@ -187,6 +205,7 @@ function locked(ctx, run) {
 export function initRepairLedger(ctx) {
   requireThat(ctx.expectedSha256 === null, '不可覆盖签名账本')
   const state = snapshot(ctx, 'initial', [])
+  checkLiveHttps(ctx)
   fence(ctx, 'before', null, null)
   newPrivateDir(ctx.ledger)
   syncDir(dirname(ctx.ledger))
@@ -197,6 +216,7 @@ export const readRepairLedger = ctx => locked(ctx, () => load(ctx))
 
 function transition(ctx, from, to, stage) {
   return locked(ctx, () => {
+    checkLiveHttps(ctx)
     const { state, sha256 } = load(ctx)
     requireThat(state.phase === from && state.records.length === 1, '换代前态不符或动作已占用')
     const next = snapshot(ctx, to, state.records)
@@ -214,10 +234,11 @@ export const completeRepairLedger = ctx => transition(ctx, 'adopted', 'complete'
 // fenced commits. Never turn a reservation found on disk back into a signing job.
 export function prepareRepairSigning(ctx, input) {
   checkDirectory(join(ctx.ledger, '.signing'))
+  checkLiveHttps(ctx)
   const loaded = load(ctx)
   const { state } = loaded
   const index = state.records.length
-  requireThat((state.phase === 'initial' && index === 0) || (state.phase === 'complete' && index < 3),
+  requireThat((state.phase === 'initial' && index === 0) || (state.phase === 'complete' && index < maxVersions),
     '冻结中、未对账或三版已占用')
   const { trust, repair } = target(state, index)
   requireThat(isDeepStrictEqual(configuration(input.trust), trust), '签包信任与代次登记不符')
@@ -228,11 +249,13 @@ export function prepareRepairSigning(ctx, input) {
     checkRequest: (source, approved) => checkRequest(state, index, source, approved, input.receipt),
     reserve(record) {
       requireThat(record.reservedAt >= (state.records.at(-1)?.signedAt ?? 1), '签包时钟回退')
+      Object.assign(record, httpsBinding(state))
       record.approval = utf8(input.approval)
       const next = snapshot(ctx, state.phase, [...state.records, record])
       reserved = persist(ctx, loaded.sha256, next, live).sha256
     },
     finish(record, binding) {
+      checkLiveHttps(ctx)
       record.candidateSha256 = sha256(binding)
       const next = snapshot(ctx, state.phase, [...state.records, record])
       auditRecord(ctx, next, index)

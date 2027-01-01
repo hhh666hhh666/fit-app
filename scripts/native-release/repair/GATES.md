@@ -10,13 +10,19 @@ node --test scripts/native-release/repair/gates.test.mjs
 
 [本地适配器](./simulated-gates.mjs)从实际发布目录重读清单与 APK，调用控制端即时核对和调用方提供的验包器。两个读实例、负载路径、B 预检副本、网络隔离、岗位、资格、用户同意、业务基准和迁移结果均由夹具模拟。所有路径共用同一份本地文件。只计功能测试，真实两层代理、证书链、账户、设备和独立保管需另行验收。
 
+## 连接策略
+
+[隔离 HTTPS](../https/README.md) 使用新的交付目录。为 `initDeliveries` 第三个参数传入含 `httpsSha256` 的登记。调用 `createGates` 时，登记还须含 `httpsPolicy` 的原始字节。核验工具需要 JDK 21 和 `JAVA_HOME`。普通三版不传这两项。
+
+读实例配置摘要在 `manifestKeys` 后加入 `httpsSha256`。清点、取件请求、回读结果、预检、一次性交付范围、在线交付请求与回执、手交原件信息、两组迁移签收和 C 放行结果都要绑定同一摘要。批准时间窗必须落在连接授权窗口内。过期、登记不一致或切换到旧模式时停止，保留未决记录。
+
 ## 接入顺序
 
-1. 保管人独立登记读服务进程和路由，隔断设备侧入口。核实旧进程、旧连接和缓存均已排空并隔离。只在全新、受控、仓库外的私有目录调用一次 `initDeliveries(directory, roundId)`。该目录必须独立于签名、控制、公开挂载与恢复副本。重启沿用原登记。
+1. 保管人独立登记读服务进程和路由，隔断设备侧入口。核实旧进程、旧连接和缓存均已排空并隔离。只在全新、受控、仓库外的私有目录调用一次 `initDeliveries(directory, roundId)`。隔离 HTTPS 三版须按[连接策略](#连接策略)另传第三个参数。该目录必须独立于签名、控制、公开挂载与恢复副本。重启沿用原登记。
 2. 两端换代完成且暂停、空指针时调用 `createGates(registration, adapters)`。先 `await gate.probe('paused')`。另批空通道恢复后 `await gate.probe('empty')`。暂停时两条路径均须 503，空通道须返回成功空清单和旧序号 404。这两项都不能放行手交。
 3. B 激活后 `await gate.probe('B', rawB)`。传入独立保管的批准清单原字节。每次交付由独立岗位按 `gate.deliveryScope()` 另批应急范围及收件人，调用 `await gate.deliver(approvalId, grantId)`。消费凭证只含批准号和结果。
 4. 在 B 现行、两组设备仍离线时，完成迁移、核清所有交付、隔离临时副本。用 `await gate.migrationClearance()` 复查并封存窗口。至少有一份与当前 B 核对结果匹配的成功消费才可封存。取消或未决不能作为成功。封存后拒绝新交付。
-5. 将暂停、空通道、迁移三次返回的 `{stage, readers, snapshotSha256}` 分别用于[协调器](./coordinator.mjs)的 `paused`、`empty`、`migrated` 核对。保管人须确认仍是原实例、原路由、原配置及原快照。失联、进程重启、资格或状态变化时立即隔断入口并作废旧结果。
+5. 将暂停、空通道、迁移三次返回的 `{stage, readers, snapshotSha256}`（隔离 HTTPS 三版还包含 `httpsSha256`）分别用于[协调器](./coordinator.mjs)的 `paused`、`empty`、`migrated` 核对。保管人须确认仍是原实例、原路由、原配置及原快照。失联、进程重启、资格或状态变化时立即隔断入口并作废旧结果。
 6. C 激活后 `await gate.probe('C', rawC)`，再 `await gate.openC()`。后者复核封存的 B、两组迁移和 C 的独立预检，返回一次当前状态核对结果。实际放通仍须由隔离入口的独立执行者比对最新登记并按现有受众操作。任何变化立即关闭并重验。
 
 ## 登记与实际观测
