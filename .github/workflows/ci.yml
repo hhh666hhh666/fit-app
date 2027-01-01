@@ -217,7 +217,7 @@ jobs:
           export NATIVE_TEST_JAVA_HOME="$JAVA_HOME" NATIVE_TEST_BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
           node --test scripts/native-release/{build,control,device,repair,sign}/*.test.mjs
           node scripts/native-release/drill.mjs --build
-      - name: 三版修复包与跨代签验
+      - name: 三版修复包、跨代签验与 Kotlin 客户端互通
         run: node scripts/native-release/repair/drill.mjs --build
 
   admin:

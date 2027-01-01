@@ -141,6 +141,17 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("updateT
     variant.outputs.forEach { it.versionName.set(testVersion); it.versionCode.set(testCode) }
 }
 
+// Run only after the drill signs C. JavaExec has no outputs to reuse across rounds.
+providers.gradleProperty("updateTestRepairInputs").orNull?.let { samples ->
+    require(repairRole == "C" && samples.isNotBlank())
+    tasks.register<JavaExec>("verifyUpdateTestRepair") {
+        classpath = tasks.named<Test>("testUpdateTestUnitTest").get().classpath
+        mainClass.set("com.fitapp.nativeapp.update.RepairInteropKt")
+        args(samples)
+        maxHeapSize = "192m"
+    }
+}
+
 val notesFile = rootProject.file("CHANGELOG.md")
 val checkNativeNotes by tasks.registering {
     inputs.file(notesFile)

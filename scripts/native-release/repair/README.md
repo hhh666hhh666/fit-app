@@ -13,7 +13,7 @@ node scripts/native-release/repair/drill.mjs --build
 |---|---|
 | 不带参数 | 仅输出用法 |
 | `--synthetic` | 现场生成不可运行的最小 APK，使用真实工具验包、签名和切换。用于快速核对两端历史和交付顺序 |
-| `--build` | 使用已有 Gradle 缓存和 `--offline` 构建三个 `updateTest` APK。不能与同工作树的其他 Gradle 任务并发。缺少依赖先停下，另按受控构建步骤准备 |
+| `--build` | 使用已有 Gradle 缓存和 `--offline` 构建三个 `updateTest` APK，签验后自动运行 Kotlin 客户端互通检查。不能与同工作树的其他 Gradle 任务并发。缺少依赖先停下，另按受控构建步骤准备 |
 | 以上任一演练再加 `--server` | 需要本轮后端 JAR 和 [MySQL 8.4 一次性夹具](../db/README.md)。每版在独立回环 HTTP 服务和新库上验证登录、清单、文件、拒绝路径及注销级联，不改变 APK 的固定 HTTPS 源。未验证相同服务实例重启或双层代理切换 |
 
 ## 如何判断结果
@@ -23,6 +23,12 @@ node scripts/native-release/repair/drill.mjs --build
 1. A 用第一代公钥。仅[故障夹具](./plan.mjs)能根据已签原版生成本轮极高序号样本 X。两端最高占号仍为原版，X 不得进入发布历史。B 内置经过摘要核实的唯一计划，C 不带计划。核对[构建配方](../build/README.md)、[签名端](../sign/README.md)和[控制端](../control/README.md)。
 2. [协调器](./coordinator.mjs)用独立登记核对两端摘要，暂停后撤下 A。先冻结两侧，再核实[换代批准](./handoff.mjs)，依次承接并完成对账。激活 B 后按[读服务与交付门禁](./GATES.md)核对原件。只有完成交付核对并封闭 B 的手工交付窗口才能签 C。
 3. 两端的历史、批准记录、受众、原件、旧版禁用或最新外部记录对不上时停止。出现错误先关闭新交付，核对已产生的实物和收据，保留占用。禁止清锁重签、清空账本或恢复旧配置。脚本的本地夹具失败后从头新建轮次，不能替代持久恢复演练。
+
+## Kotlin 客户端互通
+
+本机与 CI 的 `--build` 每轮都执行 `:app:verifyUpdateTestRepair`。脚本只向独立临时目录复制三版签后 APK、原始签名清单、X、两代公开配置和计划摘要。[JVM 测试入口](../../../android-native/app/src/testUpdateTest/java/com/fitapp/nativeapp/update/RepairInterop.kt)复用 `updateTest` 单测运行环境，调用客户端代码验证各份清单、包的大小和摘要。计划只从 B 的唯一资产读取，按 Kotlin 序列化结果逐字节核对，并检查 A、C 均无计划。
+
+成功时应分别看到 A 和 X 两条互通通过记录。异常组要能保存 64 位最大有符号序号并拒绝回退到 A。两组都要在 B 迁移一次，重新打开信任文件后拒绝等下限的 B 清单，接受 C 并保留新记录。校验失败时命令以非零状态退出。这里用新建的信任存储实例模拟重启，跳过 Android 专用的父目录同步，设备重启与断电仍需单独验收。
 
 ## 独立登记和故障恢复
 
