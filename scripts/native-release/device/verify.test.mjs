@@ -128,6 +128,22 @@ test('安装结果缺失、失败、重复或归属不明时停止', () => {
   ]) assert.throws(() => sessionComplete(bad, target.session, target.uid))
 })
 
+test('必需字段出现空值和有效值时，核对实装包前拒绝整个会话', async t => {
+  const other = entry('13', 0, pkg + '.other').replaceAll('10043', '10047')
+  for (const [name, bad, reason] of [
+    ['历史结果末尾重复空值', success + ' mFinalStatus=', /未确认本次安装成功/],
+    ['目标 UID 首次为空', success.replace('mInstallerUid=10043', 'mInstallerUid= mInstallerUid=10043'), /归属不符/],
+    ['其他活动会话 UID 末次为空', dump(other + ' mInstallerUid= ', entry()), /无法核实归属/],
+  ]) {
+    await t.test(name, async () => {
+      const mock = simulate({ api: 29, sessions: [bad] })
+      await assert.rejects(mock.verify(target), reason)
+      assert(!mock.calls.includes('sha256sum'))
+      assert.deepEqual(mock.writes, [])
+    })
+  }
+})
+
 test('同包的其他历史成功不能覆盖本次等待、取消或消失', async () => {
   const previous = entry('740')
   const busy = dump(entry('741', 0), previous)

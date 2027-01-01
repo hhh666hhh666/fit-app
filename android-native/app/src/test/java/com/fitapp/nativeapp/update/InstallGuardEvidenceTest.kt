@@ -53,7 +53,7 @@ internal class InstallGuardEvidenceTest(
             }
             val view = sessions(record, terminalFailure)
             returned++
-            return view.copy(installed = original, trustedSource = trusted)
+            return view.withOriginal(record, trusted)
         }
     }
 
@@ -153,7 +153,7 @@ internal class InstallGuardRetiringSessionTest : InstallGuardFixture() {
                 2 -> sessions(record, terminalFailure, listOf(retiring), null)
                 else -> sessions(record, terminalFailure)
             }
-            return view.copy(installed = original, trustedSource = true).also { returned += it }
+            return view.withOriginal(record).also { returned += it }
         }
 
         override suspend fun abandon(record: InstallRecord, expected: OwnedSession): AbandonResult {
@@ -175,12 +175,17 @@ internal class InstallGuardRetiringSessionTest : InstallGuardFixture() {
         assertEquals(listOf(71, 71), device.lookups)
         assertEquals(listOf(retiring), device.returned.last().all)
         assertNull(device.returned.last().byId)
+        device.returned.forEach {
+            assertNull(it.installed)
+            assertFalse(it.trustedSource)
+        }
         f.assertState(InstallStage.PREPARING, false)
         assertTrue(device.writes.isEmpty())
         assertEquals(preparing, device.readRecord())
 
         f.checkAgain()
         f.assertState(InstallStage.IDLE, false)
+        assertEquals(original, device.returned.last().installed)
         assertEquals(listOf(preparing to openSession), device.abandoned)
         assertEquals(listOf(idle), device.writes)
         assertEquals(idle, device.readRecord())

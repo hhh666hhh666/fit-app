@@ -61,6 +61,14 @@ internal abstract class InstallGuardFixture {
             byId
         }
 
+        // AndroidInstaller only reads the installed package after both session queries are empty.
+        fun SessionSnapshot.withOriginal(record: InstallRecord?, trusted: Boolean = true): SessionSnapshot {
+            if (all.isNotEmpty() || byId != null || record?.stage == InstallStage.IDLE) return this
+            val needsSource = record?.task == null || record.stage == InstallStage.CONFLICT ||
+                BuildConfig.VERSION_CODE.toLong() > record.task.target.versionCode
+            return copy(installed = original, trustedSource = needsSource && trusted)
+        }
+
         private fun forbidden(operation: String): Nothing {
             unexpected += operation
             error("Unexpected $operation")

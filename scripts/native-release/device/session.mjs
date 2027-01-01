@@ -20,7 +20,8 @@ export function sessionComplete(dump, session, uid) {
       // Strip only its two-space continuation indent, preserving word boundaries.
       const body = entries[i + 1].replaceAll('\n  ', '')
       const fields = new Map()
-      for (const [, key, value] of body.matchAll(/(?:^|\s)([\w.]+)=(\S+)/g)) {
+      // An empty assignment still counts. Never accept a second value for the same field.
+      for (const [, key, value] of body.matchAll(/(?:^|\s)([\w.]+)=(\S*)/g)) {
         fields.set(key, fields.has(key) ? null : value)
       }
       const installer = fields.get('mInstallerPackageName')

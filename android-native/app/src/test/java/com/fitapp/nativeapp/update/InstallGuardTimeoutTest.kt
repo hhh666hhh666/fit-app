@@ -27,7 +27,7 @@ internal class InstallGuardTimeoutTest : InstallGuardFixture() {
                 return sessions.copy(installed = late ?: throw IOException("package unavailable"))
             }
             if (!reliable) throw IOException("lookup failed")
-            return sessions.copy(installed = original, trustedSource = true)
+            return sessions.withOriginal(record)
         }
     }
 
