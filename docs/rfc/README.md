@@ -13,6 +13,7 @@
 | 0005 | [Android 原生端长期签名与自动更新分发](./0005-native-updates.md) | 实施中 | — | [v1–v3 · PR #44](https://github.com/hhh666hhh666/fit-app/pull/44) · [A–D · PR #46](https://github.com/hhh666hhh666/fit-app/pull/46) · [签名和代理 · PR #47](https://github.com/hhh666hhh666/fit-app/pull/47) · [安装恢复 · PR #48](https://github.com/hhh666hhh666/fit-app/pull/48) · [控制器回归 · PR #49](https://github.com/hhh666hhh666/fit-app/pull/49) · [代理回归 · PR #50](https://github.com/hhh666hhh666/fit-app/pull/50) · [验收进度 · PR #51](https://github.com/hhh666hhh666/fit-app/pull/51) · [验收记录](../todo/2026-12-30-TODO-原生端发布前验证与下版优化.md#更新记录) |
 | 0006 | [整站生产控制与数据库权限迁移](./0006-production-control.md) | 实施中 | — | [v1–v3 · PR #45](https://github.com/hhh666hhh666/fit-app/pull/45) |
 | 0007 | [同签修复包三版隔离演练与签名账本换代](./0007-repair-drill.md) | 实施中 | — | [v1–v2 · PR #55](https://github.com/hhh666hhh666/fit-app/pull/55) |
+| 0008 | [三版隔离包的 HTTPS 连接与设备预检](./0008-isolated-https.md) | 待定 | — | [v1–v3 · PR #58](https://github.com/hhh666hhh666/fit-app/pull/58) |
 
 ## 查找与登记
 
