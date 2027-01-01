@@ -1,5 +1,6 @@
 package com.fitapp.nativeapp
 
+import com.fitapp.nativeapp.update.InstallGuard
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -134,27 +135,43 @@ internal class AbandonedWorkoutUpload {
 
 suspend fun flushWorkouts(app: FitApp) = uploadingTrash.withLock {
     val upload = app.trashUpload
-    while (!app.installGuard.blocked) {
-        val first = app.readWorkout().abandoned.firstOrNull()
-        if (app.trashUpload !== upload || app.installGuard.blocked) break
+    upload.flush(
+        guard = app.installGuard,
+        isCurrent = { app.trashUpload === upload },
+        read = { app.readWorkout() },
+        post = { app.post("/trash/sessions", it) },
+        change = { app.changeTraining(map = it) },
+    )
+}
+
+internal suspend fun AbandonedWorkoutUpload.flush(
+    guard: InstallGuard,
+    isCurrent: () -> Boolean,
+    read: suspend () -> TrainingState,
+    post: suspend (Obj) -> Unit,
+    change: suspend ((TrainingState) -> TrainingState) -> Unit,
+) {
+    while (!guard.blocked) {
+        val first = read().abandoned.firstOrNull()
+        if (!isCurrent() || guard.blocked) break
         if (first == null) {
-            upload.clear()
+            clear()
             break
         }
         try {
-            upload.send(first) { app.post("/trash/sessions", it) }
+            send(first, post)
         } catch (c: CancellationException) {
             throw c
         } catch (_: Exception) {
             // 只有此接口按开始时间去重。保留原对象，联网后再补传。
             break
         }
-        if (app.trashUpload !== upload || app.installGuard.blocked) break
-        app.changeTraining { state ->
-            if (app.trashUpload !== upload) throw CancellationException()
-            upload.removeAccepted(state)
+        if (!isCurrent() || guard.blocked) break
+        change { state ->
+            if (!isCurrent()) throw CancellationException()
+            removeAccepted(state)
         }
-        upload.clear()
+        clear()
     }
 }
 
