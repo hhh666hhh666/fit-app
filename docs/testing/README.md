@@ -139,6 +139,8 @@ bash scripts/check-todo-archive.sh
 
 [隔离 HTTPS 测试](../../scripts/native-release/https/README.md)将证书和实际 APK 的核对与独立回环服务测试分开记录。前者在新三版入口追加 `--https`，后者通过 `node scripts/native-release/https/network.mjs` 运行两套客户端并核对服务端计数。均不改系统信任。
 
+后端 CI 在断网容器中另跑[合成终端与双层代理](../../scripts/native-release/host/README.md)。使用独立数据库和回环入口，核对训练保存、补传去重、在途连接关闭、岗位错接、逐实例与负载路径、非空文件摘要和重启撤权。该测试使用合成包，不能签收设备实装。
+
 ### 其他验收
 
 使用[隔离演练入口](../../scripts/native-release/README.md)，同时验证客户端和后端对同一组签名向量的判定。用 `mvn -B -ntp -Dit.test=NativeUpdateIT verify` 在后端运行一次性数据库集成测试，另跑[迁移、权限和备份演练](../../scripts/native-release/db/README.md)。后端 CI 还执行[回执与同步故障注入](../../scripts/test-backup-receipts.sh)，覆盖查询报错、路径别名、回执撤回和归还失败、批量暂存后撤销、传输中断及原件隔离。在目录初检后插入同库和跨库复验，检查未决时不删旧件、不启动下一份上传，核清后可恢复轮换。另测网络等待时撤权，以及新回执发布失败后下一轮仍能保留并同步两份有效备份。原生工程分别执行 Debug、QA、Release 和 updateTest 单测，构建 Debug 设备测试、未签 Release 和两版演练包。用[可控安装器替身](../../android-native/app/src/test/java/com/fitapp/nativeapp/update/InstallSubmissionTest.kt)验证取消与提交的先后。记录 Lint 时区分构建类型、运行环境、报告时间、PR 提交与实际检出提交，保留分类计数，提交前的本地报告单独注明。先测[模拟器异签与同签覆盖](../../scripts/native-release/device/README.md)，再单独验证应用内安装来源授权、取消、回调中断、会话保护与业务数据。命令行覆盖不能替代系统确认流程。验收按 [RFC 0005 第 8、9 节](../rfc/0005-native-updates.md)逐项登记，缺少真机、独立生产控制或恢复证据时保持正式分发关闭。

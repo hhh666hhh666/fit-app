@@ -31,7 +31,7 @@ async function freePort() {
   return port
 }
 
-async function withServer(env, jar, cwd, api, trust, run) {
+export async function withServer(env, jar, cwd, api, trust, run, jwtSecret = randomBytes(48).toString('hex')) {
   const port = await freePort()
   const origin = 'http://127.0.0.1:' + port
   const server = spawn('java', ['-Xmx256m', '-jar', jar], {
@@ -45,7 +45,7 @@ async function withServer(env, jar, cwd, api, trust, run) {
       SPRING_DATASOURCE_PASSWORD: readFileSync(env.FIT_SERVICE_PASSWORD_FILE, 'utf8').trim(),
       SPRING_FLYWAY_ENABLED: 'false', FITAPP_LOGS_MIGRATE: 'false',
       FITAPP_PHOTO_DIR: join(cwd, 'photos'), FITAPP_PHOTO_MIGRATE_ON_START: 'false',
-      FITAPP_JWT_SECRET: randomBytes(48).toString('hex'), FITAPP_SAFE_LOG: 'true',
+      FITAPP_JWT_SECRET: jwtSecret, FITAPP_SAFE_LOG: 'true',
       FIT_NATIVE_UPDATES_ENABLED: 'true', FIT_NATIVE_UPDATES_DIR: api,
       FIT_NATIVE_UPDATES_APPLICATION_ID: trust.applicationId, FIT_NATIVE_UPDATES_API_ORIGIN: trust.apiOrigin,
       FIT_NATIVE_UPDATES_TRUST_EPOCH: String(trust.trustEpoch), FIT_NATIVE_UPDATES_SIGNER_SHA256: trust.signerSha256,
@@ -65,7 +65,7 @@ async function withServer(env, jar, cwd, api, trust, run) {
       }
       await delay(250)
     }
-    return await run(request)
+    return await run(request, { server, port })
   } finally {
     if (server.exitCode === null) server.kill()
     const timer = setTimeout(() => server.kill('SIGKILL'), 15_000)
