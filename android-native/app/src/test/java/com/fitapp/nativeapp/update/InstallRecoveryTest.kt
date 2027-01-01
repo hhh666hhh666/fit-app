@@ -79,6 +79,83 @@ class InstallRecoveryTest {
         assertEquals(FINISH, recovery.decide(presented, empty, 920000, terminalFailure = true))
     }
 
+    @Test fun aSuccessfullyAbandonedUncommittedSessionCanDisappearBetweenQueries() {
+        val removed = sealed.copy(committed = false)
+        for (byId in listOf(removed, null)) {
+            val retiring = waiting.copy(all = listOf(removed), byId = byId)
+            assertEquals(CONFLICT, recovery.decide(copying, retiring, 0))
+            assertEquals(WAIT, recovery.decide(copying, retiring, 1, terminalFailure = true))
+            assertEquals(WAIT, recovery.decide(copying, retiring, 31_000, terminalFailure = true))
+            assertEquals(WAIT, recovery.decide(copying, null, 32_000, terminalFailure = true))
+            assertEquals(WAIT, recovery.decide(copying, empty.copy(installed = null), 33_000, terminalFailure = true))
+            assertEquals(FINISH, recovery.decide(copying, empty, 34_000, terminalFailure = true))
+        }
+    }
+
+    @Test fun decisiveListEvidenceSurvivesAnUnavailableIdLookup() {
+        val committed = sealed.copy(committed = true)
+        for (all in listOf(
+            listOf(committed), listOf(open.copy(committed = true)),
+            listOf(open, open.copy(id = 92)), listOf(open.copy(owned = false)),
+            listOf(open.copy(id = 92)), listOf(sealed),
+        )) {
+            for (abandoned in listOf(false, true)) {
+                val snapshot = SessionSnapshot.read(copying, abandoned, all) {
+                    error("conflict must be handled before any further Binder call")
+                }
+                assertEquals(CONFLICT, recovery.decide(copying, snapshot, 1, terminalFailure = abandoned))
+                assertEquals(AbandonResult.CONFLICT, snapshot.abandonIfUnchanged(copying, open) {
+                    error("must not abandon a conflicting session")
+                })
+            }
+        }
+    }
+
+    @Test fun failedIdReadIsNeitherConfirmedAbsenceNorConflictingEvidence() {
+        for (all in listOf(emptyList(), listOf(open), listOf(sealed.copy(committed = false)))) {
+            val failure = runCatching {
+                SessionSnapshot.read(copying, true, all) { throw IllegalStateException("lookup unavailable") }
+            }
+            assertTrue(failure.isFailure)
+            assertEquals(WAIT, recovery.decide(copying, failure.getOrNull(), 0, terminalFailure = true))
+            assertFalse(protectsWrites(copying))
+        }
+        val gone = SessionSnapshot.read(copying, true, emptyList()) { null }
+        assertEquals(WAIT, recovery.decide(copying, gone, 1, terminalFailure = true))
+        assertEquals(FINISH, recovery.decide(copying, gone.copy(installed = original), 2, terminalFailure = true))
+    }
+
+    @Test fun abandonRevalidatesBothSourcesAndDoesNotTreatDisappearanceAsSuccess() {
+        val calls = mutableListOf<Int>()
+        fun abandon(snapshot: SessionSnapshot) = snapshot.abandonIfUnchanged(copying, open) { calls.add(it) }
+        val changed = SessionSnapshot.read(copying, false, listOf(open)) { sealed.copy(committed = true) }
+        assertEquals(AbandonResult.CONFLICT, abandon(changed))
+        assertEquals(AbandonResult.CONFLICT, abandon(writing.copy(byId = null)))
+        assertEquals(AbandonResult.RECHECK, abandon(empty))
+        assertTrue(calls.isEmpty())
+        assertEquals(AbandonResult.ABANDONED, abandon(writing))
+        assertEquals(listOf(open.id), calls)
+    }
+
+    @Test fun abandonmentDoesNotExcuseUnverifiedOrConflictingSystemEvidence() {
+        val removed = sealed.copy(committed = false)
+        fun single(s: OwnedSession) = waiting.copy(all = listOf(s), byId = s)
+        for (unexpected in listOf(
+            single(sealed), single(sealed.copy(committed = true)), single(open.copy(committed = true)),
+            single(removed.copy(owned = false)), single(removed.copy(id = 90)),
+            single(removed).copy(all = listOf(removed, open.copy(id = 90))),
+            single(removed).copy(byId = open), single(removed).copy(byId = removed.copy(committed = true)),
+            single(removed).copy(all = emptyList()), writing.copy(byId = null),
+        )) {
+            assertEquals(CONFLICT, recovery.decide(copying, unexpected, 1, terminalFailure = true))
+        }
+        assertEquals(CONFLICT, recovery.decide(unrecordedId, single(removed), 1, terminalFailure = true))
+        for (record in listOf(submitting, presented)) {
+            assertEquals(CONFLICT, recovery.decide(record, single(removed).copy(byId = null), 1, terminalFailure = true))
+            assertTrue(protectsWrites(record))
+        }
+    }
+
     @Test fun bothQueriesAndStableIdentityAreRequiredAfterProcessLoss() {
         assertEquals(WAIT, recovery.decide(submitting, empty, 10, restarted = false))
         assertEquals(WAIT, recovery.decide(submitting, empty, 3010, restarted = false))
@@ -90,6 +167,42 @@ class InstallRecoveryTest {
         assertEquals(SAMPLE_AGAIN, recovery.decide(submitting, actual, 9000))
         assertEquals(SAMPLE_AGAIN, recovery.decide(submitting, actual, 9999))
         assertEquals(FINISH, recovery.decide(submitting, actual, 10000))
+    }
+
+    @Test fun latePackageEvidenceDetectsTheSameConflictsAsTimelyRecovery() {
+        val prior = original.copy(versionCode = 2)
+        val higher = target.copy(versionCode = 5, versionName = "1.2.0")
+        val conflicts = listOf(
+            empty.copy(installed = original), // between the previous and target versions
+            empty.copy(installed = prior.copy(versionCode = 1)),
+            empty.copy(installed = prior.copy(sha256 = target.sha256)),
+            empty.copy(installed = target.copy(sha256 = prior.sha256)),
+            empty.copy(installed = target.copy(versionName = "other")),
+            empty.copy(installed = higher, trustedSource = false),
+            empty.copy(installed = higher.copy(signerSha256 = "0".repeat(64))),
+        )
+        for (id in listOf(null, task.installerId)) {
+            val record = copying.copy(task = task.copy(previous = prior, installerId = id))
+            for (snapshot in conflicts) {
+                for (abandoned in listOf(false, true)) {
+                    assertTrue(snapshot.conflicts(record, terminalFailure = abandoned))
+                    assertEquals(CONFLICT, recovery.decide(record, snapshot, 1, terminalFailure = abandoned))
+                }
+            }
+        }
+    }
+
+    @Test fun lateCompatibleOrMissingPackageCannotCountAsARecoverySample() {
+        val higher = target.copy(versionCode = 5, versionName = "1.2.0")
+        for (snapshot in listOf(empty.copy(trustedSource = false), empty.copy(installed = target, trustedSource = false),
+            empty.copy(installed = higher), empty.copy(installed = null))) {
+            assertEquals(WAIT, recovery.decide(copying, null, 3000))
+            assertFalse(snapshot.conflicts(copying, terminalFailure = false))
+            assertFalse(snapshot.conflicts(copying, terminalFailure = true))
+            assertEquals(SAMPLE_AGAIN, recovery.decide(copying, empty, 5000))
+            assertEquals(SAMPLE_AGAIN, recovery.decide(copying, empty, 5999))
+            assertEquals(FINISH, recovery.decide(copying, empty, 6000))
+        }
     }
 
     @Test fun failedCallbackCannotOverrideAnUnexpectedInstalledPackage() {

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.getValue
@@ -17,6 +18,48 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.UUID
+
+private const val POLL_MS = 2_000L
+
+/** Main-thread request queue. The delay only schedules a fresh query, never an unlock. */
+internal class InstallRechecks(private val scope: CoroutineScope, private val now: () -> Long) {
+    private val requests = Channel<Unit>(Channel.CONFLATED)
+    private var timer: Job? = null
+    private var earliestQuery = 0L
+
+    fun pause() { timer?.cancel() }
+
+    fun request() {
+        pause()
+        requests.trySend(Unit)
+    }
+
+    fun schedule(remaining: Long) {
+        pause()
+        timer = scope.launch {
+            delay(minOf(POLL_MS, remaining))
+            requests.trySend(Unit)
+        }
+    }
+
+    fun abandoned(stage: InstallStage, sdk: Int) {
+        if (stage == InstallStage.PREPARING && sdk < 29) {
+            // Older systems do not expose isCommitted. A resume may already be
+            // queued while abandonSession is running, so gate consumption too.
+            earliestQuery = now() + POLL_MS
+        } else request()
+    }
+
+    suspend fun awaitRequest(inForeground: () -> Boolean) {
+        while (true) {
+            requests.receive()
+            pause()
+            val remaining = earliestQuery - now()
+            if (remaining <= 0) return
+            if (inForeground()) schedule(remaining)
+        }
+    }
+}
 
 /** One per FitApplication. The main thread owns UI state and revocation. The mutex
  * serializes the durable transitions, including across suspensions on IO. */
@@ -33,9 +76,8 @@ internal class InstallGuard(private val context: Context) {
     private var inProcess: String? = null
     private var terminalFailure = false
     private var query: Deferred<*>? = null
-    private val requests = Channel<Unit>(Channel.CONFLATED)
+    private val rechecks = InstallRechecks(scope, SystemClock::elapsedRealtime)
     private var deadline = 0L
-    private var timer: Job? = null
 
     var blocked by mutableStateOf(enabled)
         private set
@@ -50,8 +92,8 @@ internal class InstallGuard(private val context: Context) {
                 record = read()
                 publish()
             }
-            for (request in requests) {
-                timer?.cancel()
+            while (isActive) {
+                rechecks.awaitRequest { foreground != null }
                 serial.withLock {
                     try {
                         reconcile()
@@ -65,16 +107,13 @@ internal class InstallGuard(private val context: Context) {
                 if (pending && foreground != null) {
                     val remaining = deadline - SystemClock.elapsedRealtime()
                     if (remaining > 0) {
-                        timer = scope.launch {
-                            delay(minOf(2_000L, remaining))
-                            requests.trySend(Unit)
-                        }
+                        rechecks.schedule(remaining)
                     } else if (blocked) {
                         if (submission.permission != null) {
                             // The pending-action callback never arrived. Revoke the
                             // foreground launch and try to cancel, without assuming success.
                             submission.cancel()
-                            requests.trySend(Unit)
+                            rechecks.request()
                         }
                         message = "请回到系统安装器完成或取消，再重新核对。仍无法确认时可重启设备后重试"
                     }
@@ -99,7 +138,7 @@ internal class InstallGuard(private val context: Context) {
     fun pause() {
         val interrupted = submission.pause()
         foreground = null
-        timer?.cancel()
+        rechecks.pause()
         if (interrupted) recheck()
     }
 
@@ -112,8 +151,7 @@ internal class InstallGuard(private val context: Context) {
     fun recheck() {
         if (!enabled) return
         deadline = SystemClock.elapsedRealtime() + 30_000L
-        timer?.cancel()
-        requests.trySend(Unit)
+        rechecks.request()
     }
 
     fun canInstall(): Boolean = enabled && context.packageManager.canRequestPackageInstalls()
@@ -157,13 +195,46 @@ internal class InstallGuard(private val context: Context) {
         persist(damaged)
     }
 
-    // Binder calls need not be interruptible. Stop waiting without blocking Main
-    // or accumulating a queue of queries, and never reuse a timed-out response.
-    private suspend fun <T : Any> bounded(block: () -> T): T? {
+    // A late result can only tighten protection for the exact record that was
+    // queried. A timely conflict has already replaced that record under serial.
+    private fun protectIfCurrent(observed: InstallRecord) {
+        scope.launch {
+            serial.withLock {
+                if (record !== observed) return@withLock
+                try {
+                    conflict()
+                } catch (_: Exception) {
+                    // conflict() publishes protection before attempting the journal write.
+                    message = "暂时无法核对安装状态，请稍后重试"
+                }
+                recheck()
+            }
+        }
+    }
+
+    // Binder calls need not be interruptible. Never reuse a late result to
+    // authorize an operation, release protection or establish absence.
+    private suspend fun <T : Any> bounded(
+        contradicts: (T) -> Boolean = { false },
+        block: suspend () -> T,
+    ): T? {
         if (query?.isCompleted == false) return null
-        val work = scope.async(Dispatchers.IO) { runCatching(block).getOrNull() }
+        val observed = record
+        val work = scope.async(Dispatchers.IO) {
+            val result = runCatching { block() }.getOrNull()
+            if (observed != null && !protectsWrites(observed) && result != null && contradicts(result)) {
+                protectIfCurrent(observed)
+            }
+            result
+        }
         query = work
-        return withTimeoutOrNull(3_000L) { work.await() }
+        try {
+            return withTimeoutOrNull(3_000L) { work.await() }
+        } finally {
+            // A blocked Binder call can outlive the timeout. Revoke its right to
+            // start a subsequent operation, but keep tracking it until it exits.
+            work.cancel()
+        }
     }
 
     private suspend fun reconcile() {
@@ -177,7 +248,10 @@ internal class InstallGuard(private val context: Context) {
             finish(current, original = false)
             return
         }
-        val snapshot = bounded { installer.snapshot(current) }
+        val failed = terminalFailure
+        val snapshot = bounded<SessionSnapshot>({ it.conflicts(current, failed) }) {
+            installer.snapshot(current, failed)
+        }
         val decision = recovery.decide(
             current, snapshot, SystemClock.elapsedRealtime(), submission.cancelRequested, terminalFailure,
             restarted = inProcess == null || current?.task?.id != inProcess,
@@ -190,10 +264,14 @@ internal class InstallGuard(private val context: Context) {
                 if (current?.stage == InstallStage.PREPARING && current.task?.installerId == null) {
                     persist(current.copy(task = requireNotNull(current.task).copy(installerId = session.id)))
                 }
-                if (bounded { installer.abandon(session) } != null) {
-                    terminalFailure = true
-                    // An accepted abandonment is insufficient until a fresh query confirms absence.
-                    requests.trySend(Unit)
+                val tracked = requireNotNull(record)
+                when (bounded<AbandonResult>({ it == AbandonResult.CONFLICT }) { installer.abandon(tracked, session) }) {
+                    AbandonResult.CONFLICT -> conflict()
+                    AbandonResult.ABANDONED -> {
+                        terminalFailure = true
+                        rechecks.abandoned(tracked.stage, Build.VERSION.SDK_INT)
+                    }
+                    AbandonResult.RECHECK, null -> Unit
                 }
             }
             InstallDecision.FINISH -> finish(current, requireNotNull(snapshot?.installed) == current?.task?.previous)
@@ -245,7 +323,7 @@ internal class InstallGuard(private val context: Context) {
                 conflict()
                 throw UpdateException("安装记录异常，请重新核对")
             }
-            val snapshot = bounded { installer.snapshot(idle) }
+            val snapshot = bounded<SessionSnapshot>({ it.conflicts(idle, false) }) { installer.snapshot(idle) }
                 ?: throw UpdateException("系统安装服务暂不可用，请稍后重试")
             if (recovery.decide(idle, snapshot, SystemClock.elapsedRealtime()) != InstallDecision.IDLE) {
                 conflict()

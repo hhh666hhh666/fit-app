@@ -15,6 +15,7 @@ import android.os.Build
 import com.fitapp.nativeapp.BuildConfig
 import com.fitapp.nativeapp.FitApplication
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -34,24 +35,29 @@ internal class AndroidInstaller(private val app: Context) {
         sessionId,
         installerPackageName == app.packageName && appPackageName == app.packageName,
         isSealed,
+        if (Build.VERSION.SDK_INT >= 29) isCommitted else null,
     )
 
-    fun snapshot(record: InstallRecord?): SessionSnapshot {
-        val all = installer.mySessions.map { it.ownedSession() }
-        val byId = record?.task?.installerId?.let { installer.getSessionInfo(it)?.ownedSession() }
+    private fun sessions(record: InstallRecord?, terminalFailure: Boolean) = SessionSnapshot.read(
+        record, terminalFailure, installer.mySessions.map { it.ownedSession() }
+    ) { id -> installer.getSessionInfo(id)?.ownedSession() }
+
+    fun snapshot(record: InstallRecord?, terminalFailure: Boolean = false): SessionSnapshot {
+        val result = sessions(record, terminalFailure)
         // Ordinary idle foreground checks never hash the APK or gate business startup.
-        val actual = if (all.isEmpty() && byId == null && record?.stage != InstallStage.IDLE) {
-            if (record == null || record.stage == InstallStage.CONFLICT) client.prepare() else installedApk(app)
-        } else null
+        if (result.all.isNotEmpty() || result.byId != null || record?.stage == InstallStage.IDLE) return result
+        val actual = if (record == null || record.stage == InstallStage.CONFLICT) client.prepare() else installedApk(app)
         val needsSource = record?.task == null || record.stage == InstallStage.CONFLICT ||
             BuildConfig.VERSION_CODE.toLong() > record.task.target.versionCode
-        return SessionSnapshot(all, byId, actual, actual != null && needsSource && trustedInstallSource(app))
+        return result.copy(installed = actual, trustedSource = needsSource && trustedInstallSource(app))
     }
 
-    fun abandon(expected: OwnedSession) {
-        val own = installer.mySessions.singleOrNull()?.ownedSession()
-        require(expected.owned && own == expected && installer.getSessionInfo(expected.id)?.ownedSession() == expected)
-        installer.abandonSession(expected.id)
+    suspend fun abandon(record: InstallRecord, expected: OwnedSession): AbandonResult {
+        val context = currentCoroutineContext()
+        return sessions(record, terminalFailure = false).abandonIfUnchanged(record, expected) {
+            context.ensureActive()
+            installer.abandonSession(it)
+        }
     }
 
     fun create(update: UpdateManifest): Int {
