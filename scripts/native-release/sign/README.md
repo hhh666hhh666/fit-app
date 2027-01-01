@@ -63,4 +63,6 @@ challenge <用途> <恢复目录> <pin> [<tools.json>]
 
 ## 验证
 
-在仓库根目录运行 `node --test scripts/native-release/sign/*.test.mjs`。同时设置 `NATIVE_TEST_JAVA_HOME` 和 `NATIVE_TEST_BUILD_TOOLS` 为 JDK 与 Android 构建工具目录可启用完整测试，需要同 SDK 中的 Android 34 平台。测试仅在临时目录创建一次性密钥和不可运行的合成 APK，覆盖两份备份恢复、证书不符、来源替换、预签包、重放和换钥续期。两份临时副本只验证工具逻辑，真实介质独立性、机器隔离及设备覆盖升级仍需另验。
+在仓库根目录运行 `node --test scripts/native-release/sign/*.test.mjs`。同时设置 `NATIVE_TEST_JAVA_HOME` 和 `NATIVE_TEST_BUILD_TOOLS` 为 JDK 与 Android 构建工具目录可启用完整测试，需要同 SDK 中的 Android 34 平台。测试仅在临时目录创建一次性密钥和不可运行的合成 APK，覆盖两份备份恢复、证书不符、来源替换、预签包、重放和换钥续期。
+
+恢复测试先验证第一份副本，再将其中的密钥文件截断为零字节。登记值不符或密钥文件为空时，恢复必须失败且不创建目标目录。第二份完整副本仍须通过挑战，重复恢复不能覆盖现有目录。两份临时副本只验证工具逻辑，真实介质独立性、机器隔离及设备覆盖升级仍需另验。

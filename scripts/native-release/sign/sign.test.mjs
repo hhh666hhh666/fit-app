@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { linkSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdtempSync, mkdirSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { parseJson, seconds, sha256, stringify } from './json.mjs'
@@ -67,14 +67,41 @@ test('口令只经受限输入，缺失、错误和重复制钥均停止', t => 
   assert.throws(() => loadKey(destination, password(), 'manifest'))
   const pin = parseJson(readFile(join(destination, 'public.json'))).pin
   assert.match(readFile(join(destination, 'signer.pem')).toString(), /^-{5}BEGIN ENCRYPTED PRIVATE KEY-{5}\r?\n/)
-  for (const copy of ['offline', 'offsite']) {
-    const backup = join(dir, copy)
-    restoreKey(destination, backup, secret, 'manifest', pin)
-    assert.equal(restoreKey(backup, backup + '-restore', secret, 'manifest', pin).pin, pin)
-    assert.throws(() => restoreKey(backup, backup + '-restore', secret, 'manifest', pin))
-  }
   assert.throws(() => restoreKey(join(dir, 'missing'), join(dir, 'new'), secret, 'manifest', pin))
   assert.throws(() => challengeKey(destination, secret, 'manifest', 'other'))
+})
+
+function checkBackupPair(dir, source, role, secret, pin, tools) {
+  const restore = (from, to, expected = pin) => restoreKey(from, to, secret, role, expected, tools)
+  const offline = join(dir, 'offline')
+  const offsite = join(dir, 'offsite')
+  restore(source, offline)
+  restore(source, offsite)
+  const first = restore(offline, join(dir, 'first'))
+  assert.equal(first.pin, pin)
+
+  const target = join(dir, 'second')
+  assert.throws(() => restore(offsite, target, 'wrong'), /独立核对/)
+  assert.ok(!existsSync(target))
+  truncateSync(join(offline, role === 'apk' ? 'android.p12' : 'signer.pem'), 0)
+  assert.throws(() => restore(offline, target), /文件无效/)
+  assert.ok(!existsSync(target))
+
+  const second = restore(offsite, target)
+  assert.equal(second.pin, pin)
+  assert.throws(() => restore(offsite, target), { code: 'EEXIST' })
+  assert.equal(challengeKey(target, secret, role, pin, tools).pin, pin)
+  return [first, second]
+}
+
+test('恢复拒绝错误登记和损坏副本，另一份备份可单独恢复且不能覆盖已有目录', t => {
+  for (const role of ['manifest', 'reserve', 'receipt', 'approval']) {
+    const dir = temp(t)
+    const owner = join(dir, 'owner')
+    const secret = password()
+    const pin = initKey(owner, secret, role)
+    checkBackupPair(dir, owner, role, secret, pin)
+  }
 })
 
 function fixture(dir, signerSha256) {
@@ -203,11 +230,7 @@ test('PKCS#12 双备份恢复、真实 v2 签验、签后拒绝重签及备用�
   const apkPass = password()
   const pin = initKey(apkDir, apkPass, 'apk', tools)
   assert.throws(() => initKey(apkDir, apkPass, 'apk', tools))
-  for (const name of ['offline', 'offsite']) {
-    const backup = join(dir, name)
-    restoreKey(apkDir, backup, apkPass, 'apk', pin, tools)
-    const restored = restoreKey(backup, backup + '-restore', apkPass, 'apk', pin, tools)
-    assert.equal(restored.pin, pin)
+  for (const restored of checkBackupPair(dir, apkDir, 'apk', apkPass, pin, tools)) {
     assert.ok(new Date(restored.validTo) > new Date(restored.warnFrom))
   }
   assert.throws(() => challengeKey(apkDir, password(), 'apk', pin, tools))

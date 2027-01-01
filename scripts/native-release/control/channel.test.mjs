@@ -214,6 +214,44 @@ test('V11 切换前后中断、互斥和重试只读原收据', t => {
   assert.deepEqual(run('receipt', receipt.approvalId), receipt)
 })
 
+test('V11 复制后第二次核验资格失败保留旧版，重试只新增一份收据', t => {
+  const { open, run, bundle, apply, issue, config, deps, state, releases } = fixture(t)
+  open()
+  run('stage', bundle(1, 2))
+  apply('activate', '1')
+  run('stage', bundle(2, 3))
+  const file = issue('activate', '2')
+  const ledger = () => loadCurrent(paths(config.root))
+  const before = ledger()
+  const bytes = readFileSync(state)
+  const { verifyAudience } = deps
+  let checks = 0
+  deps.verifyAudience = (...args) => {
+    verifyAudience(...args)
+    if (++checks === 2) {
+      assert.deepEqual(readdirSync(releases).sort(), ['1', '2'])
+      assert.deepEqual(readFileSync(state), bytes)
+      throw new Error('模拟资格失效')
+    }
+  }
+  assert.throws(() => run('submit', file), /模拟资格失效/)
+  assert.deepEqual(readFileSync(state), bytes)
+  assert.deepEqual(readdirSync(releases), ['1'])
+  assert.deepEqual(ledger(), before)
+  assert.throws(() => run('receipt', before.pending.approvalId), /无此审批收据/)
+  assert.equal(run('inspect').current.sequence, 1n)
+
+  const receipt = run('submit', file)
+  assert.equal(checks, 4)
+  assert.equal(receipt.approvalId, before.pending.approvalId)
+  assert.equal(run('inspect').current.sequence, 2n)
+  assert.deepEqual(readdirSync(releases), ['2'])
+  const committed = readFileSync(state)
+  assert.deepEqual(run('submit', file), receipt)
+  assert.deepEqual(readFileSync(state), committed)
+  assert.deepEqual(ledger().receipts, [...before.receipts, receipt])
+})
+
 test('V12 暂停、原指针恢复、撤下、空通道独立重开与更高码修复', t => {
   const f = fixture(t)
   const { run, issue, open, bundle, apply, releases } = f
@@ -316,6 +354,54 @@ test('灾备比对独立账本，换实例、清资格和重新认证', t => {
   apply('audience', write([]))
   assert.equal(run('inspect').paused, true)
   assert.ok(!readFileSync(state, 'utf8').includes(grant))
+})
+
+test('V12 灾备换代后旧批准与旧邀请失效，重邀并重新批准才能交付原件', t => {
+  const { run, open, bundle, apply, issue, write, ready, deps, state, releases } = fixture(t)
+  open()
+  run('stage', bundle(1, 2))
+  const activation = issue('activate', '1')
+  const receipt = run('submit', activation)
+  const original = () => ['app.apk', 'manifest.json'].map(name => readFileSync(join(releases, '1', name)))
+  const bytes = original()
+  const old = run('inspect')
+  const oldGrant = parseJson(readFileSync(state)).audience[0]
+  const request = ({ current, authEpoch, ledgerSha256 }, grantId) => ({ ...current, authEpoch, ledgerSha256, grantId })
+  const oldRequest = write(request(old, oldGrant))
+  assert.equal(run('check-delivery', oldRequest).sequence, 1n)
+  run('pause')
+  const late = issue('resume')
+  const restored = run('restore', run('inspect').ledgerSha256)
+  assert.notEqual(restored.instanceId, old.instanceId)
+  assert.notEqual(restored.authEpoch, old.authEpoch)
+  assert.equal(restored.audienceCount, 0)
+  assert.equal(restored.paused, true)
+  assert.deepEqual(restored.current, old.current)
+  assert.deepEqual(readdirSync(releases), [])
+  assert.deepEqual(run('receipt', receipt.approvalId), receipt)
+  assert.throws(() => run('submit', activation))
+  assert.throws(() => run('check-delivery', oldRequest))
+
+  const grant = id()
+  const audience = write([grant])
+  assert.throws(() => run('challenge', 'audience', audience), /未核实迁移标记/)
+  ready()
+  const { verifyAudience } = deps
+  deps.verifyAudience = (directory, grants, epoch) => {
+    verifyAudience(directory, grants, epoch)
+    if (grants.includes(oldGrant)) throw new Error('模拟旧邀请失效')
+  }
+  assert.throws(() => run('challenge', 'audience', write([oldGrant])), /模拟旧邀请失效/)
+  apply('audience', audience)
+  const resume = issue('resume')
+  assert.throws(() => run('submit', late), /批准与挑战不匹配/)
+  run('submit', resume)
+  const fresh = request(run('inspect'), grant)
+  assert.deepEqual(original(), bytes)
+  assert.throws(() => run('check-delivery', oldRequest), /交付范围或原件不符/)
+  assert.throws(() => run('check-delivery', write({ ...fresh, grantId: oldGrant })), /交付范围或原件不符/)
+  assert.throws(() => run('check-delivery', write({ ...fresh, authEpoch: old.authEpoch })), /交付范围或原件不符/)
+  assert.equal(run('check-delivery', write(fresh)).sequence, 1n)
 })
 
 test('更高序号、相同成品的续期与备用清单钥，保留正 64 位精度', t => {
