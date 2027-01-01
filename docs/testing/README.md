@@ -116,12 +116,23 @@ bash scripts/check-todo-archive.sh
 
 ## 原生更新专项
 
-[安装控制器超时回归](../../android-native/app/src/test/java/com/fitapp/nativeapp/update/InstallGuardTimeoutTest.kt)随原生单测运行。只复验这一组时，在 `android-native/` 执行以下命令。
+安装控制器的 24 项回归随原生单测运行。只复验这一组时，在 `android-native/` 执行以下命令。
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests 'com.fitapp.nativeapp.update.InstallGuardTimeoutTest'
+./gradlew :app:testDebugUnitTest --tests 'com.fitapp.nativeapp.update.InstallGuard*Test'
 ```
 
-使用协程虚拟时钟，让系统查询在三秒超时后才返回。实际控制器负责加锁、写入冲突记录和复查，临时文件使用正式记录编解码器。测试用合成数据和内存回执核对训练补传次数，覆盖迟到冲突、读取失败、记录替换和在途成功回执。该组不访问设备或网络。系统调用、原子写入和进程中断仍需单独验收。
+- [迟到结果与在途回执](../../android-native/app/src/test/java/com/fitapp/nativeapp/update/InstallGuardTimeoutTest.kt)共 5 项。按虚拟时钟在 3 秒时取消查询，3.25 秒时返回实装包信息，核对迟到冲突、记录替换、失败和补传去重。
+- [查询故障与会话消失](../../android-native/app/src/test/java/com/fitapp/nativeapp/update/InstallGuardEvidenceTest.kt)共 19 项。首次空闲、可靠收尾、准备中有号和无号、正在提交、已展示确认、记录冲突、空记录和截断记录各测一次查询抛错和一次超时。核对写入保护、超时后不重叠查询、恢复采样遇错重计和训练补传次数。另测成功放弃后，列表仍有会话而按号读取时已消失，必须等待可靠清空才写回空闲。
+
+[共用测试装置](../../android-native/app/src/test/java/com/fitapp/nativeapp/update/InstallGuardFixture.kt)使用实际控制器、记录编解码器和放弃训练补传逻辑。设备接口、网络回执和时钟由测试控制。真实系统调用、原子写入、进程中断和厂商行为仍须单独验收。
+
+### 系统确认后的首次启动
+
+在 API 29 演练模拟器上，先记录升级前的应用 UID 和本次系统确认页对应的会话号。确认后按[只读核对步骤](../../scripts/native-release/device/README.md#等待应用内更新完成api-29)等同一会话明确成功，核实实装包后才打开应用。记录前台进程、安装记录和冷启动后的草稿。
+
+按 [R51-01](https://github.com/hhh666hhh666/fit-app/pull/51#issuecomment-8279064877) 保留[两次独立对照](https://github.com/hhh666hhh666/fit-app/pull/51)。使用相同的两版演练包，每组使用全新模拟器。在活动会话期间一读到新版和摘要就打开，系统随后以 `pkg removed` 结束进程。等原会话明确成功后再打开，约 10 秒后进程号未变，仍在前台。两组各测一次。过早启动只用于单独复现，不能据此判断厂商真机会有相同表现。
+
+### 其他验收
 
 使用[隔离演练入口](../../scripts/native-release/README.md)，同时验证客户端和后端对同一组签名向量的判定。用 `mvn -B -ntp -Dit.test=NativeUpdateIT verify` 在后端运行一次性数据库集成测试，另跑[迁移、权限和备份演练](../../scripts/native-release/db/README.md)。后端 CI 还执行[回执与同步故障注入](../../scripts/test-backup-receipts.sh)，覆盖查询报错、路径别名、回执撤回和归还失败、批量暂存后撤销、传输中断及原件隔离。在目录初检后插入同库和跨库复验，检查未决时不删旧件、不启动下一份上传，核清后可恢复轮换。另测网络等待时撤权，以及新回执发布失败后下一轮仍能保留并同步两份有效备份。原生工程分别执行 Debug、QA、Release 和 updateTest 单测，构建 Debug 设备测试、未签 Release 和两版演练包。用[可控安装器替身](../../android-native/app/src/test/java/com/fitapp/nativeapp/update/InstallSubmissionTest.kt)验证取消与提交的先后。记录 Lint 时区分构建类型、运行环境、报告时间、PR 提交与实际检出提交，保留分类计数，提交前的本地报告单独注明。先测[模拟器异签与同签覆盖](../../scripts/native-release/device/README.md)，再单独验证应用内安装来源授权、取消、回调中断、会话保护与业务数据。命令行覆盖不能替代系统确认流程。验收按 [RFC 0005 第 8、9 节](../rfc/0005-native-updates.md)逐项登记，缺少真机、独立生产控制或恢复证据时保持正式分发关闭。
