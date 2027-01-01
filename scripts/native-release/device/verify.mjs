@@ -6,15 +6,23 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { checkSample, debug, pkg, samples } from './samples.mjs'
+import { sessionComplete } from './session.mjs'
 
-function validate({ serial, avd }) {
+function validate({ serial, avd, session, uid, smoke, 'debug-signer': debugSigner }) {
   const port = /^emulator-(\d{4})$/.exec(serial)?.[1]
   assert(port >= 5554 && port <= 5682 && +port % 2 === 0, '只接受本机 Android 模拟器序列号')
   assert.match(avd, /^fit_update_drill_[A-Za-z0-9_-]{1,64}$/, '必须指定一次性演练 AVD 全名')
+  if (session !== undefined || uid !== undefined) {
+    assert(typeof session === 'string' && /^[1-9]\d{0,9}$/.test(session) && +session <= 2147483647,
+      '必须提供本次安装会话号 --session')
+    assert(typeof uid === 'string' && /^1\d{4}$/.test(uid), '必须提供升级前应用 UID --uid')
+    assert(smoke === undefined && debugSigner === undefined, '安装会话只读核对不能同时执行设备测试')
+  }
 }
 
-export async function verify({ serial, avd }, files, run, wait = delay, check = checkSample) {
-  validate({ serial, avd })
+export async function verify(options, files, run, wait = delay, check = checkSample) {
+  validate(options)
+  const { serial, avd, session } = options
   const call = (...args) => {
     const result = run(args)
     assert.equal(result.status, 0, 'ADB 调用失败 ' + args.slice(2, 4).join(' '))
@@ -46,6 +54,26 @@ export async function verify({ serial, avd }, files, run, wait = delay, check = 
     return api
   }
   const api = identity()
+  if (session !== undefined) {
+    assert.equal(api, 29, '安装会话只读核对仅支持 API 29 演练镜像')
+    assert(!files.debug && !files.test, '安装会话只读核对不能同时执行设备测试')
+    const complete = () => sessionComplete(shell('dumpsys', 'package', 'installs'), session, options.uid)
+    const deadline = performance.now() + 60000
+    let polls = 0
+    while (true) {
+      const done = complete()
+      polls++
+      assert(performance.now() < deadline && (done || polls < 120), '等待系统安装结果超时')
+      if (done) break
+      await wait(500)
+    }
+    check(files.next)
+    const uid = installed(files.next, 3)
+    assert.equal(uid, options.uid, '应用内升级后 UID 改变')
+    assert.equal(identity(), api)
+    assert(complete(), '核对实装包期间安装状态发生变化')
+    return { serial, avd, api, session, uid, upgraded: files.next.hash, polls }
+  }
   const packages = () => {
     const list = shell('pm', 'list', 'packages', '-u', '--user', '0').split('\n')
     assert(list.includes('package:android') && list.every(p => p.startsWith('package:')), '无法核对已装包')
@@ -120,7 +148,7 @@ export async function verify({ serial, avd }, files, run, wait = delay, check = 
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const { values } = parseArgs({ options: Object.fromEntries(
-    ['serial', 'avd', 'dir', 'signer', 'smoke', 'debug-signer'].map(k => [k, { type: 'string' }])) })
+    ['serial', 'avd', 'dir', 'signer', 'smoke', 'debug-signer', 'session', 'uid'].map(k => [k, { type: 'string' }])) })
   validate(values)
   const sdk = process.env.ANDROID_HOME
   const javaHome = process.env.JAVA_HOME
@@ -133,7 +161,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     const env = { ...process.env }
     for (const key of Object.keys(env)) if (/^(?:ADB_SERVER_SOCKET|ANDROID_ADB_SERVER_.+|ANDROID_SERIAL)$/i.test(key)) delete env[key]
     const result = await verify(values, files, args => spawnSync(adb, args,
-      { env, windowsHide: true, encoding: 'utf8', timeout: 120000, maxBuffer: 4 * 1024 * 1024 }))
+      { env, windowsHide: true, encoding: 'utf8', timeout: values.session ? 5000 : 120000, maxBuffer: 4 * 1024 * 1024 }))
     console.log(JSON.stringify({ ...result, signer: values.signer }))
   } finally {
     rmSync(temp, { recursive: true, force: true })

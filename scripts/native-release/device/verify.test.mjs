@@ -2,15 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { verify } from './verify.mjs'
 import { pkg } from './samples.mjs'
+import { sessionComplete } from './session.mjs'
 
 const options = { serial: 'emulator-5554', avd: 'fit_update_drill_api28' }
 const fixture = code => ({ path: code + '.apk', hash: String(code).repeat(64) })
 const files = { first: fixture(2), wrong: fixture('3-other'), next: fixture(3) }
 
 function simulate({ api = 28, avd = options.avd, existing = false, qemu = true, usb = false,
-  reconnect = false, wrong = 'UPDATE_INCOMPATIBLE', changeUid = false, smoke = false, tests = 3 } = {}) {
-  const writes = []
-  let code = 0, transport = 1
+  reconnect = false, wrong = 'UPDATE_INCOMPATIBLE', changeUid = false, smoke = false, tests = 3,
+  sessions, installedCode = 3, badHash = false } = {}) {
+  const writes = [], calls = []
+  let code = sessions ? installedCode : 0, transport = 1, polls = 0
   const component = pkg + '/com.fitapp.nativeapp.MainActivity'
   function run(args) {
     const ok = stdout => ({ status: 0, stdout, stderr: '' })
@@ -19,6 +21,15 @@ function simulate({ api = 28, avd = options.avd, existing = false, qemu = true, 
       ' device ' + (usb ? 'usb:1-1 ' : '') + 'transport_id:' + transport)
     if (command === 'emu avd name') return ok(avd + '\r\nOK\r\n')
     assert.deepEqual(args.slice(0, 2), ['-t', '1'])
+    if (sessions) {
+      assert.equal(args[2], 'shell')
+      assert(!['start', 'instrument'].includes(args[4]))
+      calls.push(args[3])
+      if (command === 'shell dumpsys package installs') {
+        if (reconnect) transport++
+        return ok(sessions[Math.min(polls++, sessions.length - 1)])
+      }
+    }
     if (args[2] === 'install') {
       writes.push(args.slice(3))
       if (args.at(-1) === '3-other.apk') {
@@ -29,7 +40,7 @@ function simulate({ api = 28, avd = options.avd, existing = false, qemu = true, 
       return ok('Performing Streamed Install\nSuccess\n')
     }
     assert.equal(args[2], 'shell')
-    if (args[3] === 'sha256sum') return ok(fixture(code).hash + '  base.apk')
+    if (args[3] === 'sha256sum') return ok(fixture(badHash ? 1 : code).hash + '  base.apk')
     if (args[4] === 'instrument') {
       assert.deepEqual(args[8].split(','), [
         'com.fitapp.nativeapp.update.InstallJournalDeviceTest',
@@ -55,8 +66,8 @@ function simulate({ api = 28, avd = options.avd, existing = false, qemu = true, 
     assert.notEqual(response, undefined, '未授权命令 ' + command)
     return ok(response)
   }
-  return { writes, verify: () => verify(options, smoke ? { ...files, debug: fixture('debug'), test: fixture('test') } : files,
-    run, async () => {}, () => {}) }
+  const samples = smoke ? { ...files, debug: fixture('debug'), test: fixture('test') } : files
+  return { writes, calls, verify: extra => verify({ ...options, ...extra }, samples, run, async () => {}, () => {}) }
 }
 
 test('显式要求模拟器序列号与演练 AVD，拒绝真机和保留数据', async () => {
@@ -68,6 +79,80 @@ test('显式要求模拟器序列号与演练 AVD，拒绝真机和保留数据'
   for (const bad of [{ avd: options.avd + '_other' }, { qemu: false }, { usb: true }, { existing: true }, { api: 25 }]) {
     const mock = simulate(bad)
     await assert.rejects(mock.verify())
+    assert.deepEqual(mock.writes, [])
+  }
+})
+
+const target = { session: '741', uid: '10043' }
+function dump(active = '', historical = '') {
+  return 'Active install sessions:\n' + active + '\nHistorical install sessions:\n' + historical
+}
+function entry(id = target.session, status = 1, name = pkg) {
+  return '  Session ' + id + ':\n      userId=0 mOriginalInstallerUid=10043 mInstallerPackageName=' + name +
+    ' mInstallerUid=10043\n      appPackageName=' + name + ' mCommitted=true mSealed=true mDestroyed=' +
+    (status !== 0) + ' mFinalStatus=' + status + '\n'
+}
+const pending = dump(entry('741', 0))
+const success = dump('', entry())
+
+test('应用内升级只有同一会话完成才能核对实装包，全程不启动或安装', async () => {
+  const mock = simulate({ api: 29, sessions: [pending, pending, success] })
+  const result = await mock.verify(target)
+  assert.deepEqual(result, { ...options, ...target, api: 29, polls: 3, upgraded: files.next.hash })
+  assert.deepEqual(mock.writes, [])
+  assert.deepEqual(mock.calls.filter(x => ['dumpsys', 'sha256sum'].includes(x)),
+    ['dumpsys', 'dumpsys', 'dumpsys', 'sha256sum', 'dumpsys', 'dumpsys'])
+  const other = entry('13', 0, pkg + '.other').replaceAll('10043', '10047')
+  assert(sessionComplete(dump(other, entry()), target.session, target.uid))
+  assert.equal(sessionComplete(pending + '\nLegacy install sessions:\n  {}', target.session, target.uid), false)
+  const wrapped = success.replaceAll(pkg, 'com.fitapp.native\n  app.updateTest').replace('mFinalStatus', 'mFinalSt\n  atus')
+  assert(sessionComplete(wrapped, target.session, target.uid))
+  assert.equal(sessionComplete(dump(entry()), target.session, target.uid), false)
+})
+
+test('安装结果缺失、失败、重复或归属不明时停止', () => {
+  const other = entry('13', 0, pkg + '.other').replaceAll('10043', '10047')
+  for (const bad of [
+    dump(other.replace('mInstallerUid=10047', ''), entry()),
+    dump(other.replace('mOriginalInstallerUid=10047', 'mOriginalInstallerUid=10047 mOriginalInstallerUid=10043'), entry()),
+    '', dump(), dump('', entry('741', -115)), dump('', entry('7410')), dump(entry('12', 0), entry()),
+    dump(entry('741', 0), entry()), dump('', entry() + entry()), dump('', entry('741', 1, pkg + '.other')),
+    dump(entry('13', 0, pkg + '.other'), entry()), dump(entry('13', 0, 'null').replaceAll('10043', '0'), entry()),
+    success.replace('userId=0', 'userId=1'), success.replace('10043', '10044'),
+    success.replace('mInstallerUid=10043', 'mInstallerUid=10044'),
+    success.replace('mInstallerPackageName=' + pkg, 'mInstallerPackageName=null'),
+    success.replace('appPackageName=' + pkg, 'appPackageName=' + pkg + '.other'),
+    success.replace('mCommitted=true', 'mCommitted=false'), success.replace('mSealed=true', 'mSealed=false'),
+    success.replace('mDestroyed=true', 'mDestroyed=false'), success.replace('mFinalStatus=1', 'mFinalStatus=10'),
+    success + ' mFinalStatus=1'
+  ]) assert.throws(() => sessionComplete(bad, target.session, target.uid))
+})
+
+test('同包的其他历史成功不能覆盖本次等待、取消或消失', async () => {
+  const previous = entry('740')
+  const busy = dump(entry('741', 0), previous)
+  const cancelled = dump('', previous + entry('741', -115))
+  const missing = dump('', previous)
+  assert.equal(sessionComplete(busy, target.session, target.uid), false)
+  for (const last of [cancelled, missing]) {
+    const mock = simulate({ api: 29, sessions: [busy, last] })
+    await assert.rejects(mock.verify(target), /未确认本次安装成功|未找到本次安装会话/)
+    assert(!mock.calls.includes('sha256sum'))
+  }
+  const done = dump('', previous + entry())
+  await assert.rejects(simulate({ api: 29, sessions: [done, missing] }).verify(target), /未找到本次安装会话/)
+})
+
+test('只读核对拒绝残缺参数、超时、实装信息不符和核对期间连接或会话变化', async () => {
+  for (const bad of [{ session: '741' }, { uid: '10043' }, { ...target, session: '0' },
+    { ...target, session: '2147483648' }, { ...target, uid: '0' }, { ...target, smoke: 'dir' }]) {
+    await assert.rejects(verify({ ...options, ...bad }, files, () => assert.fail('不应访问设备')), /必须提供|只读核对/)
+  }
+  await assert.rejects(simulate({ api: 29, sessions: [pending] }).verify(target), /超时/)
+  for (const bad of [{ api: 28 }, { reconnect: true }, { installedCode: 2 }, { badHash: true },
+    { changeUid: true }, { sessions: [success, pending] }, { sessions: [success, dump(entry('774', 0), entry())] }]) {
+    const mock = simulate({ api: 29, sessions: [success], ...bad })
+    await assert.rejects(mock.verify(target))
     assert.deepEqual(mock.writes, [])
   }
 })

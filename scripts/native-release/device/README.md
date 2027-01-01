@@ -17,6 +17,22 @@ node scripts/native-release/device/verify.mjs --serial emulator-5554 --avd fit_u
 
 在 API 28 和 29 上分别运行带 `--smoke` 的演练。第三项将实装 APK 复制到应用私有缓存，用更新器的归档读取逻辑核对其当前签名。两档系统解析归档时需要同时传入两种签名标志，验证仍只采用 `SigningInfo.apkContentsSigners`。若归档读不到证书，即使 ADB 安装成功也要停止验收。
 
+## 等待应用内更新完成（API 29）
+
+在另行准备的一次性 Android 10 模拟器上，从应用内下载 0.1.3 并通过系统安装器确认时使用。原来的 ADB 覆盖安装仍以 `adb install` 返回成功为准。应用内更新时，系统可能已报告新版版本号和 APK 摘要，但尚未完成替换，过早打开的进程可能被系统终止。
+
+1. 首装本轮 0.1.2 后、升级前，从演练包的 `dumpsys package com.fitapp.nativeapp.updateTest` 记录应用 UID。在系统确认页核对本次应用安装记录与系统活动会话的编号一致，保留该编号。只使用本轮模拟器和演练材料。
+2. 在系统页确认更新后，用下列命令只读核对。将两个新增参数分别换成这次的会话号和原 UID，不能与 `--smoke` 或 `--debug-signer` 混用。
+
+```sh
+node scripts/native-release/device/verify.mjs --serial emulator-5554 --avd fit_update_drill_api29 \
+  --dir "<样本目录>" --signer "<演练证书 SHA-256>" --session "<会话号>" --uid "<原 UID>"
+```
+
+3. 只在命令成功后打开应用，继续核对冷启动和业务数据。脚本复用样本签验与设备身份检查，等待指定会话进入成功的历史记录，核对实装 APK 摘要、版本、UID 后复查会话。结果中的 `polls` 为等到成功历史记录时的查询次数。此模式不安装、不启动应用、不代为确认或授权。
+
+只读模式依赖 API 29 演练镜像的 `dumpsys package installs` 格式。轮询限 60 秒或 120 次，先到即停。设备重连、归属不明、同包并发会话、目标缺失、安装失败、结果冲突和超时均停止，保留现场核实。不要只凭等待时长或版本号判定升级成功。
+
 ## 仍须独立验证
 
 ADB 覆盖和 UID 保持只能证明安装路径及应用身份连续。业务数据、系统确认、撤权和进程中断需按 [RFC 0005 第 8.1 节及 V08–V10](../../../docs/rfc/0005-native-updates.md#81-设备与阶段证据) 另测。默认样本的服务名不可访问，无法直接做应用内更新。
