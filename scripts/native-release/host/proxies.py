@@ -14,7 +14,10 @@ _BACKENDS = {
 
 # 使用原始 URI，拒绝查询串、转义和路径归一化后才命中的请求。
 # $server_name 取自当前监听端的固定配置，不能用客户端传来的 $host 代替。
-_HTTP = """worker_processes 1;
+# The handler must be PID 1. A supervisor could silently replace a worker without
+# changing its own PID or the listening sockets, preserving stale authorizations.
+_HTTP = """master_process off;
+worker_processes 1;
 pid /tmp/nginx.pid;
 error_log /dev/null;
 events { worker_connections 256; }

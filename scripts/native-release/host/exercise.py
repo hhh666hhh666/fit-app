@@ -63,6 +63,13 @@ def register(process, directory, routes):
     check(all(process.endpoints.values()) and len(set(process.endpoints.values())) == len(paths), "接口身份")
 
 
+def single_handler(process):
+    # Check the real process tree after nginx bound all endpoints, not only the config.
+    rows = docker("top", process.ident, "-eo", "pid,comm").splitlines()
+    check(len(rows) == 2 and rows[1].split() == [str(process.pid), "nginx"] and process.alive(),
+          "代理必须由登记的唯一进程处理请求")
+
+
 def proxy(cleanup, root, edge):
     name = "edge" if edge else "inner"
     config = root / (name + ".conf")
@@ -80,6 +87,7 @@ def proxy(cleanup, root, edge):
     process = Container(cleanup, NGINX, ["nginx", "-g", "daemon off;"],
                         [*links, (config, "/etc/nginx/nginx.conf"), (directory, "/" + name, True)])
     register(process, directory, ("prepare", "check", "r1", "r2", "balance"))
+    single_handler(process)
     return process
 
 
@@ -452,12 +460,20 @@ def restart_checks(lab, token):
     for event in ("expiry", "receiver", "edge", "inner", "reader", "terminal"):
         lab.allow(role, "r1", seconds=2 if event == "expiry" else 300)
         lab.download(token, "B")
+        before = lab.main.ask("state")
         gate = lab.gates[role]
         if event == "expiry":
             wait_for(lambda: gate.lease is None, "绑定未按时到期")
         elif event in ("edge", "inner"):
-            getattr(lab, event).destroy()
-            wait_for(lambda: gate.lease is None, "代理重启未撤权")
+            handler = getattr(lab, event)
+            single_handler(handler)
+            check(gate.lease is not None and gate.current, "代理故障前须有有效连接")
+            # Interrupt the actual request handler. Never revoke on its behalf.
+            docker("kill", "--signal=KILL", handler.ident)
+            wait_for(lambda: not handler.alive() and gate.lease is None, "代理退出未撤权")
+            lab.disconnected(role, path, token, reuse=True)
+            lab.disconnected(role, path, token)
+            handler.destroy()
             setattr(lab, event, proxy(lab.cleanup, lab.root, event == "edge"))
         elif event == "terminal":
             lab.clients[role].destroy()
@@ -480,9 +496,11 @@ def restart_checks(lab, token):
                 replacement = Ingress(lab.cleanup, lab.root, role, lab.data)
                 replacement.register(lab.clients[role])
                 lab.gates[role] = replacement
-        if event != "terminal":
+        if event not in ("terminal", "edge", "inner"):
             lab.disconnected(role, path, token, reuse=True)
         lab.disconnected(role, path, token)
+        after = lab.main.ask("state")
+        check(all(after[k] == before[k] for k in ("accepts", "counts")), "重核前请求到达后端")
         lab.revoke(role)
         print("H04 重核前保持关闭", event, flush=True)
     lab.allow(role, "balance")
