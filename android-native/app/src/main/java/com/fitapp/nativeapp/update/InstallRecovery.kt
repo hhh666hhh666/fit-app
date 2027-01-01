@@ -12,7 +12,57 @@ internal data class SessionSnapshot(
     val byId: OwnedSession?,
     val installed: InstalledApk?,
     val trustedSource: Boolean,
-)
+) {
+    fun conflicts(record: InstallRecord?, terminalFailure: Boolean): Boolean {
+        if (listConflict(record, all, terminalFailure)) return true
+        if (record?.task?.installerId == null) return false
+        val session = all.singleOrNull()
+        // Android may remove a successfully abandoned session between the two reads.
+        return session != byId && !(byId == null && session?.retiring(record, terminalFailure) == true)
+    }
+
+    companion object {
+        // A later Binder failure must never erase a contradiction already observed
+        // in the list. Only a compatible list can proceed to the by-ID lookup.
+        fun read(
+            record: InstallRecord?,
+            terminalFailure: Boolean,
+            all: List<OwnedSession>,
+            lookup: (Int) -> OwnedSession?,
+        ): SessionSnapshot {
+            val id = record?.task?.installerId
+            val byId = if (id != null && !listConflict(record, all, terminalFailure)) lookup(id) else null
+            return SessionSnapshot(all, byId, null, false)
+        }
+
+        private fun listConflict(record: InstallRecord?, all: List<OwnedSession>, terminalFailure: Boolean): Boolean {
+            val session = all.singleOrNull() ?: return all.isNotEmpty()
+            val id = record?.task?.installerId
+            if (record?.stage == InstallStage.IDLE || !session.owned || id != null && session.id != id) return true
+            return record?.stage == InstallStage.PREPARING &&
+                (session.committed == true || session.sealed && !session.retiring(record, terminalFailure))
+        }
+
+        // During PREPARING only a successful abandon can set terminalFailure.
+        private fun OwnedSession.retiring(record: InstallRecord, terminalFailure: Boolean): Boolean =
+            terminalFailure && record.stage == InstallStage.PREPARING && id == record.task?.installerId &&
+                owned && sealed && committed == false
+    }
+}
+
+internal enum class AbandonResult { ABANDONED, RECHECK, CONFLICT }
+
+internal fun SessionSnapshot.abandonIfUnchanged(
+    record: InstallRecord,
+    expected: OwnedSession,
+    abandon: (Int) -> Unit,
+): AbandonResult {
+    if (conflicts(record, terminalFailure = false)) return AbandonResult.CONFLICT
+    if (!expected.owned || record.task?.installerId != expected.id ||
+        all.singleOrNull() != expected || byId != expected) return AbandonResult.RECHECK
+    abandon(expected.id)
+    return AbandonResult.ABANDONED
+}
 
 internal enum class InstallDecision { IDLE, WAIT, CONFLICT, ABANDON, SAMPLE_AGAIN, FINISH }
 
@@ -60,23 +110,9 @@ internal class InstallRecovery {
     ): InstallDecision {
         if (snapshot == null) return interrupt(InstallDecision.WAIT)
         val task = record?.task
-        val id = task?.installerId
+        if (snapshot.conflicts(record, terminalFailure)) return interrupt(InstallDecision.CONFLICT)
         val session = snapshot.all.singleOrNull()
-        // Abandon seals the session before Android removes it. During PREPARING only
-        // a successful abandon can set terminalFailure. The list is read before the
-        // ID lookup, so this exact, uncommitted session may vanish between the two.
-        if (terminalFailure && record?.stage == InstallStage.PREPARING &&
-            session != null && session.id == id && session.owned && session.sealed &&
-            session.committed == false && (snapshot.byId == null || snapshot.byId == session)) {
-            return interrupt(InstallDecision.WAIT)
-        }
-        if (snapshot.all.size > 1 || session?.owned == false ||
-            (id != null && (session != snapshot.byId || session != null && id != session.id))) {
-            return interrupt(InstallDecision.CONFLICT)
-        }
         if (session != null) {
-            if (record?.stage == InstallStage.PREPARING && (session.sealed || session.committed == true))
-                return interrupt(InstallDecision.CONFLICT)
             if (terminalFailure) return interrupt(InstallDecision.WAIT)
             val action = when (record?.stage) {
                 InstallStage.PREPARING -> InstallDecision.ABANDON

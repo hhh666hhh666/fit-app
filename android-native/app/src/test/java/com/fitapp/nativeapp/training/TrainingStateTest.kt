@@ -1,11 +1,50 @@
 package com.fitapp.nativeapp
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
 class TrainingStateTest {
     private val old = Workout("力量", 100L, listOf(Move(11, "深蹲", "leg", sets = listOf(Lift("30","8")))))
     private val completed = old.complete(0, 1100L)
+
+    @Test fun confirmedTrashCanBeDequeuedAfterProtectionWithoutAnotherPost() = runBlocking {
+        val first = json("abandonedAt" to 2100L, "session" to completed.snapshot())
+        val other = json("abandonedAt" to 2200L, "session" to completed.snapshot())
+        val queue = TrainingState(abandoned = listOf(first, other))
+        val upload = AbandonedWorkoutUpload()
+        var calls = 0
+        upload.send(first) { calls++ }
+        // A successful response arrived while a local write was forbidden.
+        val resumed = TrainingState.decode(queue.encode())
+        upload.send(resumed.abandoned.first()) { calls++ }
+        assertEquals(1, calls)
+        val updated = upload.removeAccepted(resumed)
+        assertEquals(1, updated.abandoned.size)
+        assertEquals(2200L, updated.abandoned.single().getLong("abandonedAt"))
+        assertEquals(2, queue.abandoned.size)
+        upload.clear()
+        assertSame(resumed, upload.removeAccepted(resumed))
+    }
+
+    @Test fun differentHeadLoginOrFailedPostCannotUseAnOldReceipt() = runBlocking {
+        val first = json("abandonedAt" to 2100L, "session" to completed.snapshot())
+        val changed = json("abandonedAt" to 2100L, "session" to old.snapshot())
+        val queue = TrainingState(abandoned = listOf(first))
+        val reordered = queue.copy(abandoned = listOf(changed, first))
+        val upload = AbandonedWorkoutUpload()
+        upload.send(first) {}
+        assertSame(reordered, upload.removeAccepted(reordered))
+        assertSame(queue, AbandonedWorkoutUpload().removeAccepted(queue))
+        val failed = runCatching { upload.send(changed) { throw java.io.IOException() } }
+        assertTrue(failed.isFailure)
+        assertSame(reordered, upload.removeAccepted(reordered))
+        assertSame(queue, upload.removeAccepted(queue))
+        var calls = 0
+        upload.send(changed) { calls++ }
+        assertEquals(1, calls)
+        assertSame(first, upload.removeAccepted(reordered).abandoned.single())
+    }
 
     @Test fun restoreNeverOverwritesAnExistingWorkoutAndDeduplicatesLostAcknowledgements() {
         val raw = json("abandonedAt" to 2100L, "session" to completed.snapshot())

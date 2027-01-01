@@ -108,21 +108,53 @@ suspend fun restoreTraining(app: FitApp, raw: Obj) {
     }
 }
 
+// A successful response can arrive while installation recovery forbids the local
+// dequeue. Keep only the acknowledged payload digest for this login. After process
+// loss the original queue and the server's startedAt deduplication still apply.
+internal class AbandonedWorkoutUpload {
+    private var accepted: String? = null
+
+    suspend fun send(first: Obj, post: suspend (Obj) -> Unit) {
+        first.obj("session").getLong("startedAt")
+        val key = fingerprint(first.toString())
+        if (key == accepted) return
+        accepted = null
+        post(first)
+        accepted = key
+    }
+
+    fun removeAccepted(state: TrainingState): TrainingState {
+        val head = state.abandoned.firstOrNull() ?: return state
+        if (fingerprint(head.toString()) != accepted) return state
+        return state.copy(abandoned = state.abandoned.drop(1))
+    }
+
+    fun clear() { accepted = null }
+}
+
 suspend fun flushWorkouts(app: FitApp) = uploadingTrash.withLock {
-    while (true) {
-        val first = app.readWorkout().abandoned.firstOrNull() ?: break
-        val start = first.obj("session").getLong("startedAt")
+    val upload = app.trashUpload
+    while (!app.installGuard.blocked) {
+        val first = app.readWorkout().abandoned.firstOrNull()
+        if (app.trashUpload !== upload || app.installGuard.blocked) break
+        if (first == null) {
+            upload.clear()
+            break
+        }
         try {
-            app.post("/trash/sessions", first)
+            upload.send(first) { app.post("/trash/sessions", it) }
         } catch (c: CancellationException) {
             throw c
         } catch (_: Exception) {
             // 只有此接口按开始时间去重。保留原对象，联网后再补传。
             break
         }
+        if (app.trashUpload !== upload || app.installGuard.blocked) break
         app.changeTraining { state ->
-            state.copy(abandoned = state.abandoned.filterNot { it.obj("session").optLong("startedAt") == start })
+            if (app.trashUpload !== upload) throw CancellationException()
+            upload.removeAccepted(state)
         }
+        upload.clear()
     }
 }
 

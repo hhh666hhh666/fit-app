@@ -92,6 +92,51 @@ class InstallRecoveryTest {
         }
     }
 
+    @Test fun decisiveListEvidenceSurvivesAnUnavailableIdLookup() {
+        val committed = sealed.copy(committed = true)
+        for (all in listOf(
+            listOf(committed), listOf(open.copy(committed = true)),
+            listOf(open, open.copy(id = 92)), listOf(open.copy(owned = false)),
+            listOf(open.copy(id = 92)), listOf(sealed),
+        )) {
+            for (abandoned in listOf(false, true)) {
+                val snapshot = SessionSnapshot.read(copying, abandoned, all) {
+                    error("conflict must be handled before any further Binder call")
+                }
+                assertEquals(CONFLICT, recovery.decide(copying, snapshot, 1, terminalFailure = abandoned))
+                assertEquals(AbandonResult.CONFLICT, snapshot.abandonIfUnchanged(copying, open) {
+                    error("must not abandon a conflicting session")
+                })
+            }
+        }
+    }
+
+    @Test fun failedIdReadIsNeitherConfirmedAbsenceNorConflictingEvidence() {
+        for (all in listOf(emptyList(), listOf(open), listOf(sealed.copy(committed = false)))) {
+            val failure = runCatching {
+                SessionSnapshot.read(copying, true, all) { throw IllegalStateException("lookup unavailable") }
+            }
+            assertTrue(failure.isFailure)
+            assertEquals(WAIT, recovery.decide(copying, failure.getOrNull(), 0, terminalFailure = true))
+            assertFalse(protectsWrites(copying))
+        }
+        val gone = SessionSnapshot.read(copying, true, emptyList()) { null }
+        assertEquals(WAIT, recovery.decide(copying, gone, 1, terminalFailure = true))
+        assertEquals(FINISH, recovery.decide(copying, gone.copy(installed = original), 2, terminalFailure = true))
+    }
+
+    @Test fun abandonRevalidatesBothSourcesAndDoesNotTreatDisappearanceAsSuccess() {
+        val calls = mutableListOf<Int>()
+        fun abandon(snapshot: SessionSnapshot) = snapshot.abandonIfUnchanged(copying, open) { calls.add(it) }
+        val changed = SessionSnapshot.read(copying, false, listOf(open)) { sealed.copy(committed = true) }
+        assertEquals(AbandonResult.CONFLICT, abandon(changed))
+        assertEquals(AbandonResult.CONFLICT, abandon(writing.copy(byId = null)))
+        assertEquals(AbandonResult.RECHECK, abandon(empty))
+        assertTrue(calls.isEmpty())
+        assertEquals(AbandonResult.ABANDONED, abandon(writing))
+        assertEquals(listOf(open.id), calls)
+    }
+
     @Test fun abandonmentDoesNotExcuseUnverifiedOrConflictingSystemEvidence() {
         val removed = sealed.copy(committed = false)
         fun single(s: OwnedSession) = waiting.copy(all = listOf(s), byId = s)

@@ -79,6 +79,8 @@ class FitApp(val context:Context) {
         private set
     internal var foodUpdates = FoodUpdates(::get, ::put)
         private set
+    internal var trashUpload = AbandonedWorkoutUpload()
+        private set
     private val prefs=mutableStateMapOf<String,String>()
     private val writes=Mutex()
     internal var busy by mutableIntStateOf(0)
@@ -165,6 +167,7 @@ class FitApp(val context:Context) {
         clearDiaryMemory()
         bodyUpdates = BodyRecordUpdates()
         foodUpdates = FoodUpdates(::get, ::put)
+        trashUpload = AbandonedWorkoutUpload()
         sheetHosts.clear()
         uploads.clear()
         crops.clear()
