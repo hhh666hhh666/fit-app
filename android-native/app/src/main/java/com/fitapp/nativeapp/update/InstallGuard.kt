@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.getValue
@@ -192,8 +193,13 @@ internal class InstallGuard(private val context: Context) {
                 }
                 if (bounded { installer.abandon(session) } != null) {
                     terminalFailure = true
-                    // An accepted abandonment is insufficient until a fresh query confirms absence.
-                    requests.trySend(Unit)
+                    // API 26–28 cannot distinguish a retiring sealed session from a
+                    // committed one. Let the regular foreground poll check cleanup
+                    // instead of racing Android's asynchronous removal. No timeout
+                    // counts as evidence of absence.
+                    if (current?.stage != InstallStage.PREPARING || Build.VERSION.SDK_INT >= 29) {
+                        requests.trySend(Unit)
+                    }
                 }
             }
             InstallDecision.FINISH -> finish(current, requireNotNull(snapshot?.installed) == current?.task?.previous)

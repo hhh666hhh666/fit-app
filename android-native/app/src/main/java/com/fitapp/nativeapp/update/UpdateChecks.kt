@@ -28,8 +28,12 @@ internal class ForegroundReplay {
 /** FitApp preferences already include the service and account. Final install checks never use this gate. */
 internal class UpdateChecks(
     private val read: (String) -> String,
-    private val save: (String, String) -> Unit
+    private val save: (String, String) -> Unit,
+    trustEpoch: Int,
 ) {
+    // Preserve existing prompts in epoch 1. After a trust repair an old, anomalous
+    // version code must not suppress the next verified offer. Request limits still apply.
+    private val shownKey = if (trustEpoch == 1) SHOWN else "$SHOWN.$trustEpoch"
     class Request(val epoch: Int, var manual: Boolean)
 
     private var active: Request? = null
@@ -60,9 +64,9 @@ internal class UpdateChecks(
     fun cancel() { active = null }
 
     // A renewal changes the sequence and expiry but never the version code.
-    fun unseen(code: Long) = code > (read(SHOWN).toLongOrNull() ?: 0)
+    fun unseen(code: Long) = code > (read(shownKey).toLongOrNull() ?: 0)
 
     fun shown(code: Long) {
-        if (unseen(code)) save(SHOWN, code.toString())
+        if (unseen(code)) save(shownKey, code.toString())
     }
 }

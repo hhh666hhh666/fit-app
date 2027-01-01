@@ -79,6 +79,38 @@ class InstallRecoveryTest {
         assertEquals(FINISH, recovery.decide(presented, empty, 920000, terminalFailure = true))
     }
 
+    @Test fun aSuccessfullyAbandonedUncommittedSessionCanDisappearBetweenQueries() {
+        val removed = sealed.copy(committed = false)
+        for (byId in listOf(removed, null)) {
+            val retiring = waiting.copy(all = listOf(removed), byId = byId)
+            assertEquals(CONFLICT, recovery.decide(copying, retiring, 0))
+            assertEquals(WAIT, recovery.decide(copying, retiring, 1, terminalFailure = true))
+            assertEquals(WAIT, recovery.decide(copying, retiring, 31_000, terminalFailure = true))
+            assertEquals(WAIT, recovery.decide(copying, null, 32_000, terminalFailure = true))
+            assertEquals(WAIT, recovery.decide(copying, empty.copy(installed = null), 33_000, terminalFailure = true))
+            assertEquals(FINISH, recovery.decide(copying, empty, 34_000, terminalFailure = true))
+        }
+    }
+
+    @Test fun abandonmentDoesNotExcuseUnverifiedOrConflictingSystemEvidence() {
+        val removed = sealed.copy(committed = false)
+        fun single(s: OwnedSession) = waiting.copy(all = listOf(s), byId = s)
+        for (unexpected in listOf(
+            single(sealed), single(sealed.copy(committed = true)), single(open.copy(committed = true)),
+            single(removed.copy(owned = false)), single(removed.copy(id = 90)),
+            single(removed).copy(all = listOf(removed, open.copy(id = 90))),
+            single(removed).copy(byId = open), single(removed).copy(byId = removed.copy(committed = true)),
+            single(removed).copy(all = emptyList()), writing.copy(byId = null),
+        )) {
+            assertEquals(CONFLICT, recovery.decide(copying, unexpected, 1, terminalFailure = true))
+        }
+        assertEquals(CONFLICT, recovery.decide(unrecordedId, single(removed), 1, terminalFailure = true))
+        for (record in listOf(submitting, presented)) {
+            assertEquals(CONFLICT, recovery.decide(record, single(removed).copy(byId = null), 1, terminalFailure = true))
+            assertTrue(protectsWrites(record))
+        }
+    }
+
     @Test fun bothQueriesAndStableIdentityAreRequiredAfterProcessLoss() {
         assertEquals(WAIT, recovery.decide(submitting, empty, 10, restarted = false))
         assertEquals(WAIT, recovery.decide(submitting, empty, 3010, restarted = false))

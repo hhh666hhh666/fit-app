@@ -34,6 +34,7 @@ internal class AndroidInstaller(private val app: Context) {
         sessionId,
         installerPackageName == app.packageName && appPackageName == app.packageName,
         isSealed,
+        if (Build.VERSION.SDK_INT >= 29) isCommitted else null,
     )
 
     fun snapshot(record: InstallRecord?): SessionSnapshot {

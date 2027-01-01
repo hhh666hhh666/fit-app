@@ -38,7 +38,7 @@ internal class UpdateCoordinator(
         if (startup.await().isFailure) client.cleanup()
         cleanup = null
     }
-    private val checks = UpdateChecks({ app.pref(it) }, app::setPref)
+    private val checks = UpdateChecks({ app.pref(it) }, app::setPref, BuildConfig.UPDATE_TRUST_EPOCH)
     private var generation = 0L
     private var foregroundVisit = 0L
     private var activity by mutableStateOf<Activity?>(null)

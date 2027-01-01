@@ -1,6 +1,11 @@
 package com.fitapp.nativeapp.update
 
-internal data class OwnedSession(val id: Int, val owned: Boolean, val sealed: Boolean)
+internal data class OwnedSession(
+    val id: Int,
+    val owned: Boolean,
+    val sealed: Boolean,
+    val committed: Boolean? = null, // Not exposed on API 26–28.
+)
 
 internal data class SessionSnapshot(
     val all: List<OwnedSession>,
@@ -57,12 +62,21 @@ internal class InstallRecovery {
         val task = record?.task
         val id = task?.installerId
         val session = snapshot.all.singleOrNull()
+        // Abandon seals the session before Android removes it. During PREPARING only
+        // a successful abandon can set terminalFailure. The list is read before the
+        // ID lookup, so this exact, uncommitted session may vanish between the two.
+        if (terminalFailure && record?.stage == InstallStage.PREPARING &&
+            session != null && session.id == id && session.owned && session.sealed &&
+            session.committed == false && (snapshot.byId == null || snapshot.byId == session)) {
+            return interrupt(InstallDecision.WAIT)
+        }
         if (snapshot.all.size > 1 || session?.owned == false ||
             (id != null && (session != snapshot.byId || session != null && id != session.id))) {
             return interrupt(InstallDecision.CONFLICT)
         }
         if (session != null) {
-            if (record?.stage == InstallStage.PREPARING && session.sealed) return interrupt(InstallDecision.CONFLICT)
+            if (record?.stage == InstallStage.PREPARING && (session.sealed || session.committed == true))
+                return interrupt(InstallDecision.CONFLICT)
             if (terminalFailure) return interrupt(InstallDecision.WAIT)
             val action = when (record?.stage) {
                 InstallStage.PREPARING -> InstallDecision.ABANDON

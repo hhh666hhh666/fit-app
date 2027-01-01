@@ -33,11 +33,30 @@ class UpdateChecksTest {
 
     private val entries = mutableMapOf<String, String>()
     private var owner = "https://first/100"
-    private fun store() = UpdateChecks({ entries["$owner/$it"].orEmpty() }, { key, value ->
+    private fun store(trustEpoch: Int = 1) = UpdateChecks({ entries["$owner/$it"].orEmpty() }, { key, value ->
         entries["$owner/$key"] = value
-    })
+    }, trustEpoch)
     private val checks = store()
     private val now = 1_800_000_000_000L
+
+    @Test fun repairIsolatesAnomalousPromptCodeWithoutResettingAccountThrottle() {
+        entries["$owner/native.updates.shown"] = "2100000000"
+        assertFalse(store().unseen(5))
+        val success = requireNotNull(checks.begin(1, false, now))
+        assertTrue(checks.finish(success, 1, true, now))
+
+        val repaired = store(2)
+        assertNull(repaired.begin(1, false, now + DAY_MS - 1))
+        assertNotNull(repaired.begin(1, false, now + DAY_MS))
+        assertTrue(repaired.unseen(5))
+        repaired.shown(5)
+        assertFalse(store(2).unseen(5))
+        assertTrue(store(2).unseen(6))
+        assertFalse(store().unseen(6))
+        assertTrue(store(3).unseen(5))
+        owner = "https://first/101"
+        assertTrue(store(2).unseen(5))
+    }
 
     @Test fun successAndFailureWindowsSurviveRestartAndDoNotBlockManualCheck() {
         val automatic = requireNotNull(checks.begin(1, false, now))
