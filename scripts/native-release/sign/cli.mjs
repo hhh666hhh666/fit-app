@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { readFile, saveNew } from './io.mjs'
 import { parseJson, requireThat, seconds, sha256, stringify } from './json.mjs'
 import { challengeKey, initKey, keyPin, loadKey, readPass, restoreKey } from './keys.mjs'
-import { initLedger, readLedger, renewManifest, signBuild } from './offline.mjs'
-import { parsePin, signBuildApproval, verifyReceipt } from './protocol.mjs'
+import { initLedger, readLedger, renewManifest, signBuild, verifyOrdinaryReceipt } from './offline.mjs'
+import { parsePin, signBuildApproval } from './protocol.mjs'
 
 const config = path => parseJson(readFile(path))
 const passwords = []
@@ -31,7 +31,7 @@ function buildRequest({ trust, ledger }, mode, receipt, seq, role, path) {
   const sequence = BigInt(seq)
   requireThat(sequence <= 9223372036854775807n && sequence > (previous?.sequence ?? 0n), '序号不递增或越界')
   const { sourceCommit, applicationId, apiOrigin, versionName, versionCode, signerSha256,
-    trustEpoch, taskId, approvalId } = verifyReceipt(receipt, trust)
+    trustEpoch, taskId, approvalId } = verifyOrdinaryReceipt(receipt, trust)
   const issuedAt = seconds()
   const request = {
     schema: 1, keyId: parsePin(trust.signingApprovalKey).id, action: mode, environment: 'isolated',

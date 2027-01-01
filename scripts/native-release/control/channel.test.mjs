@@ -8,6 +8,7 @@ import {
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { recipeDigest, repairRecipeDigest } from '../build/recipe.mjs'
 import { signApproval, signCandidate, signManifest, signReceipt, verifyApproval } from '../sign/protocol.mjs'
 import { initKey } from '../sign/keys.mjs'
 import { parseJson, seconds, sha256, stringify } from '../sign/json.mjs'
@@ -72,18 +73,22 @@ function fixture(t) {
     apply('audience', write([id(), id()]))
     apply('resume-empty')
   }
-  function bundle(seq, version, { from, apk = 'test' + version, otherKey = false, changes = {} } = {}) {
+  function bundle(seq, version, { from, apk = 'test' + version, otherKey = false, changes = {},
+    versionName = '1.0.' + version, recipe = () => recipeDigest } = {}) {
     const result = mkdtempSync(join(dir, 'bundle-'))
     const build = {
       ...origin, schema: 1, sourceCommit: sha256('code' + version).slice(0, 40), minSdk: 26,
-      versionName: '1.0.' + version, versionCode: version, notes: '测试 ' + version,
+      versionName, versionCode: version, notes: '测试 ' + version,
     }
     const keyId = otherKey ? 'backup' : 'manifest'
     const key = otherKey ? backup.privateKey : manifest.privateKey
-    const source = from ? readFileSync(join(from, 'receipt.json'), 'utf8') : signReceipt({
+    const payload = {
       ...build, keyId: 'receipt', issuedAt: time, taskId: id(), approvalId: id(), ciRun: '123',
-      sourceSha256: sha256('src'), recipeSha256: sha256('recipe'), environmentSha256: sha256('env'),
+      sourceSha256: sha256('src'), environmentSha256: sha256('env'),
       dependenciesSha256: sha256('deps'), unsignedBytes: 10, unsignedSha256: sha256('unsigned'),
+    }
+    const source = from ? readFileSync(join(from, 'receipt.json'), 'utf8') : signReceipt({
+      ...payload, recipeSha256: recipe(payload),
     }, receipt.privateKey, time)
     const { taskId } = parseJson(Buffer.from(parseJson(source).payload, 'base64url'))
     const raw = signManifest({
@@ -148,6 +153,21 @@ test('独立批准、准确范围、一致前任和十分钟有效期', t => {
   run('cancel')
   assert.equal(run('inspect').current, null)
   assert.throws(() => run('submit', stale))
+})
+
+test('普通通道在暂存前拒绝已签的专用配方与任意配方，即使候选绑定有效', t => {
+  const { open, run, bundle, config, vault } = fixture(t)
+  open()
+  const repair = { role: 'A', roundId: id(), planSha256: null }
+  const versionName = '0.1.2'
+  const before = readdirSync(vault).sort()
+  for (const recipe of [p => repairRecipeDigest(p, config.trust, repair), () => sha256('unknown')]) {
+    const path = bundle(20, 2, { recipe, versionName })
+    assert.throws(() => run('stage', path), /普通构建配方/)
+    assert.equal(run('inspect').highestSequence, 0n)
+    assert.deepEqual(readdirSync(vault).sort(), before)
+  }
+  run('stage', bundle(20, 2, { versionName }))
 })
 
 test('拒绝链接、额外交接文件、换包、验签失败和已拒发成品', t => {

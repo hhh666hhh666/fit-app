@@ -6,10 +6,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.IOException
-import java.security.KeyPairGenerator
-import java.security.spec.ECGenParameterSpec
-import java.util.Base64
 
 class UpdateTrustTest {
     @get:Rule val folder = TemporaryFolder()
@@ -17,24 +13,7 @@ class UpdateTrustTest {
     private val policy = SignedVectors.policy()
     private val first = SignedVectors.first
     private val installed = InstalledApk(2, "1.0.0", "d".repeat(64), policy.signer)
-    private val repair = installed.copy(versionCode = 4, versionName = "1.0.2")
-    private val replacement = KeyPairGenerator.getInstance("EC").apply {
-        initialize(ECGenParameterSpec("secp256r1"))
-    }.generateKeyPair().public.encoded
-    private val successor = SignedVectors.policy(2, material = SignedVectors.keys.substringAfter(',') +
-        ",replacement:" + Base64.getEncoder().encodeToString(replacement))
-    private val high = first.copy(sequence = Long.MAX_VALUE, versionCode = 2_100_000_000,
-        versionName = "100.0.0", payloadSha256 = "1".repeat(64))
-    private val plan = TrustMigration(
-        "fix1", policy.scope, 1, 2, repair.versionCode, setOf("sample"), setOf("standby", "replacement"),
-        8, repair.versionCode, mapOf("sample" to setOf(high.payloadSha256)),
-        setOf("sample"), 1L..20L, 1L..6L
-    )
-    private val next = first.copy(keyId = "standby", trustEpoch = 2, sequence = 9,
-        versionCode = 5, versionName = "1.0.3", apkSha256 = "5".repeat(64), payloadSha256 = "2".repeat(64))
-
-    private fun store(p: UpdatePolicy = policy, plans: List<TrustMigration> = emptyList()) =
-        UpdateTrust(folder.root, p, plans) {}
+    private fun store() = UpdateTrust(folder.root, policy) {}
     private fun file() = folder.root.listFiles()!!.single { it.name.startsWith("update-trust-") }
 
     @Test fun acceptanceSurvivesRestartWhileInvalidUpdatesDoNotAdvanceIt() {
@@ -80,59 +59,81 @@ class UpdateTrustTest {
         store.requireCurrent(first)
     }
 
-    @Test fun migrationOnlyMatchesTheApprovedIdentityScopeAndAnomaly() {
-        store().accept(high, installed, 10)
-        val bytes = file().readBytes()
-        val migration = store(successor, listOf(plan))
-        assertThrows(UpdateException::class.java) { migration.prepare(installed) }
-        assertThrows(UpdateException::class.java) { migration.prepare(repair.copy(signerSha256 = "f".repeat(64))) }
-        for (unapproved in listOf(
-            plan.copy(scope = "elsewhere"), plan.copy(exceptions = emptyMap()), plan.copy(retired = emptySet()),
-            plan.copy(newEpoch = 1), plan.copy(versionFloor = 2), plan.copy(oldEpoch = 2)
+    @Test fun migrationOnlyMatchesTheApprovedIdentityScopeAndCompleteRecord() = with(RepairFixture()) {
+        val file = file(folder.root)
+        val store = UpdateTrust(folder.root, policy, plan) {}
+        assertThrows(UpdateException::class.java) { store.prepare(installed) }
+        assertEquals(false, file.exists())
+        for (original in listOf(normal, anomaly)) {
+            val payload = requireNotNull(original.payload)
+            for (rejected in listOf(
+                original.copy(scope = "other"), original.copy(epoch = 3), original.copy(format = 2),
+                original.copy(sequence = original.sequence - 1), original.copy(versionCode = 3),
+                original.copy(completed = setOf(plan.id)), original.copy(completed = setOf("unknown")),
+                original.copy(retired = setOf("unknown")), original.copy(payload = null),
+                original.copy(payload = payload.copy(keyId = "unknown")),
+                original.copy(payload = payload.copy(payloadSha256 = "0" + payload.payloadSha256.drop(1))),
+                original.copy(payload = payload.copy(versionName = "0.1.1")),
+                original.copy(payload = payload.copy(apkSha256 = "b".repeat(64))),
+                original.copy(payload = payload.copy(apkBytes = 999)),
+                original.copy(payload = payload.copy(sourceCommit = "d".repeat(40))),
+                original.copy(payload = payload.copy(notesSha256 = "c".repeat(64)))
+            )) {
+                val old = record(rejected)
+                file.writeBytes(old)
+                assertThrows(UpdateException::class.java) { store.prepare(installed) }
+                assertArrayEquals(old, file.readBytes())
+            }
+            file.writeBytes(record(original))
+            for (wrong in listOf(installed.copy(versionCode = 4), installed.copy(versionName = "0.1.2"),
+                installed.copy(signerSha256 = "e".repeat(64)), installed.copy(sha256 = payload.apkSha256))) {
+                assertThrows(UpdateException::class.java) { store.prepare(wrong) }
+            }
+            // C, a final install recheck and a manifest arriving before preparation cannot repair A.
+            assertThrows(UpdateException::class.java) { UpdateTrust(folder.root, policy) {}.prepare(installed) }
+            assertThrows(UpdateException::class.java) { store.prepare(installed, allowMigration = false) }
+            assertThrows(UpdateException::class.java) { store.accept(next, installed, 100) }
+            assertArrayEquals(record(original), file.readBytes())
+            store.prepare(installed)
+            assertArrayEquals(record(migrated), file.readBytes())
+        }
+    }
+
+    @Test fun rejectsUnknownHistoryAndInconsistentCompletedRecordsWithoutChangingThem() = with(RepairFixture()) {
+        val file = file(folder.root)
+        val store = UpdateTrust(folder.root, policy, plan) {}
+        val payload = requireNotNull(accepted.payload)
+        for (state in listOf(
+            migrated.copy(sequence = 20), migrated.copy(sequence = 22), migrated.copy(versionCode = 4),
+            migrated.copy(completed = setOf("wrong")), migrated.copy(completed = setOf(plan.id, "unknown")),
+            migrated.copy(retired = emptySet()), migrated.copy(retired = plan.retired + "extra"),
+            migrated.copy(retired = policy.keyIds), accepted.copy(sequence = 21), accepted.copy(versionCode = 3),
+            accepted.copy(completed = emptySet()), accepted.copy(payload = payload.copy(keyId = "original")),
+            accepted.copy(payload = payload.copy(versionName = installed.versionName)),
+            accepted.copy(payload = payload.copy(apkSha256 = installed.sha256)),
+            accepted.copy(payload = payload.copy(apkBytes = 0)),
+            accepted.copy(payload = payload.copy(sourceCommit = "x")),
+            accepted.copy(payload = payload.copy(notesSha256 = "")),
+            accepted.copy(payload = payload.copy(payloadSha256 = plan.normal.payload.payloadSha256))
         )) {
-            assertThrows(UpdateException::class.java) { store(successor, listOf(unapproved)).prepare(repair) }
+            val old = record(state)
+            file.writeBytes(old)
+            assertThrows(UpdateException::class.java) { store.prepare(installed) }
+            assertArrayEquals(old, file.readBytes())
         }
-        assertArrayEquals(bytes, file().readBytes())
-        store().requireCurrent(high)
-        file().writeBytes(bytes.copyOfRange(0, bytes.size - 1))
-        assertThrows(UpdateException::class.java) { migration.prepare(repair) }
+        file.writeBytes(record(migrated))
+        store.accept(next, installed, 100)
+        store.prepare(installed, allowMigration = false)
+        store.requireCurrent(next)
+        assertArrayEquals(record(accepted), file.readBytes())
     }
 
-    @Test fun interruptedRepairNeverRepeatsOrAffectsOtherOrigins() {
-        store().accept(high, installed, 10)
-        val old = file().readBytes()
-        val other = SignedVectors.policy(url = "https://other.test.invalid")
-        val unrelated = first.copy(apiOrigin = other.apiOrigin)
-        store(other).accept(unrelated, installed, 10)
-        folder.newFile("trust-interrupted.tmp").writeBytes(old.copyOf(100))
-        store().requireCurrent(high)
-
-        val plans = listOf(plan)
-        val interrupted = UpdateTrust(folder.root, successor, plans) { throw IOException("power loss after rename") }
-        assertThrows(IOException::class.java) { interrupted.prepare(repair) }
-        val migrated = store(successor, plans)
-        migrated.prepare(repair)
-        assertThrows(UpdateException::class.java) { store().prepare(installed) }
-        assertThrows(UpdateException::class.java) { migrated.accept(high, repair, 10) }
-        assertThrows(UpdateException::class.java) { migrated.accept(next.copy(sequence = 8), repair, 10) }
-        assertThrows(UpdateException::class.java) { migrated.accept(next.copy(keyId = "sample"), repair, 10) }
-        assertThrows(UpdateException::class.java) {
-            migrated.accept(next.copy(versionCode = 4, versionName = "1.0.2", apkSha256 = repair.sha256,
-                apkBytes = 10), repair, 10)
-        }
-        migrated.accept(next, repair, 10)
-        migrated.prepare(repair)
-        migrated.requireCurrent(next)
-        store(other).requireCurrent(unrelated)
-    }
-
-    @Test fun ordinaryRecordsKeepTheHigherSequenceAndVersionFloors() {
-        store().accept(first.copy(sequence = 12, versionCode = 6, versionName = "1.0.4"), installed, 10)
-        val migrated = store(successor, listOf(plan))
-        migrated.prepare(repair)
-        val future = next.copy(versionCode = 7, versionName = "1.0.5", sequence = 13)
-        assertThrows(UpdateException::class.java) { migrated.accept(future.copy(sequence = 12), repair, 10) }
-        assertThrows(UpdateException::class.java) { migrated.accept(future.copy(versionCode = 6), repair, 10) }
-        migrated.accept(future, repair, 10)
+    @Test fun ordinaryHigherMarksAreRetainedWithoutWideningTheDeviceException() = with(RepairFixture()) {
+        val higher = normal.copy(sequence = 25, versionCode = 6)
+        val extended = plan.copy(normal = plan.normal.copy(sequence = 25, versionCode = 6))
+        assertEquals(migrated.copy(sequence = 25, versionCode = 6), higher.migrate(extended))
+        assertThrows(UpdateException::class.java) { extended.verify(policy, installed) }
+        assertThrows(UpdateException::class.java) { higher.migrate(plan) }
+        Unit
     }
 }

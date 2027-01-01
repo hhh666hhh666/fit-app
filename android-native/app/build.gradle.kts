@@ -1,4 +1,7 @@
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.security.KeyFactory
+import java.security.MessageDigest
 import java.security.interfaces.ECPublicKey
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
@@ -45,6 +48,32 @@ if (testTrust != null) {
     }
     require(points.distinct().size == 2) { "清单公钥与备用公钥必须不同" }
 }
+val repairRole = providers.gradleProperty("updateTestRepairRole").orNull
+val repairPath = providers.gradleProperty("updateTestRepairPlan").orNull
+if (repairRole != null || repairPath != null) {
+    val tasks = gradle.startParameter.taskNames
+    require(tasks.isNotEmpty() && tasks.all { "UpdateTest" in it.substringAfterLast(':') }) {
+        "修复演练参数仅供独立的 updateTest 任务使用"
+    }
+    require(testTrust != null && when (repairRole) {
+        "A" -> testCode == 2 && testEpoch == 1 && repairPath == null
+        "B" -> testCode == 3 && testEpoch == 2 && !repairPath.isNullOrBlank()
+        "C" -> testCode == 4 && testEpoch == 2 && repairPath == null
+        else -> false
+    }) { "演练角色、版本、代次或修复计划不符" }
+}
+// Snapshot once so the packaged bytes and the DEX constant always come from the same read.
+val repairBytes = repairPath?.let { path ->
+    val input = file(path).toPath()
+    require(Files.isRegularFile(input, LinkOption.NOFOLLOW_LINKS)) { "需要独立的修复计划文件" }
+    Files.newInputStream(input, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(16385) }.also {
+        require(it.size in 1..16384) { "修复计划须为 1 至 16384 字节" }
+        it.decodeToString(throwOnInvalidSequence = true)
+    }
+}
+val repairSha256 = repairBytes?.let { bytes ->
+    MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+}.orEmpty()
 val endpoint = providers.gradleProperty("fitApi").orElse("http://10.0.2.2:8083/api").get().trimEnd('/')
 require(Regex("""https?://[a-zA-Z0-9.-]+(:\d+)?/api""").matches(endpoint)) { "fitApi 须为包含 /api 的服务地址" }
 android {
@@ -61,6 +90,8 @@ android {
         buildConfigField("boolean", "NATIVE_UPDATES_ENABLED", "false")
         buildConfigField("String", "UPDATE_SIGNER_SHA256", "\"\"")
         buildConfigField("String", "UPDATE_KEYS", "\"\"")
+        buildConfigField("String", "UPDATE_REPAIR_ROLE", "\"\"")
+        buildConfigField("String", "UPDATE_REPAIR_SHA256", "\"\"")
         buildConfigField("int", "UPDATE_TRUST_EPOCH", "1")
         resValue("string", "fit_app_label", "Fit App Native")
     }
@@ -90,6 +121,8 @@ android {
             buildConfigField("boolean", "NATIVE_UPDATES_ENABLED", (testTrust != null).toString())
             buildConfigField("String", "UPDATE_SIGNER_SHA256", "\"$testSigner\"")
             buildConfigField("String", "UPDATE_KEYS", "\"$testKeys\"")
+            buildConfigField("String", "UPDATE_REPAIR_ROLE", "\"${repairRole.orEmpty()}\"")
+            buildConfigField("String", "UPDATE_REPAIR_SHA256", "\"$repairSha256\"")
             buildConfigField("int", "UPDATE_TRUST_EPOCH", "$testEpoch")
         }
     }
@@ -139,12 +172,20 @@ listOf("debug", "qa", "release", "updateTest").forEach { flavor ->
         inputs.file(notesFile)
         inputs.properties(mapOf("flavor" to flavor, "testVersion" to testVersion,
             "origin" to testOrigin, "signer" to testSigner, "keys" to testKeys, "epoch" to testEpoch))
+        if (flavor == "updateTest") {
+            inputs.property("repairRole", repairRole.orEmpty())
+            inputs.property("repairSha256", repairSha256)
+        }
         outputs.dir(dir)
         doLast {
             val out = dir.get().asFile.apply { mkdirs() }
             val notes = out.resolve("CHANGELOG.md")
             if (flavor == "updateTest") {
                 require(testTrust != null) { "指定 -PupdateTestTrust=<隔离演练公钥配置>" }
+                val asset = out.resolve("repair-plan.json")
+                // B and C can share a local build directory during regression tests.
+                Files.deleteIfExists(asset.toPath())
+                repairBytes?.let { asset.writeBytes(it) }
                 notes.writeText("# 原生版本记录\n\n## $testVersion\n\n验证隔离环境的应用内升级。\n")
                 val keys = testKeys.split(',').joinToString(",") { "\"$it\"" }
                 out.resolve("native-update.json").writeText(

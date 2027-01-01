@@ -98,10 +98,11 @@ export function dropHandoff(temp) {
   rmdirSync(temp)
 }
 
-export function paths(root) {
+export function paths(root, repair = false) {
   const api = join(root, 'public')
   const releases = join(api, 'releases')
-  const vault = join(root, 'private')
+  // Older tools require "private" before they can take a lock or touch the pointer.
+  const vault = join(root, repair ? 'private-repair' : 'private')
   const state = join(api, 'state.json')
   return { root, api, vault, releases, state }
 }
@@ -119,7 +120,9 @@ export function initialize({ root, api, releases, vault }) {
   for (const dir of [releases, api, root, dirname(root)]) syncDir(dir)
 }
 
-export function exclusive({ vault, api, releases }, fn) {
+export function exclusive({ root, vault, api, releases }, fn) {
+  const other = vault === paths(root).vault ? paths(root, true).vault : paths(root).vault
+  requireThat(!existsSync(other), '禁止混用通道目录')
   for (const dir of [vault, api, releases]) directory(dir)
   requireThat([api, releases].every(dir => lstatSync(dir).dev === lstatSync(vault).dev), '暂存和交付必须在同一文件系统')
   // No state in SQLite. The OS releases this advisory writer lock even after SIGKILL.
@@ -138,13 +141,15 @@ export function load(path) {
   return data
 }
 
-export function loadCurrent(paths) {
+export function loadCurrent(paths, expected) {
   const { snapshotSha256, ...view } = load(paths.state)
   requireThat(typeof snapshotSha256 === 'string' && /^[a-f0-9]{64}$/.test(snapshotSha256), '缺失账本摘要')
+  requireThat(expected === undefined || snapshotSha256 === expected, '通道前态与登记不符')
   const bytes = read(join(paths.vault, 'snapshot-' + snapshotSha256), MAX_STATE)
   requireThat(sha256(bytes) === snapshotSha256, '账本摘要不符')
   const { viewSha256, ...privateState } = parseJson(bytes)
-  requireThat(viewSha256 === digest(view), '通道与账本不一致')
+  requireThat(viewSha256 === digest(view) && view.pending === (privateState.pending ? true : null) &&
+    !Object.keys(privateState).some(k => k !== 'pending' && Object.hasOwn(view, k)), '通道与账本不一致')
   return { ...view, ...privateState }
 }
 
@@ -169,11 +174,12 @@ export function commit(paths, data, fault) {
   syncDir(paths.vault)
   const temp = join(paths.vault, 'commit-' + id())
   writeNew(temp, 0o640, fd => writeFileSync(fd, raw))
-  fault('before-commit')
+  fault('before-commit', snapshotSha256)
   renameSync(temp, paths.state)
-  fault('after-commit')
+  fault('after-commit', snapshotSha256)
   syncDir(paths.api)
   syncDir(paths.vault)
+  return snapshotSha256
 }
 
 export function saveScope({ vault }, audienceId, grants) {

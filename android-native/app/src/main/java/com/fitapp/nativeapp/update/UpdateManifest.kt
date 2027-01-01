@@ -58,7 +58,7 @@ internal class UpdatePolicy(
     val apiOrigin: String,
     val epoch: Int,
     val signer: String,
-    configuredKeys: String
+    val configuredKeys: String
 ) {
     private val keys: Map<String, PublicKey>
     val keyIds get() = keys.keys
