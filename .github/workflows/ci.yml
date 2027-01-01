@@ -212,11 +212,13 @@ jobs:
               print(variant, stamp.isoformat(), dict(collections.Counter(i.get('severity') for i in issues)),
                     dict(collections.Counter(i.get('id') for i in issues)))
           PY
-      - name: 校验隔离发布工具与两代演练包
+      - name: 校验隔离发布工具与两版演练包
         run: |
           export NATIVE_TEST_JAVA_HOME="$JAVA_HOME" NATIVE_TEST_BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          node --test scripts/native-release/{build,control,device,sign}/*.test.mjs
+          node --test scripts/native-release/{build,control,device,repair,sign}/*.test.mjs
           node scripts/native-release/drill.mjs --build
+      - name: 三版修复包与跨代签验
+        run: node scripts/native-release/repair/drill.mjs --build
 
   admin:
     name: 管理端 · 类型检查与构建

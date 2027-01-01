@@ -28,14 +28,17 @@ internal class UpdateCoordinator(
     private val token: () -> String
 ) {
     private val guard get() = app.installGuard
-    private val client by lazy { UpdateClient(app.context) }
+    private val client by lazy { UpdateClient(app.context, guard) }
     private var cleanup = if (BuildConfig.NATIVE_UPDATES_ENABLED) process.async {
         runCatching { client.cleanup() }
     } else null
 
     private suspend fun prepare() {
         val startup = cleanup ?: return
-        if (startup.await().isFailure) client.cleanup()
+        val waitingForRepair = BuildConfig.UPDATE_REPAIR_ROLE == "B" && !startup.isCompleted
+        val result = startup.await()
+        if (waitingForRepair) result.getOrThrow()
+        if (result.isFailure) client.cleanup()
         cleanup = null
     }
     private val checks = UpdateChecks({ app.pref(it) }, app::setPref, BuildConfig.UPDATE_TRUST_EPOCH)
@@ -303,7 +306,7 @@ internal class UpdateCoordinator(
             // synchronous write lock. The copied archive is checked online again before commit.
             screen = UpdateScreen.Installing
             guard.install(file, target, BuildConfig.API, fingerprint("${BuildConfig.API}/$user/$session"),
-                safe = ::safe, revalidate = { client.recheck(token(), target) })
+                safe = ::safe, revalidate = { staged -> client.recheck(token(), target, staged) })
             if (request == generation) discard()
         }
     }

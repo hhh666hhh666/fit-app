@@ -4,7 +4,9 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkDirectory, checkFile, readFile, saveNew } from '../sign/io.mjs'
 import { requireThat, seconds, sha256, stringify } from '../sign/json.mjs'
-import { signReceipt } from '../sign/protocol.mjs'
+import { signReceipt, verifyReceipt } from '../sign/protocol.mjs'
+import { verifyUnsigned } from '../sign/apk.mjs'
+import { checkOrdinaryRecipe } from './recipe.mjs'
 
 const digest = /^[0-9a-f]{64}$/
 
@@ -50,18 +52,21 @@ export function singleArtifact(directory, name) {
   return readFile(join(directory, name), 268435456)
 }
 
-export function collect({ directory, target, approved, before, after, privateKey }) {
+export function collect({ directory, target, approved, before, after, privateKey, trust, tools, repair }) {
   checkDirectory(target)
   requireThat(readdirSync(target).length === 0, '交接目录已有文件')
   requireThat(before === after && before === approved.sourceSha256 && digest.test(before), '源码快照已改变')
+  if (repair === undefined) checkOrdinaryRecipe(approved)
   const apk = singleArtifact(directory, 'app-updateTest-unsigned.apk')
   const payload = {
     ...approved, unsignedBytes: apk.length, unsignedSha256: sha256(apk), issuedAt: seconds(),
   }
-  const receipt = signReceipt(payload, privateKey)
   const output = join(target, 'app-updateTest-unsigned.apk')
   saveNew(output, apk)
+  if (repair !== undefined || tools !== undefined) verifyUnsigned(output, payload, trust, tools, repair)
   requireThat(sha256(readFile(output, 268435456)) === payload.unsignedSha256, '移交摘要不符')
+  const receipt = signReceipt(payload, privateKey)
+  if (trust !== undefined) verifyReceipt(receipt, trust)
   saveNew(join(target, 'receipt.json'), receipt)
   saveNew(join(target, 'evidence.json'), stringify(payload))
   return { apk: output, receipt }

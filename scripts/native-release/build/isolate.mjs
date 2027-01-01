@@ -1,32 +1,51 @@
 // Install this runner and its dependencies separately from the candidate checkout.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, realpathSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { checkDirectory, newPrivateDir, readFile, saveNew } from '../sign/io.mjs'
 import { parseJson, requireThat, sha256, stringify } from '../sign/json.mjs'
 import { collect, treeDigest } from './collector.mjs'
 import { loadKey, readPass } from '../sign/keys.mjs'
 import { checkTrust } from '../sign/protocol.mjs'
+import { validatePlan } from '../repair/plan.mjs'
+import { commandFor, recipeDigest, repairRecipeDigest } from './recipe.mjs'
 
-const command = `set -eu
-umask 077
-mkdir -p "$GRADLE_USER_HOME" /private/home /private/tmp
-cp -R /seed/. "$GRADLE_USER_HOME"
-cd /src/android-native
-exec ./gradlew --offline --no-daemon --no-build-cache --no-configuration-cache \\
-  --project-cache-dir /private/project -Pkotlin.compiler.execution.strategy=in-process \\
-  -Duser.home=/private/home -Djava.io.tmpdir=/private/tmp \\
-  -PfitApi=https://updates.test.invalid/api -PupdateTestTrust=/pins.properties -PupdateTestCode="$CODE" \\
-  :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease :app:testUpdateTestUnitTest :app:assembleUpdateTest`
+export { recipeDigest }
 
-export const recipeDigest = sha256(command)
+export function sourceFields(plan) {
+  const { taskId, approvalId, ciRun, sourceSha256, dependenciesSha256, environmentSha256,
+    versionCode, versionName, notes } = plan
+  const { applicationId, apiOrigin, signerSha256, trustEpoch, receiptKey } = plan.trust
+  return {
+    schema: 1, taskId, approvalId, ciRun, keyId: receiptKey.split(':')[0], sourceSha256,
+    sourceCommit: plan.head, dependenciesSha256, environmentSha256, recipeSha256: plan.recipeSha256,
+    applicationId, versionCode, versionName, minSdk: 26, apiOrigin, signerSha256, trustEpoch, notes,
+  }
+}
+
+export function recipeFor(plan) {
+  return plan.repair === undefined ? recipeDigest : repairRecipeDigest(sourceFields(plan), plan.trust, plan.repair)
+}
+
+function frozenPlan(plan) {
+  if (plan.repair?.role !== 'B') {
+    requireThat(!Object.hasOwn(plan, 'repairPlan'), '只有修复版 B 需要计划')
+    return
+  }
+  requireThat(typeof plan.repairPlan === 'string' && isAbsolute(plan.repairPlan), '需要修复计划绝对路径')
+  const bytes = readFile(plan.repairPlan, 16384)
+  const repair = validatePlan(bytes, plan.trust, plan.repair.planSha256)
+  requireThat(repair.normal.payload.sourceCommit === plan.head, '修复计划与本轮源码不符')
+  return bytes
+}
+
 const validHash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const decision = (plan, approvalHash) => {
   requireThat(plan.schema === 1 && plan.environment === 'isolated' && plan.repository === 'hhh666hhh666/fit-app'
     && plan.branch === 'master' && plan.channel === 'stable' && plan.ciResult === 'success'
     && plan.mergedCommit === plan.head && plan.head === plan.ciCommit && /^[a-f0-9]{40}$/.test(plan.head)
-    && /^[1-9]\d*$/.test(plan.ciRun) && plan.recipeSha256 === recipeDigest
+    && /^[1-9]\d*$/.test(plan.ciRun) && plan.recipeSha256 === recipeFor(plan)
     && [plan.taskId, plan.approvalId].every(value => /^[a-f0-9]{32}$/.test(value))
     && [plan.sourceSha256, plan.dependenciesSha256, plan.environmentSha256, plan.ciEvidenceSha256].every(validHash)
     && Number.isSafeInteger(plan.versionCode) && plan.versionCode > 0 && plan.versionCode <= 2100000000
@@ -35,6 +54,11 @@ const decision = (plan, approvalHash) => {
   checkTrust(plan.trust)
   requireThat(plan.trust.receiptKey && plan.trust.manifestKeys.length === 2
     && plan.trust.signingApprovalKey && plan.trust.approvalKey, '缺少独立公钥')
+  if (plan.repair !== undefined) {
+    requireThat(typeof plan.notes === 'string' && plan.notes.trim() &&
+      ['javaHome', 'buildTools'].every(name => typeof plan.tools?.[name] === 'string' && isAbsolute(plan.tools[name])),
+    '缺少本版说明或受信验包工具')
+  }
   requireThat(approvalHash === sha256(stringify(plan)), '须在受控端独立核对任务摘要')
 }
 const mounts = [
@@ -55,15 +79,27 @@ export function argumentsFor(plan, job, uid, gid) {
   mount(plan.source, '/src', true)
   mount(plan.dependencies, '/seed', true)
   mount(join(job, 'pins.properties'), '/pins.properties', true)
+  if (plan.repair?.role === 'B') mount(join(job, 'repair-plan.json'), '/repair-plan.json', true)
   for (const [name, dest] of mounts) mount(join(job, name), dest, false)
-  return [...args, '--entrypoint', '/bin/sh', plan.image, '-c', command]
+  return [...args, '--entrypoint', '/bin/sh', plan.image, '-c', commandFor(plan.repair)]
 }
 
 export function checkPlan(plan, hash) {
   decision(plan, hash)
   for (const path of [plan.source, plan.dependencies, plan.tasks]) checkDirectory(path)
-  const roots = [plan.source, plan.dependencies, plan.tasks].map(path => realpathSync(path) + '/')
+  const roots = [plan.source, plan.dependencies, plan.tasks].map(path => realpathSync(path) + sep)
   requireThat(!roots.some((p, i) => roots.some((q, j) => i !== j && p.startsWith(q))), '源码、依赖、任务目录必须分离')
+  if (plan.tools !== undefined) {
+    for (const tool of [plan.tools.javaHome, plan.tools.buildTools]) {
+      checkDirectory(tool)
+      const path = realpathSync(tool) + sep
+      requireThat(!roots.some(dir => path.startsWith(dir) || dir.startsWith(path)), '验包工具须独立于源码、依赖和任务目录')
+    }
+  }
+  if (frozenPlan(plan)) {
+    const path = realpathSync(plan.repairPlan)
+    requireThat(!roots.some(dir => path.startsWith(dir)), '修复计划须独立于源码、依赖和任务目录')
+  }
   requireThat(!existsSync(join(plan.tasks, plan.taskId)), '任务号已用，不得重跑')
   for (const [, target] of mounts.filter(([, target]) => target.startsWith('/src/'))) {
     const placeholder = join(plan.source, target.slice(5))
@@ -83,7 +119,9 @@ export function run(plan, approved, receiptKey) {
   const job = checkPlan(plan, approved)
   newPrivateDir(job)
   saveNew(join(job, 'plan.json'), stringify(plan))
-  const { apiOrigin, manifestKeys, trustEpoch, applicationId, signerSha256 } = plan.trust
+  const { apiOrigin, manifestKeys, trustEpoch, signerSha256 } = plan.trust
+  const asset = frozenPlan(plan)
+  if (asset) saveNew(join(job, 'repair-plan.json'), asset)
   saveNew(join(job, 'pins.properties'), 'apiOrigin=' + apiOrigin + '\nmanifestKeys=' + manifestKeys.join(',')
     + '\ntrustEpoch=' + trustEpoch + '\nsignerSha256=' + signerSha256 + '\n')
   for (const [name] of mounts) mkdirSync(join(job, name), { mode: 0o700 })
@@ -95,17 +133,14 @@ export function run(plan, approved, receiptKey) {
   checkDirectory(directory)
   const target = join(job, 'handoff')
   mkdirSync(target, { mode: 0o700 })
-  const { versionCode, versionName, taskId, approvalId, ciRun, dependenciesSha256, environmentSha256, sourceSha256 } = plan
-  requireThat(treeDigest(plan.dependencies) === dependenciesSha256, '依赖在构建期间改变')
+  requireThat(treeDigest(plan.dependencies) === plan.dependenciesSha256, '依赖在构建期间改变')
+  if (asset) requireThat(readFile(join(job, 'repair-plan.json'), 16384).equals(asset), '计划在构建期间改变')
   const after = treeDigest(plan.source)
   const pass = readPass()
   try {
     const privateKey = loadKey(receiptKey, pass, 'receipt')
-    collect({ directory, target, privateKey, before: sourceSha256, after, approved: {
-      schema: 1, taskId, approvalId, ciRun, keyId: plan.trust.receiptKey.split(':')[0], sourceSha256,
-      sourceCommit: plan.head, dependenciesSha256, environmentSha256, recipeSha256: recipeDigest,
-      applicationId, versionCode, versionName, minSdk: 26, apiOrigin, signerSha256, trustEpoch, notes: plan.notes,
-    } })
+    collect({ directory, target, privateKey, before: plan.sourceSha256, after, approved: sourceFields(plan),
+      trust: plan.trust, tools: plan.tools, repair: plan.repair })
   } finally { pass.fill(0) }
   return { task: basename(job), result: 'collected' }
 }
@@ -118,7 +153,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const plan = parseJson(readFile(path))
       if (!flag) {
         const summary = { source: plan.head, version: plan.versionName, channel: plan.channel,
-          origin: plan.trust.apiOrigin, signer: plan.trust.signerSha256, task: plan.taskId, sha256: sha256(stringify(plan)) }
+          origin: plan.trust.apiOrigin, signer: plan.trust.signerSha256, task: plan.taskId,
+          repair: plan.repair, recipeSha256: recipeFor(plan), sha256: sha256(stringify(plan)) }
+        frozenPlan(plan)
         console.log(stringify(summary))
       } else {
         requireThat(flag === '--execute', '未知操作')

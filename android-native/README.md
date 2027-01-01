@@ -90,6 +90,8 @@ Debug 请求与诊断摘要使用 `dev`，QA 和 Release 使用应用的三段�
 
 ## 测试与设备验收
 
+[三版修复演练](../scripts/native-release/repair/README.md)只在独立的 `updateTest` 任务中提供角色。B 从已安装的 APK 读取唯一修复计划，核对原始字节、编译摘要、旧记录和新信任材料，目录同步及回读成功后才允许检查更新。A、C 和普通构建不得携带计划。设备仍需预检原件的两套 HTTPS 连接，迁移前后分别核对草稿与训练数据。
+
 先启动隔离服务和测试模拟器。使用全新安装，保证没有已登录账号。`LocalSmokeTest`、`LocalRoundTripTest`、`LocalBowelRoundTripTest` 和 `LocalDiaryPickerTest` 仅对默认地址执行，使用随机测试账号。测试会向隔离库写入训练、计划、身体、日记与照片等记录。自定义地址或已登录会跳过相应测试，请核对报告中的实际执行数。日记多图用例用三张合成图替代系统选择器的返回值，实际上传后检查原草稿回填与图片顺序。无需配置真实识别服务。
 
 ```bash
