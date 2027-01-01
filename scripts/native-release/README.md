@@ -22,7 +22,7 @@ node scripts/native-release/drill.mjs --build --keep-apks
 
 ## 三版同签修复演练
 
-[三版专用入口](./repair/README.md)使用独立轮次，按 A、B、C 核对旧版、修复包与后继版。详见[构建与验包](./build/README.md)及[读服务和手工交付](./repair/GATES.md)。原两版入口不读取修复计划，也不接管专用账本。全新三版轮次可额外验证[隔离 HTTPS](./https/README.md)，普通配方和旧轮次不得接收其输入。
+[三版专用入口](./repair/README.md)使用独立轮次，按 A、B、C 核对旧版、修复包与后继版。详见[构建与验包](./build/README.md)及[读服务和手工交付](./repair/GATES.md)。原两版入口不读取修复计划，也不接管专用账本。全新三版轮次可额外验证[隔离 HTTPS](./https/README.md)，普通配方和旧轮次不得接收其输入。独立的[主机隔离回归](./host/README.md)仅用合成终端和临时数据库检查岗位路由，不开放设备交付。
 
 ## 独立构建配方
 
