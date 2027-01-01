@@ -9,6 +9,7 @@ import java.util.zip.*;
 
 /** Standalone JDK 21 helper. Never load classes from a candidate. */
 final class Probe {
+    private static final String REPAIR_PLAN = "assets/repair-plan.json";
     public static void main(String[] args) throws Exception {
         Path path = Path.of(args[1]);
         switch (args[0]) {
@@ -57,6 +58,8 @@ final class Probe {
                 ZipEntry entry = entries.nextElement();
                 String name = entry.getName();
                 if (!seen.add(name) || name.startsWith("/") || name.contains("\\") || name.contains("../")
+                        || name.startsWith("./") || name.contains("/./") || name.contains("//") || name.indexOf(0) >= 0
+                        || !name.equals(REPAIR_PLAN) && name.toLowerCase(Locale.ROOT).matches("(.*/)?repair-plan[.]json/?")
                         || unsigned && name.toUpperCase(Locale.ROOT).matches("META-INF/(SIG-.*|.*\\.(SF|RSA|DSA|EC))")) {
                     throw new ZipException();
                 }
@@ -68,6 +71,8 @@ final class Probe {
             }
             emit(read(zip, "assets/native-update.json", 8192));
             emit(read(zip, "assets/CHANGELOG.md", 256 * 1024));
+            if (seen.contains(REPAIR_PLAN)) emit(read(zip, REPAIR_PLAN, 16 * 1024));
+            else System.out.println("-");
             config.forEach((k, v) -> System.out.println(k + "=" + v));
         }
     }
@@ -108,23 +113,27 @@ final class Probe {
             if (length > 4096) throw new IllegalArgumentException();
             byte[] chars = new byte[length];
             data.get(chars);
-            if (data.get() != 0) return "";
-            for (byte c : chars) if (c < 32 || c > 126) return "";
+            // A non-ASCII class descriptor may be unrelated to BuildConfig. Never
+            // treat a rejected string constant as an allowed empty repair field.
+            if (data.get() != 0) return null;
+            for (byte c : chars) if (c < 32 || c > 126) return null;
             return new String(chars, StandardCharsets.US_ASCII);
         }
 
-        private String value(ByteBuffer b) {
+        private String value(ByteBuffer b, String descriptor) {
             int type = Byte.toUnsignedInt(b.get());
             int arg = type >> 5;
-            if ((type & 31) == 0x1f && arg < 2) return Boolean.toString(arg == 1);
+            if ((type & 31) == 0x1f && arg < 2 && "Z".equals(descriptor)) return Boolean.toString(arg == 1);
             if (arg > 3) throw new IllegalArgumentException();
             int v = 0;
             for (int j = 0; j <= arg; j++) v |= Byte.toUnsignedInt(b.get()) << (j * 8);
-            return switch (type & 31) {
-                case 0x04 -> Integer.toString((v << (24 - arg * 8)) >> (24 - arg * 8));
-                case 0x17 -> ascii(v);
-                default -> throw new IllegalArgumentException();
-            };
+            if ((type & 31) == 0x04 && "I".equals(descriptor)) {
+                return Integer.toString((v << (24 - arg * 8)) >> (24 - arg * 8));
+            }
+            if ((type & 31) == 0x17 && "Ljava/lang/String;".equals(descriptor)) {
+                return Objects.requireNonNull(ascii(v));
+            }
+            throw new IllegalArgumentException();
         }
 
         void config(Map<String, String> result) {
@@ -145,11 +154,20 @@ final class Probe {
                 for (int j = 0; j < size; j++) {
                     index += uleb(fields);
                     int field = data.getInt(84) + 8 * index;
-                    if ((uleb(fields) & 0x18) != 0x18 || Short.toUnsignedInt(data.getShort(field)) != cls) {
+                    if ((uleb(fields) & 0x19) != 0x19 || Short.toUnsignedInt(data.getShort(field)) != cls) {
                         throw new IllegalArgumentException();
                     }
                     String name = ascii(data.getInt(field + 4));
-                    if (!name.matches("[A-Z0-9_]+") || result.put(name, value(values)) != null) throw new IllegalArgumentException();
+                    int type = Short.toUnsignedInt(data.getShort(field + 2));
+                    String descriptor = ascii(data.getInt(data.getInt(68) + 4 * type));
+                    if (name == null || !name.matches("[A-Z0-9_]+")) throw new IllegalArgumentException();
+                    String expected = switch (name) {
+                        case "DEBUG", "NATIVE_UPDATES_ENABLED" -> "Z";
+                        case "VERSION_CODE", "UPDATE_TRUST_EPOCH" -> "I";
+                        default -> "Ljava/lang/String;";
+                    };
+                    if (!expected.equals(descriptor) ||
+                            result.put(name, value(values, descriptor)) != null) throw new IllegalArgumentException();
                 }
             }
         }

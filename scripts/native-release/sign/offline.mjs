@@ -1,10 +1,12 @@
 import { mkdirSync, renameSync, rmdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { checkOrdinaryRecipe } from '../build/recipe.mjs'
 import { apkBytes, verifyApk, verifyUnsigned } from './apk.mjs'
 import { checkDirectory, newPrivateDir, readFile, saveNew, syncDir, tool } from './io.mjs'
 import { parseJson, requireThat, seconds, sha256, stringify } from './json.mjs'
 import { challengeKey, keyPin, loadKey, signAligned } from './keys.mjs'
+import { prepareRepairSigning } from './repair-ledger.mjs'
 import {
   checkTrust, parsePin, signCandidate, signManifest, verifyBuildApproval,
   verifyCandidate, verifyManifest, verifyReceipt,
@@ -44,7 +46,14 @@ export function readLedger(ledger, trust) {
   const { checksum, ...state } = parseJson(readFile(recordPath(ledger), maxLedger))
   requireThat(checksum === sha256(stringify(state)) && state.schema === 1 && state.pinned === pins(trust)
     && Array.isArray(state.records), '账本或信任根不匹配')
+  for (const record of state.records) checkOrdinaryRecipe(record)
   return state
+}
+
+export function verifyOrdinaryReceipt(raw, trust, now) {
+  const source = verifyReceipt(raw, trust, now)
+  checkOrdinaryRecipe(source)
+  return source
 }
 
 function later(a, b) {
@@ -55,9 +64,9 @@ function later(a, b) {
   return false
 }
 
-function request(input, state, action) {
+function request(input, state, action, session) {
   const { receipt, approval, trust, manifestDir, role = 'manifest' } = input
-  const source = verifyReceipt(receipt, trust)
+  const source = session ? verifyReceipt(receipt, trust) : verifyOrdinaryReceipt(receipt, trust)
   const approved = verifyBuildApproval(approval, trust, action)
   const key = keyPin(manifestDir, role)
   requireThat(['manifest', 'reserve'].includes(role) && trust.manifestKeys.includes(key)
@@ -80,14 +89,17 @@ function request(input, state, action) {
   return { source, approved, previous }
 }
 
-function reserve(input, state, source, approved) {
+function reserve(input, state, source, approved, session) {
   const { sequence, approvalId, receiptSha256, manifestKeyId, action } = approved
   const record = {
     ...source, sourceApprovalId: source.approvalId, approvalId, approvalSha256: sha256(input.approval),
     action, receiptSha256, manifestKeyId, channel: 'stable', sequence, status: 'reserved', reservedAt: seconds(),
   }
-  state.records.push(record)
-  commit(input.ledger, state)
+  if (session) session.reserve(record)
+  else {
+    state.records.push(record)
+    commit(input.ledger, state)
+  }
   return record
 }
 
@@ -98,15 +110,17 @@ function existing(input, previous) {
   const raw = readFile(join(dir, 'manifest.json'))
   const original = verifyManifest(raw, trust, previous.signedAt)
   const binding = verifyCandidate(readFile(join(dir, 'candidate.json')), trust)
+  const receipt = readFile(join(dir, 'receipt.json'))
+  const source = verifyOrdinaryReceipt(receipt, trust, previous.signedAt)
   requireThat(sha256(raw) === previous.manifestSha256 && binding.manifestSha256 === previous.manifestSha256
     && binding.receiptSha256 === previous.receiptSha256 && binding.keyId === original.keyId
-    && sha256(readFile(join(dir, 'receipt.json'))) === previous.receiptSha256, '归档摘要不符')
+    && source.recipeSha256 === previous.recipeSha256 && sha256(receipt) === previous.receiptSha256, '归档摘要不符')
   const apk = join(dir, 'app.apk')
   verifyApk(apk, original, trust, tools)
   return apkBytes(apk, original.apkBytes, original.apkSha256)
 }
 
-function finish(input, state, record, key, bytes, dir) {
+function finish(input, state, record, key, bytes, dir, session) {
   const { trust, tools, receipt, ledger } = input
   const { manifestKeyId: keyId, sequence, applicationId, apiOrigin, trustEpoch, signerSha256, sourceCommit,
     versionCode, versionName, minSdk, notes, receiptSha256, taskId: jobId } = record
@@ -116,7 +130,7 @@ function finish(input, state, record, key, bytes, dir) {
     schema: 1, keyId, applicationId, apiOrigin, trustEpoch, channel: 'stable', signerSha256, sourceCommit,
     versionCode, versionName, minSdk, notes, sequence, apkBytes: bytes.length, apkSha256: sha256(bytes),
   }
-  verifyApk(apk, body, trust, tools)
+  verifyApk(apk, body, trust, tools, session?.repair)
   verifyBuildApproval(input.approval, trust, record.action)
   const signedAt = seconds()
   const expiresAt = signedAt + 180 * 86400
@@ -130,18 +144,21 @@ function finish(input, state, record, key, bytes, dir) {
   saveNew(join(dir, 'candidate.json'), binding)
   Object.assign(record, { signedAt, expiresAt, manifestSha256, status: 'signed',
     apkBytes: body.apkBytes, apkSha256: body.apkSha256 })
-  commit(ledger, state)
+  if (session) session.finish(record, binding)
+  else commit(ledger, state)
   return dir
 }
 
-function run(input, action) {
+function run(input, action, ctx) {
   const { ledger, trust, tools, apk, apkDir, apkPass, manifestDir, manifestPass, role = 'manifest' } = input
   checkDirectory(ledger)
   const lock = join(ledger, '.signing')
   mkdirSync(lock, { mode: 0o700 })
   try {
-    const state = readLedger(ledger, trust)
-    const { source, approved, previous } = request(input, state, action)
+    const session = ctx && prepareRepairSigning(ctx, input)
+    const state = session?.state ?? readLedger(ledger, trust)
+    const { source, approved, previous } = request(input, state, action, session)
+    session?.checkRequest(source, approved)
     const destination = join(ledger, String(approved.sequence))
     const key = loadKey(manifestDir, manifestPass, role)
     let original
@@ -153,12 +170,12 @@ function run(input, action) {
       // Only the isolated copy is ever handed to Android tools.
       const path = join(lock, 'unsigned.apk')
       saveNew(path, apkBytes(apk, source.unsignedBytes, source.unsignedSha256))
-      verifyUnsigned(path, source, trust, tools)
+      verifyUnsigned(path, source, trust, tools, session?.repair)
       tool(tools, 'zipalign', ['-p', '4', path, join(lock, 'aligned.apk')])
       challengeKey(apkDir, apkPass, 'apk', trust.signerSha256, tools)
     }
     verifyBuildApproval(input.approval, trust, action)
-    const record = reserve(input, state, source, approved)
+    const record = reserve(input, state, source, approved, session)
     // Once reserved, even an indeterminate failure burns this version, task and sequence.
     mkdirSync(destination, { mode: 0o700 })
     if (action === 'sign') {
@@ -166,7 +183,7 @@ function run(input, action) {
       signAligned(tools, join(lock, 'aligned.apk'), signed, apkDir, apkPass, trust.signerSha256)
       original = readFile(signed, 268435456)
     }
-    return finish(input, state, record, key, original, destination)
+    return finish(input, state, record, key, original, destination, session)
   } finally {
     for (const name of ['unsigned.apk', 'aligned.apk', 'signed.apk']) {
       try { unlinkSync(join(lock, name)) } catch (e) { if (e.code !== 'ENOENT') throw e }
@@ -177,3 +194,11 @@ function run(input, action) {
 
 export const signBuild = input => run(input, 'sign')
 export const renewManifest = input => run(input, 'renew')
+
+// The coordinator supplies the pinned directory and toolchain. Keep the legacy
+// CLI on schema 1 even if a candidate provides extra fields.
+export function signRepairBuild(input, ctx) {
+  requireThat(ctx && (input.ledger === undefined || input.ledger === ctx.ledger)
+    && (input.role ?? 'manifest') === 'manifest', '仅允许专用账本和主清单钥')
+  return run({ ...input, ledger: ctx.ledger, tools: ctx.tools }, 'sign', ctx)
+}

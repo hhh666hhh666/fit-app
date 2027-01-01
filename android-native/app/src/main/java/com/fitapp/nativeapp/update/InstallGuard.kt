@@ -74,6 +74,7 @@ internal class InstallGuard(
     )
 
     private val serial = Mutex()
+    @Volatile private var failedRepair = 0L
     private val recovery = InstallRecovery()
     private var record: InstallRecord? = null
     private var foreground: Activity? = null
@@ -164,6 +165,43 @@ internal class InstallGuard(
     fun settings(): Intent = installer.settings()
 
     private suspend fun read(): InstallRecord? = withContext(io) { installer.readRecord() }
+
+    /**
+     * A repair is allowed only after reconciliation. The final online check runs inside
+     * install()'s lock and may observe only its own, still uncommitted, staged session.
+     * Queued callers share a failed attempt, never its permission to retry.
+     */
+    suspend fun <T> prepareRepair(staged: InstallRecord?, prepare: () -> T): T {
+        val observed = failedRepair
+        suspend fun checked(): T {
+            if (observed != failedRepair) invalidUpdate()
+            try {
+                val current = record ?: invalidUpdate()
+                if (current != read()) {
+                    protectIfCurrent(current)
+                    invalidUpdate()
+                }
+                if (staged == null) {
+                    if (current.stage != InstallStage.IDLE) invalidUpdate()
+                } else if (current != staged || current.stage != InstallStage.PREPARING) invalidUpdate()
+                val snapshot = bounded<SessionSnapshot>({ it.conflicts(current, false) }) {
+                    installer.snapshot(current)
+                } ?: invalidUpdate()
+                if (snapshot.conflicts(current, false)) invalidUpdate()
+                if (staged != null) {
+                    val session = snapshot.all.singleOrNull() ?: invalidUpdate()
+                    if (session.id != staged.task?.installerId || session != snapshot.byId) invalidUpdate()
+                }
+                return prepare()
+            } catch (failure: Throwable) {
+                failedRepair++
+                throw failure
+            }
+        }
+        if (staged == null) return serial.withLock { checked() }
+        if (!serial.isLocked || !submission.writing) invalidUpdate()
+        return checked()
+    }
 
     private suspend fun persist(next: InstallRecord) {
         // Once a disk transition begins, cancellation must not leave the in-memory
@@ -292,7 +330,7 @@ internal class InstallGuard(
         source: String,
         session: String,
         safe: () -> Boolean,
-        revalidate: suspend () -> Unit,
+        revalidate: suspend (InstallRecord) -> Unit,
     ): Unit = coroutineScope {
         if (!enabled || blocked || pending || !serial.tryLock()) {
             throw UpdateException("正在核对上次安装，请稍后重试")
@@ -345,7 +383,7 @@ internal class InstallGuard(
                 attempt.authorize(
                     checkpoint = ::checkpoint,
                     revalidate = {
-                        revalidate()
+                        revalidate(staged)
                         check(withContext(io) { installer.installed() } == previous)
                         if (record != staged || read() != staged) {
                             conflict()

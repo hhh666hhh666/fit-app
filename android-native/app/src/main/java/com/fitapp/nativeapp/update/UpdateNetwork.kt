@@ -37,7 +37,8 @@ internal val updateHttp = OkHttpClient.Builder()
 
 internal class UpdateNetwork(
     private val policy: UpdatePolicy,
-    private val calls: Call.Factory = updateHttp
+    private val calls: Call.Factory = updateHttp,
+    private val beforeRequest: (String) -> Unit = {},
 ) {
     suspend fun manifest(token: String): WireObject? = request(token, null) { response, type, length, _ ->
         if (!jsonType.matches(type)) invalidUpdate()
@@ -90,6 +91,7 @@ internal class UpdateNetwork(
             continuation.invokeOnCancellation { call.cancel() }
             continuation.resumeWith(runCatching {
                 continuation.context.ensureActive()
+                beforeRequest(if (sequence == null) "manifest" else "download")
                 call.execute().use { response ->
                     try {
                         response.checked { type, length ->

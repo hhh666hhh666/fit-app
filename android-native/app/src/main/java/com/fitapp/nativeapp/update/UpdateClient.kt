@@ -1,6 +1,7 @@
 package com.fitapp.nativeapp.update
 
 import android.content.Context
+import android.util.Log
 import com.fitapp.nativeapp.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +18,7 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 internal fun updateCache(context: Context) = File(context.cacheDir, "native-updates")
 
 /** The UI owns foreground/session eligibility and throttling. Every call here goes online. */
-internal class UpdateClient(context: Context) {
+internal class UpdateClient(context: Context, private val guard: InstallGuard? = null) {
     private val app = context.applicationContext
     private val policy by lazy {
         require(BuildConfig.NATIVE_UPDATES_ENABLED && BuildConfig.API.endsWith("/api"))
@@ -26,8 +27,14 @@ internal class UpdateClient(context: Context) {
             BuildConfig.UPDATE_SIGNER_SHA256, BuildConfig.UPDATE_KEYS
         )
     }
-    private val network by lazy { UpdateNetwork(policy) }
-    private val trust by lazy { UpdateTrust(app.noBackupFilesDir, policy) }
+    private val observing = BuildConfig.BUILD_TYPE == "updateTest" &&
+        BuildConfig.UPDATE_REPAIR_ROLE in setOf("A", "B", "C")
+    private val observe: ((String, String) -> Unit)? = if (!observing) null else { event, digest ->
+        Log.i("FitUpdateDrill", "event=$event sha256=$digest")
+    }
+    private data class Prepared(val installed: InstalledApk, val trust: UpdateTrust)
+    private fun network(installed: InstalledApk) = UpdateNetwork(policy,
+        beforeRequest = { event -> observe?.invoke(event, installed.sha256) })
 
     /** Once per process, before allowing new downloads. An old process cannot resume a user choice. */
     suspend fun cleanup() = onIo {
@@ -46,20 +53,43 @@ internal class UpdateClient(context: Context) {
     suspend fun check(token: String): UpdateManifest? = onIo { fetch(token) }
 
     /** Install calls this after closing the PackageInstaller stream, before committing. */
-    suspend fun recheck(token: String, expected: UpdateManifest): Unit = onIo {
-        if (fetch(token) != expected) throw UpdateException("可用版本已变化，请重新检查更新")
+    suspend fun recheck(token: String, expected: UpdateManifest, staged: InstallRecord? = null): Unit = onIo {
+        if (staged != null && staged.task?.manifest != expected.envelopeSha256) invalidUpdate()
+        if (fetch(token, staged) != expected) throw UpdateException("可用版本已变化，请重新检查更新")
     }
 
-    internal fun prepare(): InstalledApk {
+    private fun identity(): InstalledApk {
         val installed = installedApk(app)
         if (app.applicationInfo.minSdkVersion != 26) invalidUpdate()
-        trust.prepare(installed)
         return installed
     }
 
-    private suspend fun fetch(token: String): UpdateManifest? {
-        val installed = prepare()
-        val data = network.manifest(token) ?: return null
+    // Installation recovery can itself be resolving a missing or contradictory journal.
+    // It cannot trigger B's migration, or wait for its own lock to be released.
+    fun recoveryIdentity(): InstalledApk =
+        if (BuildConfig.UPDATE_REPAIR_ROLE == "B") identity() else prepareIdentity(null).installed
+
+    private fun prepareIdentity(staged: InstallRecord?): Prepared {
+        val installed = identity()
+        observe?.invoke("prepare", installed.sha256)
+        if (BuildConfig.UPDATE_REPAIR_ROLE.isNotEmpty() && !observing) invalidUpdate()
+        val plan = installedRepair(File(app.applicationInfo.sourceDir), BuildConfig.UPDATE_REPAIR_ROLE,
+            BuildConfig.UPDATE_REPAIR_SHA256, policy, installed)
+        if (plan != null && (!trustedInstallSource(app) ||
+                staged != null && staged.task?.previous != installed)) invalidUpdate()
+        val trust = UpdateTrust(app.noBackupFilesDir, policy, plan, observe)
+        trust.prepare(installed, allowMigration = staged == null)
+        return Prepared(installed, trust)
+    }
+
+    private suspend fun prepare(staged: InstallRecord? = null): Prepared {
+        if (BuildConfig.UPDATE_REPAIR_ROLE != "B") return prepareIdentity(staged)
+        return (guard ?: invalidUpdate()).prepareRepair(staged) { prepareIdentity(staged) }
+    }
+
+    private suspend fun fetch(token: String, staged: InstallRecord? = null): UpdateManifest? {
+        val (installed, trust) = prepare(staged)
+        val data = network(installed).manifest(token) ?: return null
         val version = policy.verify(data, now())
         currentCoroutineContext().ensureActive()
         trust.accept(version, installed, File(app.applicationInfo.sourceDir).length())
@@ -72,20 +102,20 @@ internal class UpdateClient(context: Context) {
         verifying: () -> Unit = {},
         progress: (Long) -> Unit
     ): File {
-        lateinit var installed: InstalledApk
+        lateinit var prepared: Prepared
         return cacheDownloadedApk({ updateCache(app) }, expected,
             transfer = { createPart ->
-                installed = prepare()
-                trust.requireCurrent(expected)
+                prepared = prepare()
+                prepared.trust.requireCurrent(expected)
                 expected.checkTime(now())
-                if (installed.versionCode >= expected.versionCode) invalidUpdate()
-                network.download(token, expected, createPart, progress)
+                if (prepared.installed.versionCode >= expected.versionCode) invalidUpdate()
+                network(prepared.installed).download(token, expected, createPart, progress)
             },
             verify = { apk ->
                 verifying()
-                if (verifyArchive(app, apk, expected) != installed) invalidUpdate()
+                if (verifyArchive(app, apk, expected) != prepared.installed) invalidUpdate()
                 expected.checkTime(now())
-                trust.requireCurrent(expected)
+                prepared.trust.requireCurrent(expected)
             }
         )
     }

@@ -64,7 +64,7 @@ internal class AndroidInstaller(private val app: Context) : InstallDevice {
     override fun verifiedRepair(record: InstallRecord): Boolean {
         val plan = approvedRepairs.singleOrNull { it.repairVersion == BuildConfig.VERSION_CODE.toLong() }
             ?: return false
-        return plan.permits(record, client.prepare(), trustedInstallSource(app))
+        return plan.permits(record, client.recoveryIdentity(), trustedInstallSource(app))
     }
 
     private fun SessionInfo.ownedSession() = OwnedSession(
@@ -82,7 +82,8 @@ internal class AndroidInstaller(private val app: Context) : InstallDevice {
         val result = sessions(record, terminalFailure)
         // Ordinary idle foreground checks never hash the APK or gate business startup.
         if (result.all.isNotEmpty() || result.byId != null || record?.stage == InstallStage.IDLE) return result
-        val actual = if (record == null || record.stage == InstallStage.CONFLICT) client.prepare() else installedApk(app)
+        val actual = if (record == null || record.stage == InstallStage.CONFLICT) client.recoveryIdentity()
+            else installedApk(app)
         val needsSource = record?.task == null || record.stage == InstallStage.CONFLICT ||
             BuildConfig.VERSION_CODE.toLong() > record.task.target.versionCode
         return result.copy(installed = actual, trustedSource = needsSource && trustedInstallSource(app))
