@@ -36,8 +36,21 @@ const sensitive = [
   /\b(?:pendingLocalWork|unsafeDraft|sheetHosts|dirtySettings|PackageInstaller|IsolatedHttps|businessHttpBuilder)\b/,
   /\bBuildConfig\s*\.\s*(?:BUILD_TYPE|APPLICATION_ID)|native-updates|android\.content\.pm\b/,
   /\b(?:UpdateTrust|UpdateManifest|UpdatePolicy|InstallSubmission|RepairPlan|UpdateChecks|ApkVerification)\b/,
+  /\binstalledHttps\b|\bhttps\s*\(|::\s*https\b/,
 ];
-const transport = /\b(?:okhttp3|retrofit2|Transport|SessionVault|HttpURLConnection|login|logout)\b|\/auth\/|\b(?:java|javax)\.net\./;
+const transport = [
+  /\b(?:okhttp3|retrofit2|Transport|SessionVault|HttpURLConnection|LoginViewModel|login|logout)\b/,
+  /\/auth\/|\b(?:java|javax)\.net\.|\b(?:actionSettings|refreshFromPull|operationId)\b/,
+  /\b(?:post|delete|picture|upload|submit)\s*\(|::\s*(?:get|text|post|put|delete|request|picture|upload|submit)\b/,
+  /\b(?:get|put|text|request)\s*\(\s*"\/|\bapp\s*\??\s*\.\s*(?:get|put|text|request)\s*\(/,
+];
+
+// get/put 也用于缓存和 JSON。涉及 FitApp 时，带参数的同名调用保守加跑网络互通。
+// Kotlin 属性的无参 get() 不属于请求。
+function usesTransport(text) {
+  return transport.some(pattern => pattern.test(text)) ||
+    (/\bFitApp\b/.test(text) && /\b(?:get|put|text|request)\s*\(\s*[^)\s]/.test(text));
+}
 
 export const fullAndroid = ['android', 'android_tools', 'android_repair'];
 
@@ -60,7 +73,7 @@ export function androidChecks(changes, read) {
       const text = read(id);
       if (!/^package com\.fitapp\.nativeapp\s*$/m.test(text) || text.includes('\0') ||
         sensitive.some(pattern => pattern.test(text))) return fullAndroid;
-      if (transport.test(text)) tools = true;
+      if (usesTransport(text)) tools = true;
     }
   }
   return tools ? fullAndroid.slice(0, 2) : ['android'];

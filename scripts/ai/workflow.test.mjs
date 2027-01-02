@@ -292,6 +292,18 @@ test('只在合并检出与 PR 父提交一致时缩小范围，跨目录移动�
   edit(login, 'class LoginViewModel()');
   assert.deepEqual(read(merge()), expected('android', 'android_tools'));
   git('switch', '-q', 'pr');
+  edit(theme, 'fun show(app: FitApp) = app.get("/account")');
+  assert.deepEqual(read(merge()), expected('android', 'android_tools'));
+  git('switch', '-q', 'pr');
+  edit(theme, 'val color = 1');
+  assert.deepEqual(read(merge()), expected('android', 'android_tools'));
+  git('switch', '-q', 'pr');
+  edit(theme, 'fun check(app: FitApplication) = app.https()?.close()');
+  assert.deepEqual(read(merge()), expected(...native));
+  git('switch', '-q', 'pr');
+  edit(theme, 'val color = 2');
+  assert.deepEqual(read(merge()), expected(...native));
+  git('switch', '-q', 'pr');
   edit(theme, 'fun onClick(app: FitApp) = app.updates');
   assert.deepEqual(read(merge()), expected(...native));
   git('switch', '-q', 'pr');
@@ -360,6 +372,28 @@ test('已核对的界面与登录代码分流，未知、安装保护、变体�
     'testUpdateTest/java/com/fitapp/nativeapp/update/RepairInterop.kt', '../../app/build.gradle.kts']) {
     assert.deepEqual(plan([auth, name]), full);
   }
+});
+
+test('界面文件新增或移除共享连接、登录和业务请求都要扩大范围', () => {
+  const path = 'android-native/app/src/main/java/com/fitapp/nativeapp/home/Dashboard.kt';
+  const code = body => 'package com.fitapp.nativeapp\n' + body;
+  function both(body, expected) {
+    for (const [before, after] of [['', body], [body, '']]) {
+      const checks = androidChecks([{ path, regularEdit: true, before, after }], code);
+      assert.deepEqual(checks, expected, body);
+    }
+  }
+  for (const body of ['(app.context.applicationContext as FitApplication).https()?.close()',
+    'fun stop() = https ()?.close()', 'val policy = FitApplication::https', 'installedHttps()']) {
+    both(body, ['android', 'android_tools', 'android_repair']);
+  }
+  for (const body of ['fun auth(vm: LoginViewModel) = vm.submit(app, password)', 'vm.submit(app, password)',
+    'app.get("/account")', 'app.post(path, body)', 'app.put(path)', 'app.delete(path)', 'app.picture(path)',
+    'app.text(path)', 'app.request(method, path)', 'app.refreshFromPull()', 'val get = FitApp::get',
+    'suspend fun read(client: FitApp) = client.get(path)']) {
+    both(body, ['android', 'android_tools']);
+  }
+  both('val count get() = items.size', ['android']);
 });
 
 test('样式 XML 仅允许既有主题颜色的字面量替换，不能夹带资源或模式修改', () => {
