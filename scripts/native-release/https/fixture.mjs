@@ -6,7 +6,7 @@ import { requireThat, sha256, stringify } from '../sign/json.mjs'
 import { httpsApp } from '../sign/protocol.mjs'
 import { verifyHttps } from './policy.mjs'
 
-// H1 synthetic tests only. The temporary CA never leaves its dedicated directory.
+// Isolated tests only. The temporary CA never leaves its dedicated directory.
 function generate(dir, { roundId, apiOrigin, alternate = false, javaHome = process.env.JAVA_HOME }, scenario) {
   requireThat(typeof alternate === 'boolean' && !(scenario && alternate), 'alternate 仅限 H03a')
   const wrongHostPair = scenario === 'wrongHostPair'
@@ -74,6 +74,10 @@ function generate(dir, { roundId, apiOrigin, alternate = false, javaHome = proce
     rmSync(temp, { recursive: true, force: true })
   }
 }
+
+// RFC 0010 never accepts an endpoint override, a negative vector or a second leaf.
+export const createSingleLeaf = (dir, roundId, javaHome) =>
+  generate(dir, { roundId, javaHome, apiOrigin: 'https://127.0.0.1:19443' })
 
 export const createHttpsFixture = (dir, options) => generate(dir, options)
 

@@ -303,7 +303,7 @@ jobs:
         if: needs.scope.outputs.android != 'false'
         run: |
           export NATIVE_TEST_JAVA_HOME="$JAVA_HOME" NATIVE_TEST_BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          node --test scripts/native-release/{build,control,device,repair,sign}/*.test.mjs
+          node --test scripts/native-release/{build,control,device,repair,sign,single}/*.test.mjs
           node scripts/native-release/drill.mjs --build
       - name: 独立回环 HTTPS 与双客户端请求边界
         if: needs.scope.outputs.android != 'false'

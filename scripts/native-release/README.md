@@ -2,6 +2,8 @@
 
 [普通升级演练](../../docs/rfc/0005-native-updates.md)与无隔离 HTTPS 描述的三版回归使用 `com.fitapp.nativeapp.updateTest`。[隔离 HTTPS 三版](./https/README.md)只使用 [RFC 0009](../../docs/rfc/0009-repair-application-id.md) 的固定新标识。正式更新仍关闭。禁止把仓库工作流当作生产批准人，禁止把演练密钥、样本或权限定为正式配置。网页壳、整站版本和发布标签保持独立。
 
+[小米单机功能复验](./single/README.md)在独立临时环境验证同一账号的 A、B、C 切换。单机结果单独记录，完整分岗与正式交付仍按原方案验收。
+
 ## 本地复现
 
 使用 Node.js 24、JDK 21、Android SDK 34 和 Build Tools 34.0.0。设置 `JAVA_HOME` 和 `ANDROID_HOME`。在仓库根目录执行。为避免冲突，同一工作树不要并行运行 Gradle。私有材料只在一次性临时目录使用，失败后核对临时目录是否清理。
