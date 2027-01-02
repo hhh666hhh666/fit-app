@@ -96,6 +96,8 @@ jobs:
       admin: ${{ steps.plan.outputs.admin }}
       backend: ${{ steps.plan.outputs.backend }}
       android: ${{ steps.plan.outputs.android }}
+      android_tools: ${{ steps.plan.outputs.android_tools }}
+      android_repair: ${{ steps.plan.outputs.android_repair }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -121,6 +123,12 @@ jobs:
       - name: 免构建 android
         if: steps.plan.outputs.android == 'false'
         run: echo 'android 没有相关改动' >> "$GITHUB_STEP_SUMMARY"
+      - name: 免构建 android_tools
+        if: steps.plan.outputs.android_tools == 'false'
+        run: echo '本次 PR 无需执行两版升级与 HTTPS 互通。' >> "$GITHUB_STEP_SUMMARY"
+      - name: 免构建 android_repair
+        if: steps.plan.outputs.android_repair == 'false'
+        run: echo '本次 PR 无需执行三版同签与包名切换。' >> "$GITHUB_STEP_SUMMARY"
 
   backend:
     name: 后端 · Maven 单测
@@ -288,25 +296,25 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: 确认本次无相关改动
-        if: needs.scope.outputs.android == 'false'
+        if: needs.scope.outputs.android_tools == 'false'
         working-directory: .
-        run: echo '范围检查已确认本次 PR 不涉及 android，免跑该组构建。' >> "$GITHUB_STEP_SUMMARY"
+        run: echo '范围检查已确认本次 PR 无需执行两版升级与 HTTPS 互通。' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v7
-        if: needs.scope.outputs.android != 'false'
+        if: needs.scope.outputs.android_tools != 'false'
       - uses: ./.github/actions/android-setup
-        if: needs.scope.outputs.android != 'false'
+        if: needs.scope.outputs.android_tools != 'false'
       - name: 准备离线互通测试依赖
-        if: needs.scope.outputs.android != 'false'
+        if: needs.scope.outputs.android_tools != 'false'
         working-directory: android-native
         run: ./gradlew --no-daemon :app:testDebugUnitTest
       - name: 校验隔离发布工具与两版演练包
-        if: needs.scope.outputs.android != 'false'
+        if: needs.scope.outputs.android_tools != 'false'
         run: |
           export NATIVE_TEST_JAVA_HOME="$JAVA_HOME" NATIVE_TEST_BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
           node --test scripts/native-release/{build,control,device,repair,sign,single}/*.test.mjs
           node scripts/native-release/drill.mjs --build
       - name: 独立回环 HTTPS 与双客户端请求边界
-        if: needs.scope.outputs.android != 'false'
+        if: needs.scope.outputs.android_tools != 'false'
         run: |
           node --test scripts/native-release/https/*.test.mjs
           node scripts/native-release/https/gradle.mjs
@@ -320,23 +328,23 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: 确认本次无相关改动
-        if: needs.scope.outputs.android == 'false'
+        if: needs.scope.outputs.android_repair == 'false'
         working-directory: .
-        run: echo '范围检查已确认本次 PR 不涉及 android，免跑该组构建。' >> "$GITHUB_STEP_SUMMARY"
+        run: echo '范围检查已确认本次 PR 无需执行三版同签与包名切换。' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v7
-        if: needs.scope.outputs.android != 'false'
+        if: needs.scope.outputs.android_repair != 'false'
       - uses: ./.github/actions/android-setup
-        if: needs.scope.outputs.android != 'false'
+        if: needs.scope.outputs.android_repair != 'false'
       # 新运行器可能没有 Gradle 缓存。先解析依赖，再在同一目录离线构建两组原件。
       - name: 准备离线签验依赖
-        if: needs.scope.outputs.android != 'false'
+        if: needs.scope.outputs.android_repair != 'false'
         working-directory: android-native
         run: ./gradlew --no-daemon -PfitApi=https://updates.test.invalid/api :app:testReleaseUnitTest :app:assembleRelease
       - name: 专用连接策略与三版签后原件
-        if: needs.scope.outputs.android != 'false'
+        if: needs.scope.outputs.android_repair != 'false'
         run: node scripts/native-release/repair/drill.mjs --build --https
       - name: 切回原标识的三版修复包、跨代签验与 Kotlin 客户端互通
-        if: needs.scope.outputs.android != 'false'
+        if: needs.scope.outputs.android_repair != 'false'
         run: node scripts/native-release/repair/drill.mjs --build
 
   android-native:
