@@ -317,12 +317,16 @@ test('只在合并检出与 PR 父提交一致时缩小范围，跨目录移动�
 
 test('只有托管运行器上对应的演练任务复用 Gradle，离线与缓存限制保持不变', () => {
   const common = ['--no-build-cache', '--no-configuration-cache', '--max-workers=2'];
-  const local = ['--offline', '--no-daemon', ...common];
   for (const job of ['android-repair', 'android-tools']) {
+    const repair = limit => job === 'android-repair' ? [
+      '-Pkotlin.compiler.execution.strategy=in-process',
+      `-Dorg.gradle.jvmargs=-Xmx1900m -XX:MaxMetaspaceSize=${limit}m -Dfile.encoding=UTF-8`,
+    ] : [];
+    const local = ['--offline', '--no-daemon', ...common, ...repair(640)];
     const env = { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted',
       GITHUB_JOB: job, RUNNER_TEMP: os.tmpdir() };
     assert.deepEqual(offlineGradle(job, env), ['--offline', '--daemon', '-Dorg.gradle.daemon.idletimeout=120000',
-      '-Dorg.gradle.daemon.registry.base=' + path.join(os.tmpdir(), job), ...common]);
+      '-Dorg.gradle.daemon.registry.base=' + path.join(os.tmpdir(), job), ...common, ...repair(1536)]);
     assert.deepEqual(offlineGradle(job, {}), local);
     for (const change of [{ GITHUB_ACTIONS: 'false' }, { RUNNER_ENVIRONMENT: 'self-hosted' },
       { GITHUB_JOB: 'android-client' }, { RUNNER_TEMP: undefined }, { RUNNER_TEMP: 'relative' }]) {

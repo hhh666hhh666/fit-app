@@ -28,6 +28,8 @@ Debug 单测由客户端任务执行。两版任务先校验发布工具，再�
 
 GitHub 托管运行器上的 [HTTPS 配置检查](../../scripts/native-release/https/gradle.mjs)和[三版演练](../../scripts/native-release/repair/drill.mjs)各自在任务内[复用 Gradle 进程](../../scripts/native-release/ci-gradle.mjs)。每次调用仍独立配置、离线运行并禁用构建缓存和配置缓存。进程登记目录位于各自任务的临时目录，空闲两分钟后退出。本地运行这两份脚本仍使用 `--no-daemon`。
 
+三版任务复用的进程需要依次加载 Android、Kotlin 和 Lint 的类。仅这个进程提高 JVM 元空间上限，避免构建之间因空间不足重启。堆上限不变。排查时在任务日志中核对 `Starting a Gradle Daemon` 和 `JVM Metaspace`，并确认六次组包和两次客户端验证都已执行。
+
 ## 后端
 
 在 [backend](../../backend/) 使用 JDK 21 和 Maven。运行单元测试无需启动数据库或 Docker。

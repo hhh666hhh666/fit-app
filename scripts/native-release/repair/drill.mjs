@@ -61,9 +61,7 @@ function pins(trust) {
 
 function gradle(...tasks) {
   const command = ['-classpath', 'gradle/wrapper/gradle-wrapper.jar', 'org.gradle.wrapper.GradleWrapperMain',
-    ...offlineGradle('android-repair'),
-    '-Pkotlin.compiler.execution.strategy=in-process',
-    '-Dorg.gradle.jvmargs=-Xmx1900m -XX:MaxMetaspaceSize=640m -Dfile.encoding=UTF-8', ...tasks]
+    ...offlineGradle('android-repair'), ...tasks]
   execFileSync(join(tools.javaHome, 'bin/java'), command, { cwd: android, windowsHide: true, stdio: 'inherit' })
 }
 
