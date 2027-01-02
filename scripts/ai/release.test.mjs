@@ -9,6 +9,7 @@ import { compare, parseRefs, versionOf } from './release-lib.mjs';
 import { impact, pendingNotes } from './release-preflight.mjs';
 import { checkVersion, prepare, releaseState } from './prepare-release.mjs';
 import { assertCheckout, pushTag, release } from './release.mjs';
+import { ciJobs } from './ci-fixture.mjs';
 import { jobs } from './watch-ci.mjs';
 import { checkRelease, releaseJobs, restoreEvidence, watchPush } from './watch-release.mjs';
 import { hostStatus, publicStatus } from './verify-release.mjs';
@@ -101,7 +102,7 @@ test('监控绑定标签、提交、事件和全部步骤，主线 CI 按 push �
   const outputs = ['[{"databaseId":11}]', JSON.stringify(run), grouped];
   assert.ok((await watchPush({ tag, head }, () => outputs.shift())).restored);
   const ci = { ...run, workflowName: 'CI', headBranch: 'master',
-    jobs: jobs.map(name => ({ name, status: 'completed', conclusion: 'success' })) };
+    jobs: ciJobs() };
   const query = (...args) => args[1] === 'list' ? '[{"databaseId":1}]' : JSON.stringify(ci);
   assert.equal((await watchPush({ head }, query)).jobs.length, jobs.length);
   ci.jobs.pop();

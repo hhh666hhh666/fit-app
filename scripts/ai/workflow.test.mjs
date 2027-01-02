@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { affected, command } from './preflight.mjs';
 import { bash, dependencies, inputKey, plan, reusable, schedule, summarize } from './verify.mjs';
 import { validate } from './create-pr.mjs';
-import { checkRun, inspect, jobs, watch } from './watch-ci.mjs';
+import { ciJobs } from './ci-fixture.mjs';
+import { builds, checkRun, exempt, inspect, jobs, scope, watch } from './watch-ci.mjs';
 
 const all = ['frontend', 'admin', 'backend', 'android-native'];
 
@@ -23,6 +24,14 @@ test('用户可见日志、共享字段和跨模块影响扩大检查范围', ()
   for (const files of [['frontend/x', 'backend/y'], ['.github/workflows/ci.yml'],
     ['.agents/skills/wrap-up/SKILL.md'], ['scripts/ai/verify.mjs']]) assert.deepEqual(affected(files), all);
   assert.deepEqual(affected(['README.md'], true), all);
+  assert.deepEqual(affected(['docs/rfc/0010.md', 'README.md']), []);
+  for (const path of ['src/utils/diagnostics.ts', 'src/uni.scss', 'src/static/favicon.svg', 'src/assets/fonts/a.ttf']) {
+    assert.deepEqual(affected(['frontend/' + path]), ['frontend', 'admin']);
+  }
+  for (const file of ['frontend/nginx.conf', 'scripts/native-release/sign/README.md', 'unknown/file.md']) {
+    assert.deepEqual(affected([file]), all);
+  }
+  assert.deepEqual(affected(['backend/src/main/resources/agent/agent-api.md']), ['backend']);
 });
 
 test('验证覆盖仓库守卫和各工程，工作流名称与 CI 同步', () => {
@@ -151,13 +160,13 @@ test('工作树实测：预检区分未跟踪和未暂存，提交前后复用�
   git('add', '.');
   git('commit', '-qm', 'fixture');
   git('branch', 'baseline');
-  write('说明.md', 'v1\n');
-  assert.deepEqual(script('preflight').untracked, ['说明.md']);
-  git('add', '说明.md');
-  write('说明.md', 'v2\n');
-  assert.deepEqual(script('preflight').unstaged, ['说明.md']);
+  write('README.md', 'v1\n');
+  assert.deepEqual(script('preflight').untracked, ['README.md']);
+  git('add', 'README.md');
+  write('README.md', 'v2\n');
+  assert.deepEqual(script('preflight').unstaged, ['README.md']);
   assert.throws(() => verify(), /未暂存/);
-  git('add', '说明.md');
+  git('add', 'README.md');
   assert.equal(verify().recorded, true);
   git('commit', '-qm', 'docs: test');
   assert.equal(verify().reused, true);
@@ -194,7 +203,7 @@ const checks = jobs.map(name => ({ name, status: 'COMPLETED', conclusion: 'SUCCE
   workflowName: 'CI', detailsUrl: 'https://example.org/actions/runs/42/job/1' }));
 const pr = { headRefOid: head, state: 'OPEN', statusCheckRollup: checks };
 const run = { headSha: head, workflowName: 'CI', event: 'pull_request', status: 'completed',
-  conclusion: 'success', jobs: jobs.map(name => ({ name, status: 'completed', conclusion: 'success' })) };
+  conclusion: 'success', jobs: ciJobs() };
 
 test('CI 缺项、运行中、跳过、取消、失败、混合运行及过期提交都不能通过', () => {
   const inspectChecks = list => inspect({ ...pr, statusCheckRollup: list }, head);
@@ -221,4 +230,75 @@ test('等待结束再核对一次 PR，提交变化时停止', async () => {
   assert.equal((await watch(input, () => responses.shift())).jobs.length, jobs.length);
   responses.push(pr, run, { ...pr, headRefOid: 'other' });
   await assert.rejects(watch(input, () => responses.shift()), /提交已变化/);
+});
+
+test('只在合并检出与 PR 父提交一致时缩小范围，跨目录移动计入旧路径', t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fit-ci-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => command('git', args, { cwd });
+  const script = fileURLToPath(new URL('./ci-scope.mjs', import.meta.url));
+  const output = path.join(cwd, 'output');
+  git('init', '-q', '-b', 'base');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.invalid');
+  for (const dir of ['docs', 'backend']) fs.mkdirSync(path.join(cwd, dir));
+  fs.writeFileSync(path.join(cwd, 'backend/API.md'), 'old');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  git('switch', '-qc', 'pr');
+  function merge() {
+    git('add', '--', 'docs');
+    git('commit', '-qm', 'pr');
+    const head = git('rev-parse', 'HEAD');
+    git('switch', '-q', 'base');
+    git('merge', '-q', '--no-ff', '-m', 'merge', 'pr');
+    return { BASE_SHA: git('rev-parse', 'HEAD^1'), HEAD_SHA: head, GITHUB_SHA: git('rev-parse', 'HEAD') };
+  }
+  function read(vars) {
+    fs.writeFileSync(output, '');
+    command(process.execPath, [script], { cwd, env: { ...process.env, GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_OUTPUT: output, ...vars } });
+    return fs.readFileSync(output, 'utf8').trim().split(/\r?\n/).sort();
+  }
+  const expected = (...modules) => ['admin', 'android', 'backend', 'frontend'].map(k => k + '=' + modules.includes(k));
+  fs.writeFileSync(path.join(cwd, 'docs', '记录 含空格.md'), 'v1');
+  const docs = merge();
+  assert.deepEqual(read(docs), expected());
+  for (const wrong of [{ GITHUB_EVENT_NAME: 'push' }, { GITHUB_SHA: base }, { BASE_SHA: docs.HEAD_SHA },
+    { HEAD_SHA: base }, { BASE_SHA: '0'.repeat(40) }, { BASE_SHA: '' }]) {
+    assert.deepEqual(read({ ...docs, ...wrong }), expected('admin', 'android', 'backend', 'frontend'));
+  }
+  git('switch', '-q', 'pr');
+  git('mv', 'backend/API.md', 'docs/API.md');
+  assert.deepEqual(read(merge()), expected('backend'));
+});
+
+test('六个构建任务逐项执行或按范围免跑，原生三组须并行且在同一汇总任务收齐', () => {
+  const yaml = fs.readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  assert.match(yaml, /needs: \[android-client, android-tools, android-repair\]/);
+  for (const [name, [module, ...steps]] of Object.entries(builds)) {
+    const body = yaml.split('    name: ' + name)[1].split(/\n  [\w-]+:/)[0];
+    assert.ok(body.includes('    needs: scope'));
+    assert.ok(body.includes('- name: ' + exempt + '\n        if: needs.scope.outputs.' + module + " == 'false'"));
+    for (const task of steps) {
+      assert.ok(body.includes('- name: ' + task + '\n        if: needs.scope.outputs.' + module + " != 'false'"));
+    }
+  }
+  const omitted = ['frontend', 'admin', 'android', 'backend'];
+  const docs = { ...run, jobs: ciJobs(omitted) };
+  assert.equal(checkRun(docs, head), true);
+  assert.throws(() => checkRun({ ...docs, event: 'push' }, head, 'push'));
+  assert.equal(checkRun({ ...run, jobs: ciJobs(['android', 'backend']) }, head), true);
+  for (const name of Object.keys(builds)) {
+    const partial = ciJobs();
+    partial.find(j => j.name === name).steps.at(-1).conclusion = 'skipped';
+    assert.throws(() => checkRun({ ...run, jobs: partial }, head));
+    const mismatch = ciJobs(omitted);
+    mismatch.find(j => j.name === name).steps.shift();
+    assert.throws(() => checkRun({ ...run, jobs: mismatch }, head));
+  }
+  const bad = ciJobs(omitted);
+  bad.find(j => j.name === scope).steps.pop();
+  assert.throws(() => checkRun({ ...run, jobs: bad }, head));
 });

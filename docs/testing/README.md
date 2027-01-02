@@ -2,9 +2,15 @@
 
 按[审阅检查表](../ai-workflow/templates/review.md)确定本地验证范围。下列命令从对应工程目录执行。远端任务见[持续集成工作流](../../.github/workflows/ci.yml)，分层和新增测试的要求见[系统说明](./系统说明.md)。
 
+## 持续集成范围
+
+所有 PR 都运行文档、静态检查和仓库守卫。[范围检查](../../scripts/ai/ci-scope.mjs)核实 PR 合并提交的两个父提交，比较目标提交与合并结果。重命名同时计入旧路径与新路径。仅修改 `docs/` 下的 Markdown 或[根文档清单](../../scripts/ai/preflight.mjs)中的文件时，工程任务仍运行并报告免构建原因。构建输入、测试样本和脚本中的 Markdown 按所属路径判断。
+
+单工程及共享文件按[本地验证规则](../ai-workflow/handbook/local-pr.md#执行检查)检查。合并差异不明或主干推送时运行全部工程。等待脚本会核对任务和步骤，独立审阅、合并及正式发布的授权条件不变。
+
 ## Android 原生客户端
 
-[原生工程说明](../../android-native/README.md)列出 SDK、Wrapper、隔离服务和设备测试命令。CI 检查单元测试、Lint 与 Debug 构建。模拟器联调和小米真机验收按 [RFC 0004](../rfc/0004-android-native.md) 第 8 节分别记录。
+[原生工程说明](../../android-native/README.md)列出 SDK、Wrapper、隔离服务和设备测试命令。CI 并行检查客户端、两版升级与 HTTPS 互通、三版同签与包名切换。各组单独准备 Gradle 依赖，演练不共享临时文件。三版演练先构建隔离 HTTPS 包，再在同一目录切回原标识，验证没有残留。原有 Android 任务汇总三组结果。模拟器联调和小米真机验收按 [RFC 0004](../rfc/0004-android-native.md) 第 8 节分别记录。
 
 ## 后端
 
