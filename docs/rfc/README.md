@@ -15,6 +15,7 @@
 | 0007 | [同签修复包三版隔离演练与签名账本换代](./0007-repair-drill.md) | 实施中 | — | [v1–v2 · PR #55](https://github.com/hhh666hhh666/fit-app/pull/55) · [0009](0009-repair-application-id.md) 调整隔离 HTTPS 三版包名和实物复用条件 |
 | 0008 | [三版隔离包的 HTTPS 连接与设备预检](./0008-isolated-https.md) | 实施中 | — | [v1–v3 · PR #58](https://github.com/hhh666hhh666/fit-app/pull/58) · [0009](0009-repair-application-id.md) 调整三版包名 |
 | 0009 | [三版隔离 HTTPS 演练使用独立应用标识](0009-repair-application-id.md) | 实施中 | — | [v1 · PR #62](https://github.com/hhh666hhh666/fit-app/pull/62) · [构建与跨端核验 · PR #63](https://github.com/hhh666hhh666/fit-app/pull/63) · 部分替代 [0007](0007-repair-drill.md) 的包名和实物限制、[0008](0008-isolated-https.md) 的包名限制 |
+| 0010 | [小米单机正常升级功能复验](0010-single-device-drill.md) | 未开始 | — | [v1 · PR #65](https://github.com/hhh666hhh666/fit-app/pull/65) · 沿用 [0009](0009-repair-application-id.md) 的 R9 身份，单独记录功能结果 |
 
 ## 查找与登记
 
