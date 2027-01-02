@@ -5,6 +5,7 @@ import https from 'node:https'
 import net from 'node:net'
 import test from 'node:test'
 import { httpsApp } from '../sign/protocol.mjs'
+import { createClock } from './guard.mjs'
 import { route } from './routes.mjs'
 import { openWindow } from './window.mjs'
 
@@ -199,6 +200,18 @@ test('请求到达时再次检查授权，拒绝转发并隐去原始异常', as
   allowed = false
   await assert.rejects(win.send('/api/account'))
   assert.equal((await win.expired).message, '单机授权或隔离读端失效')
+})
+
+test('52 小时的授权在开放过程中到期，证书仍有效也必须阻断请求', async t => {
+  const hour = 3600_000
+  let elapsed = 0
+  const clock = createClock(0, 6 * 86400, 52 * hour, () => elapsed, () => elapsed)
+  elapsed = 52 * hour - 1
+  const win = await fixture(t, 'A', () => assert.fail(), clock.check)
+  elapsed++
+  await assert.rejects(win.send('/api/account'))
+  assert.match((await win.expired).message, /失效/)
+  assert.equal(win.listener.listening, false)
 })
 
 test('接收训练正文期间授权失效，禁止向上游发出写入', async t => {

@@ -42,10 +42,22 @@ export function mergedSource() {
   return head
 }
 
+// Only an unambiguous, second-precision deadline from the local operator is accepted.
+export function grantDeadline(value, now = Date.now()) {
+  const match = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(Z|\+08:00)$/.exec(value)
+  const time = Date.parse(value)
+  const offset = match?.[2] === '+08:00' ? 8 * hour : 0
+  requireThat(match && Number.isSafeInteger(time) &&
+    new Date(time + offset).toISOString() === match[1] + '.000Z' && time - now >= 48 * hour,
+  '授权截止时间无效或不足 48 小时')
+  return time
+}
+
 // Keep one monotonic anchor across build, operator pauses, windows and the overnight wait.
-export function createClock(before, after, now = Date.now, tick = () => performance.now()) {
+export function createClock(before, after, grant, now = Date.now, tick = () => performance.now()) {
   const start = now(), mono = tick()
-  const end = Math.min(after * 1000, start + 72 * hour)
+  requireThat(Number.isSafeInteger(grant), '缺少本轮授权期限')
+  const end = Math.min(grant, after * 1000, start + 72 * hour)
   let last = start
   function check() {
     const wall = now(), elapsed = tick() - mono

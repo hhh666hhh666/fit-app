@@ -22,14 +22,19 @@ async function run(device) {
   for (const signal of signals) process.on(signal, stop)
   const io = device ? terminal(control) : null
   try {
-    let head
+    let head, until
     if (device) {
       phase = '主干与授权核对'
       head = mergedSource()
       io.print('当前主干 ' + head)
-      await io.ask('仅限当次已获授权的 S2。确认独立审阅、唯一小米、连续运行及私密终端条件已满足',
+      until = await io.deadline()
+      await io.ask('仅限当次已获授权的 S2。确认上述截止时间、独立审阅、唯一小米、连续运行及私密终端条件已满足',
         ['START-R9'], control.signal)
     }
+    const start = Date.now()
+    const limit = start + 72 * 3600_000
+    const grant = device ? Math.min(until, limit) : limit
+    requireThat(grant - start >= 48 * 3600_000, '本轮授权剩余时间不足')
     await closed()
     control.signal.throwIfAborted()
     phase = '仓外临时目录与 HTTPS'
@@ -40,7 +45,7 @@ async function run(device) {
         const { raw, cert, httpsSha256 } = tls
         const policy = verifyHttps(raw, { roundId, apiOrigin: 'https://127.0.0.1:19443', httpsSha256,
           javaHome: tools.javaHome })
-        const clock = createClock(policy.notBefore, policy.notAfter)
+        const clock = createClock(policy.notBefore, policy.notAfter, grant)
         phase = '三版离线构建与签验'
         console.log(phase)
         const verify = await buildRound({ root: pkg, tls: { raw, cert, httpsSha256 }, roundId, tools })

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import test from 'node:test'
-import { createClock, mode, watch } from './guard.mjs'
+import { createClock, grantDeadline, mode, watch } from './guard.mjs'
 
 const hour = 3600_000
 const tty = [{ isTTY: true }, { isTTY: true }, { isTTY: true }]
@@ -26,7 +26,7 @@ test('默认仅显示帮助，无法用外部材料、非交互环境或额外�
 })
 
 test('启动至少剩余 48 小时，最长 72 小时，授权到期、时钟跳变或回退均停', () => {
-  const create = (lifetime, offset = 0) => createClock(offset, lifetime / 1000, () => wall, () => mono)
+  const create = (lifetime, offset = 0) => createClock(offset, lifetime / 1000, lifetime, () => wall, () => mono)
   let wall = 0, mono = 0
   assert.throws(() => create(48 * hour - 1000))
   assert.throws(() => create(72 * hour, 1))
@@ -44,6 +44,26 @@ test('启动至少剩余 48 小时，最长 72 小时，授权到期、时钟跳
   assert.equal(longer.check(), wall)
   wall = mono = 72 * hour
   assert.throws(() => longer.check())
+})
+
+test('授权截止早于证书与 72 小时上限时按授权停，不接受缺失、歧义或无效日期', () => {
+  const start = Date.parse('2027-01-01T00:00:00Z')
+  let wall = start
+  const end = grantDeadline('2027-01-03T12:00:00+08:00', start)
+  assert.equal(end, start + 52 * hour)
+  assert.equal(end, grantDeadline('2027-01-03T04:00:00Z', start))
+  for (const bad of ['', '2027-01-03T04:00:00', '2027-01-02T23:59:59Z', '2027-02-30T00:00:00Z',
+    '2027-01-03T24:00:00Z', '2027-01-03T00:00:00+07:00']) assert.throws(() => grantDeadline(bad, start))
+  const clock = grant => createClock(start / 1000, start / 1000 + 6 * 86400, grant, () => wall, () => wall - start)
+  assert.throws(() => clock(undefined))
+  const active = clock(end)
+  assert.equal(active.end, end)
+  wall = end - 1
+  active.check()
+  wall++
+  assert.throws(() => active.check())
+  wall += hour
+  assert.throws(() => active.check())
 })
 
 test('等待期间读端退出取消交互，正常结束移除轮询，已中止时不回调', async t => {
