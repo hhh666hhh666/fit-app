@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { offlineGradle } from '../ci-gradle.mjs'
 import { id } from '../control/storage.mjs'
 import { saveNew } from '../sign/io.mjs'
 import { sha256 } from '../sign/json.mjs'
@@ -18,7 +19,7 @@ const roundId = id()
 function run(label, args, expected) {
   const result = spawnSync(join(process.env.JAVA_HOME, 'bin/java'), [
     '-classpath', 'gradle/wrapper/gradle-wrapper.jar', 'org.gradle.wrapper.GradleWrapperMain',
-    '--offline', '--no-daemon', '--no-build-cache', '--no-configuration-cache', '--max-workers=2',
+    ...offlineGradle('android-tools'),
     '--console=plain', '--dry-run', '-Dorg.gradle.jvmargs=-Xmx1024m -Dfile.encoding=UTF-8', ...args,
   ], { cwd: android, windowsHide: true, encoding: 'utf8', timeout: 180000 })
   assert(!result.error && !result.signal, label + ' 构建工具不可用')

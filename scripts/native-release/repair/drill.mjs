@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { collect, treeDigest } from '../build/collector.mjs'
 import { repairRecipeDigest } from '../build/recipe.mjs'
+import { offlineGradle } from '../ci-gradle.mjs'
 import { id } from '../control/storage.mjs'
 import { verifyApk } from '../sign/apk.mjs'
 import { readFile, saveNew } from '../sign/io.mjs'
@@ -60,9 +61,7 @@ function pins(trust) {
 
 function gradle(...tasks) {
   const command = ['-classpath', 'gradle/wrapper/gradle-wrapper.jar', 'org.gradle.wrapper.GradleWrapperMain',
-    '--offline', '--no-daemon', '--no-build-cache', '--no-configuration-cache', '--max-workers=2',
-    '-Pkotlin.compiler.execution.strategy=in-process',
-    '-Dorg.gradle.jvmargs=-Xmx1900m -XX:MaxMetaspaceSize=640m -Dfile.encoding=UTF-8', ...tasks]
+    ...offlineGradle('android-repair'), ...tasks]
   execFileSync(join(tools.javaHome, 'bin/java'), command, { cwd: android, windowsHide: true, stdio: 'inherit' })
 }
 

@@ -9,6 +9,7 @@ import { bash, dependencies, inputKey, plan, reusable, schedule, summarize } fro
 import { validate } from './create-pr.mjs';
 import { androidChecks } from './android-scope.mjs';
 import { ciJobs } from './ci-fixture.mjs';
+import { offlineGradle } from '../native-release/ci-gradle.mjs';
 import { builds, checkRun, exempt, inspect, jobs, mandatory, scope, watch } from './watch-ci.mjs';
 
 const all = ['frontend', 'admin', 'backend', 'android-native'];
@@ -314,6 +315,47 @@ test('只在合并检出与 PR 父提交一致时缩小范围，跨目录移动�
   assert.deepEqual(read(merge()), expected(...native));
 });
 
+test('只有托管运行器上对应的演练任务复用 Gradle，离线与缓存限制保持不变', () => {
+  const common = ['--no-build-cache', '--no-configuration-cache', '--max-workers=2'];
+  for (const job of ['android-repair', 'android-tools']) {
+    const repair = limit => job === 'android-repair' ? [
+      '-Pkotlin.compiler.execution.strategy=in-process',
+      `-Dorg.gradle.jvmargs=-Xmx1900m -XX:MaxMetaspaceSize=${limit}m -Dfile.encoding=UTF-8`,
+    ] : [];
+    const local = ['--offline', '--no-daemon', ...common, ...repair(640)];
+    const env = { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted',
+      GITHUB_JOB: job, RUNNER_TEMP: os.tmpdir() };
+    assert.deepEqual(offlineGradle(job, env), ['--offline', '--daemon', '-Dorg.gradle.daemon.idletimeout=120000',
+      '-Dorg.gradle.daemon.registry.base=' + path.join(os.tmpdir(), job), ...common, ...repair(1536)]);
+    assert.deepEqual(offlineGradle(job, {}), local);
+    for (const change of [{ GITHUB_ACTIONS: 'false' }, { RUNNER_ENVIRONMENT: 'self-hosted' },
+      { GITHUB_JOB: 'android-client' }, { RUNNER_TEMP: undefined }, { RUNNER_TEMP: 'relative' }]) {
+      assert.deepEqual(offlineGradle(job, { ...env, ...change }), local);
+    }
+  }
+});
+
+test('Debug 单测只在客户端执行，两版先构建再离线互通，三版预热后在同一目录切回原标识', () => {
+  const yaml = fs.readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const job = name => yaml.split('\n  android-' + name + ':\n')[1].split(/\n  [\w-]+:/)[0];
+  assert.match(job('client'), /:app:testDebugUnitTest/);
+  assert.equal(yaml.match(/:app:testDebugUnitTest/g).length, 1);
+  const commands = name => job(name).split('\n').map(line => line.trim().replace(/^run: /, ''))
+    .filter(line => /^(node |\.\/gradlew )/.test(line));
+  assert.deepEqual(commands('tools'), [
+    'node --test scripts/native-release/{build,control,device,repair,sign,single}/*.test.mjs',
+    'node scripts/native-release/drill.mjs --build',
+    'node --test scripts/native-release/https/*.test.mjs',
+    'node scripts/native-release/https/gradle.mjs',
+    'node scripts/native-release/https/network.mjs',
+  ]);
+  assert.deepEqual(commands('repair'), [
+    './gradlew --no-daemon -PfitApi=https://updates.test.invalid/api :app:testReleaseUnitTest :app:assembleRelease',
+    'node scripts/native-release/repair/drill.mjs --build --https',
+    'node scripts/native-release/repair/drill.mjs --build',
+  ]);
+});
+
 test('六个构建任务逐项执行或按范围免跑，原生三组须并行且在同一汇总任务收齐', () => {
   const yaml = fs.readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   assert.match(yaml, /needs: \[android-client, android-tools, android-repair\]/);
@@ -335,9 +377,11 @@ test('六个构建任务逐项执行或按范围免跑，原生三组须并行�
   assert.throws(() => checkRun({ ...docs, event: 'push' }, head, 'push'));
   assert.equal(checkRun({ ...run, jobs: ciJobs(['android', 'android_tools', 'android_repair', 'backend']) }, head), true);
   for (const name of Object.keys(builds)) {
-    const partial = ciJobs();
-    partial.find(j => j.name === name).steps.at(-1).conclusion = 'skipped';
-    assert.throws(() => checkRun({ ...run, jobs: partial }, head));
+    for (const task of builds[name].slice(1)) {
+      const partial = ciJobs();
+      partial.find(j => j.name === name).steps.find(s => s.name === task).conclusion = 'skipped';
+      assert.throws(() => checkRun({ ...run, jobs: partial }, head));
+    }
     const mismatch = ciJobs(omitted);
     mismatch.find(j => j.name === name).steps.shift();
     assert.throws(() => checkRun({ ...run, jobs: mismatch }, head));

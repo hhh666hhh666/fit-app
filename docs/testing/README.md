@@ -24,6 +24,12 @@
 
 [原生工程说明](../../android-native/README.md)列出 SDK、Wrapper、隔离服务和设备测试命令。CI 并行检查客户端、两版升级与 HTTPS 互通、三版同签与包名切换。各组单独准备 Gradle 依赖，演练不共享临时文件。三版演练先构建隔离 HTTPS 包，再在同一目录切回原标识，验证没有残留。原有 Android 任务汇总三组结果。模拟器联调和小米真机验收按 [RFC 0004](../rfc/0004-android-native.md) 第 8 节分别记录。
 
+Debug 单测由客户端任务执行。两版任务先校验发布工具，再构建两版演练包。首包的构建和单测会解析 `updateTest` 依赖，供后续离线 HTTPS 检查使用。三版任务从首包起离线，仍先执行 Release 单测和打包准备依赖。
+
+GitHub 托管运行器上的 [HTTPS 配置检查](../../scripts/native-release/https/gradle.mjs)和[三版演练](../../scripts/native-release/repair/drill.mjs)各自在任务内[复用 Gradle 进程](../../scripts/native-release/ci-gradle.mjs)。每次调用仍独立配置、离线运行并禁用构建缓存和配置缓存。进程登记目录位于各自任务的临时目录，空闲两分钟后退出。本地运行这两份脚本仍使用 `--no-daemon`。
+
+三版任务复用的进程需要依次加载 Android、Kotlin 和 Lint 的类。仅这个进程提高 JVM 元空间上限，避免构建之间因空间不足重启。堆上限不变。排查时在任务日志中核对 `Starting a Gradle Daemon` 和 `JVM Metaspace`，并确认六次组包和两次客户端验证都已执行。
+
 ## 后端
 
 在 [backend](../../backend/) 使用 JDK 21 和 Maven。运行单元测试无需启动数据库或 Docker。
