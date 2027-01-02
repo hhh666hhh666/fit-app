@@ -166,7 +166,7 @@ mvn -B -ntp spring-boot:run
 |---|---|
 | `FIT_NATIVE_UPDATES_ENABLED` | 仅显式 `true` 允许检查，且同时关闭 `SPRING_FLYWAY_ENABLED` 和 `FITAPP_LOGS_MIGRATE` |
 | `FIT_NATIVE_UPDATES_DIR` | 挂载校验器的整个只读 public 目录，含现行状态、成品及内容为认证代次的 `migration.ready` |
-| `FIT_NATIVE_UPDATES_APPLICATION_ID`、`FIT_NATIVE_UPDATES_API_ORIGIN` | 演练包为 `com.fitapp.nativeapp.updateTest`。源不含路径，限 `https://updates.test.invalid` 或 HTTPS 的 `127.0.0.1`、`10.0.2.2` 加 1024–65535 端口 |
+| `FIT_NATIVE_UPDATES_APPLICATION_ID`、`FIT_NATIVE_UPDATES_API_ORIGIN` | 普通演练和无描述三版为 `com.fitapp.nativeapp.updateTest`，限 `https://updates.test.invalid` 或 HTTPS 的 `127.0.0.1`、`10.0.2.2` 加 1024–65535 端口。[隔离 HTTPS 三版](../../scripts/native-release/https/README.md)为 `com.fitapp.nativeapp.repair9.updateTest`，只允许 `https://127.0.0.1:<端口>`，端口范围相同。源不含路径。普通部署示例仍用旧标识 |
 | `FIT_NATIVE_UPDATES_TRUST_EPOCH` | 清单信任代次，首代 1，与认证代次分开 |
 | `FIT_NATIVE_UPDATES_SIGNER_SHA256` | 唯一 APK 签名证书 DER 的 64 位小写十六进制 SHA-256 |
 | `FIT_NATIVE_UPDATES_PUBLIC_KEYS` | 主、备用 P-256 公钥各一项，用逗号连接。每项为 `keyId:标准Base64编码的SPKI` |

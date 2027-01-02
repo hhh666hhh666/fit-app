@@ -11,6 +11,8 @@ import static com.example.fitapp.module.nativeupdate.UpdateFixture.*;
 import static org.assertj.core.api.Assertions.*;
 
 class ManifestVerifierTest {
+    private static final String UPDATE_TEST = "com.fitapp.nativeapp.updateTest";
+    private static final String REPAIR9 = "com.fitapp.nativeapp.repair9.updateTest";
     @TempDir Path root;
 
     @Test
@@ -35,6 +37,68 @@ class ManifestVerifierTest {
                         .isInstanceOf(Exception.class);
             }
         }
+    }
+
+    private static UpdateChannel channel(UpdateFixture fixture, String applicationId, String origin) {
+        var env = new MockEnvironment();
+        fixture.settings.forEach(env::setProperty);
+        env.setProperty("FIT_NATIVE_UPDATES_APPLICATION_ID", applicationId);
+        env.setProperty("FIT_NATIVE_UPDATES_API_ORIGIN", origin);
+        return new UpdateChannel(env);
+    }
+
+    @Test
+    void repair9RequiresCanonicalLoopbackWithoutChangingExistingOrigins() throws Exception {
+        var fixture = new UpdateFixture(root);
+        fixture.ready(EPOCH);
+        fixture.empty(false, EPOCH, GRANT);
+        String loopback = "https://127.0.0.1:1024";
+        String production = "https://fit.11-2.cn";
+        assertThat(channel(fixture, REPAIR9, loopback).loginEpoch()).isEqualTo(EPOCH);
+        assertThat(channel(fixture, REPAIR9, "https://127.0.0.1:65535").loginEpoch()).isEqualTo(EPOCH);
+        for (String origin : new String[]{"https://updates.test.invalid", "https://10.0.2.2:19443"}) {
+            assertThat(channel(fixture, UPDATE_TEST, origin).loginEpoch()).as(origin).isEqualTo(EPOCH);
+            assertThat(channel(fixture, REPAIR9, origin).loginEpoch()).as(origin).isNull();
+        }
+        for (String origin : new String[]{production, "http://127.0.0.1:1024", "https://localhost:1024",
+                "https://127.0.0.2:1024", "https://[::1]:1024", "https://user@127.0.0.1:1024",
+                "https://127.0.0.1", "https://127.0.0.1:1023", "https://127.0.0.1:65536",
+                "https://127.0.0.1:01024", loopback + "/", loopback + "?x", loopback + "#x"}) {
+            assertThat(channel(fixture, REPAIR9, origin).loginEpoch()).as(origin).isNull();
+        }
+        assertThat(channel(fixture, "com.fitapp.nativeapp", production).loginEpoch()).isEqualTo(EPOCH);
+        assertThat(channel(fixture, UPDATE_TEST, production).loginEpoch()).isNull();
+        for (String id : new String[]{"com.fitapp.nativeapp", "com.fitapp.nativeapp.d48.updateTest",
+                "com.fitapp.nativeapp.repair99.updateTest", REPAIR9 + ".debug"}) {
+            assertThat(channel(fixture, id, loopback).loginEpoch()).as(id).isNull();
+        }
+    }
+
+    @Test
+    void validSignaturesCannotCrossApplicationOrPortOnLoopback() throws Exception {
+        var fixture = new UpdateFixture(root);
+        fixture.ready(EPOCH);
+        String origin = fixture.settings.get("FIT_NATIVE_UPDATES_API_ORIGIN");
+        var ordinary = channel(fixture, UPDATE_TEST, origin);
+        var repair = channel(fixture, REPAIR9, origin);
+        var otherPort = channel(fixture, REPAIR9, "https://127.0.0.1:65535");
+
+        byte[] apk = {1, 2, 3};
+        fixture.release(20, apk, EPOCH, GRANT);
+        var first = ordinary.snapshot().current();
+        try (var release = ordinary.open(first)) {
+            assertThat(release.manifest().sequence()).isEqualTo(20);
+        }
+        assertThatThrownBy(() -> repair.open(first)).isInstanceOf(IllegalArgumentException.class);
+
+        fixture.settings.put("FIT_NATIVE_UPDATES_APPLICATION_ID", REPAIR9);
+        fixture.release(20, apk, EPOCH, GRANT);
+        var second = repair.snapshot().current();
+        try (var release = repair.open(second)) {
+            assertThat(release.manifest().sequence()).isEqualTo(20);
+        }
+        assertThatThrownBy(() -> ordinary.open(second)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> otherPort.open(second)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

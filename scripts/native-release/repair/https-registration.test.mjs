@@ -10,13 +10,14 @@ import { execute, executeRepair, repairSnapshot } from '../control/validator.mjs
 import { createHttpsFixture } from '../https/fixture.mjs'
 import { verifyHttps } from '../https/policy.mjs'
 import { parseJson, seconds, sha256, stringify } from '../sign/json.mjs'
-import { readLedger } from '../sign/offline.mjs'
-import { signApproval, signBuildApproval, signCandidate, signManifest, signReceipt } from '../sign/protocol.mjs'
+import { initLedger, readLedger, verifyOrdinaryReceipt } from '../sign/offline.mjs'
+import { checkTrust, httpsApp, ordinaryApp, signApproval, signBuildApproval, signCandidate, signManifest,
+  signReceipt, verifyManifest } from '../sign/protocol.mjs'
 import { initRepairLedger, prepareRepairSigning, readRepairLedger, repairLedgerSha256,
   repairPins } from '../sign/repair-ledger.mjs'
 import { coordinator, registrationHash } from './coordinator.mjs'
 import { approveTransition, challenge, checkApprovals, handoff } from './handoff.mjs'
-import { makeFault, makePlan } from './plan.mjs'
+import { makeFault, makePlan, validatePlan } from './plan.mjs'
 import { httpsBinding, repairRole } from './registration.mjs'
 import { initWitness, witness } from './witness.mjs'
 
@@ -46,7 +47,7 @@ function registration(t) {
   const first = key('first'), fault = key('fault'), ledger = key('ledger'), control = key('control')
   const audience = key('audience'), source = key('source'), release = key('release')
   const oldTrust = {
-    applicationId: 'com.fitapp.nativeapp.updateTest', apiOrigin, trustEpoch: 1,
+    applicationId: httpsApp, apiOrigin, trustEpoch: 1,
     signerSha256: sha256('apk'), receiptKey: source.pin, signingApprovalKey: ledger.pin,
     approvalKey: release.pin, manifestKeys: [first.pin, fault.pin],
   }
@@ -64,9 +65,48 @@ function registration(t) {
   return { reg, anchor, dir, first, fault, ledger, control, audience, source, release }
 }
 
+function sameOriginLegacy({ httpsSha256, httpsPolicy, oldTrust, newTrust, ...rest }) {
+  return { ...rest, oldTrust: { ...oldTrust, applicationId: ordinaryApp },
+    newTrust: { ...newTrust, applicationId: ordinaryApp } }
+}
+
+test('R9 新旧标识与模式双向绑定，普通入口在建立目录前拒绝 R9', t => {
+  const { reg, first } = registration(t)
+  const legacy = sameOriginLegacy(reg)
+  const { oldTrust: trust, root, ledger, resumeKey, audienceKey } = reg
+  const { httpsSha256, httpsPolicy, ...stripped } = reg
+  assert.throws(() => registrationHash(stripped), /应用标识/)
+  assert.throws(() => registrationHash({ ...legacy, httpsSha256, httpsPolicy }), /应用标识/)
+  for (const name of ['oldTrust', 'newTrust']) {
+    assert.throws(() => registrationHash({ ...reg, [name]: legacy[name] }), /应用标识/)
+    assert.throws(() => registrationHash({ ...legacy, [name]: reg[name] }), /应用标识/)
+  }
+  assert.throws(() => initLedger(ledger, trust), /应用标识/)
+  assert.throws(() => verifyOrdinaryReceipt('{}', trust), /应用标识/)
+  assert.throws(() => execute({ environment: 'isolated', root, trust, resumeKey, audienceKey }, ['init'], {}), /应用标识/)
+  assert.ok(!existsSync(root) && !existsSync(ledger))
+
+  const now = seconds()
+  const body = { schema: 1, keyId: 'first', applicationId: httpsApp, apiOrigin, channel: 'stable',
+    sourceCommit: reg.sourceCommit, signerSha256: trust.signerSha256, trustEpoch: 1, versionCode: 2, versionName: '0.1.2',
+    minSdk: 26, sequence: 20n, apkBytes: 123, apkSha256: sha256('file'), notes: 'A', issuedAt: now, expiresAt: now + 600 }
+  for (const [allow, reject] of [[trust, legacy.oldTrust], [legacy.oldTrust, trust]]) {
+    const raw = signManifest({ ...body, applicationId: allow.applicationId }, first.privateKey)
+    assert.equal(verifyManifest(raw, allow).applicationId, allow.applicationId)
+    assert.throws(() => verifyManifest(raw, reject), /目标不匹配 applicationId/)
+  }
+  for (const invalid of [{ applicationId: 'com.fitapp.nativeapp.d48.updateTest' }, { applicationId: httpsApp + '.x' },
+    { applicationId: 'com.fitapp.nativeapp' }, { apiOrigin: 'https://updates.test.invalid' },
+    { apiOrigin: 'https://10.0.2.2:18443' }, { apiOrigin: 'https://127.0.0.1:01843' }]) {
+    assert.throws(() => checkTrust({ ...trust, ...invalid }))
+    assert.throws(() => signManifest({ ...body, ...invalid }, first.privateKey))
+  }
+})
+
 test('H01 新模式须在 A 前登记，拒绝空值、换源、嵌入旧信任或未知模式', t => {
   const { reg, anchor } = registration(t)
-  const { httpsSha256, httpsPolicy, ...old } = reg
+  const { httpsSha256, httpsPolicy } = reg
+  const old = sameOriginLegacy(reg)
   const hash = registrationHash(reg)
   assert.notEqual(hash, registrationHash(old))
   assert.equal(hash, registrationHash(structuredClone(reg)))
@@ -167,7 +207,8 @@ test('H01/H06 全新私有格式隔离旧账本和普通工具，公开指针不
 
 test('H04 中断后先验登记再读证据或对账，错策略或重复回放不能推进检查点', t => {
   const { reg, anchor } = registration(t)
-  const { httpsSha256, httpsPolicy, ...old } = reg
+  const { httpsSha256, httpsPolicy } = reg
+  const old = sameOriginLegacy(reg)
   initWitness(reg.witnessRoot, reg.roundId, anchor, registrationHash(reg), reg)
   const checks = {}
   const round = coordinator(reg, checks, anchor)
@@ -279,7 +320,7 @@ test('H01/H04 配方混用在预留前停止，丢失签包结果仍保留原策
     return true
   } }
   const initial = initRepairLedger(ctx)
-  const { httpsSha256, httpsPolicy, oldTrust: trust, sourceCommit, ...rest } = reg
+  const { httpsSha256, oldTrust: trust, sourceCommit } = reg
   const { applicationId, apiOrigin, signerSha256, trustEpoch } = trust
   const identity = { applicationId, apiOrigin, signerSha256, trustEpoch, sourceCommit,
     versionCode: 2, versionName: '0.1.2', schema: 1, approvalId: id(), issuedAt: seconds() }
@@ -290,8 +331,12 @@ test('H01/H04 配方混用在预留前停止，丢失签包结果仍保留原策
   const lock = join(reg.ledger, '.signing')
   mkdirSync(lock)
   try {
-    for (const target of [rest, { ...reg, httpsSha256: sha256('other') }, reg]) {
-      const recipeSha256 = repairRecipeDigest(payload, trust, repairRole(target, 0))
+    const legacy = sameOriginLegacy(reg)
+    assert.throws(() => repairRecipeDigest(payload, trust, repairRole(legacy, 0)), /应用标识/)
+    for (const target of [legacy, { ...reg, httpsSha256: sha256('other') }, reg]) {
+      const expected = target.oldTrust
+      const recipeSha256 = repairRecipeDigest({ ...payload, applicationId: expected.applicationId },
+        expected, repairRole(target, 0))
       const body = { ...payload, recipeSha256 }
       const receipt = signReceipt(body, source.privateKey)
       const request = { ...identity, sequence: 20n, environment: 'isolated', action: 'sign', channel: 'stable',
@@ -406,6 +451,11 @@ test('H01 双端冻结、补批均绑定同一策略，批准过期时不得写�
     minSdk: 26, notes: 'A', issuedAt: now, expiresAt: now + 3600 }, first.privateKey, now)
   const rawX = makeFault(rawA, oldTrust, fault.privateKey, now)
   const plan = makePlan({ ...reg, id: rotationId, rawA, rawX, now })
+  const legacy = sameOriginLegacy(reg)
+  assert.throws(() => validatePlan(plan, legacy.newTrust, sha256(plan)), /修复计划与目标/)
+  const oldScope = Buffer.from(stringify({ ...parseJson(plan), scope: apiOrigin + '/' + ordinaryApp + '/stable' }))
+  validatePlan(oldScope, legacy.newTrust, sha256(oldScope))
+  assert.throws(() => validatePlan(oldScope, reg.newTrust, sha256(oldScope)), /修复计划与目标/)
   reg.planSha256 = sha256(plan)
   const common = { httpsSha256, sourceApprovalId: id(), candidateSha256: sha256('candidate'),
     receiptSha256: sha256('source'), recipeSha256: sha256('recipe') }
@@ -431,7 +481,6 @@ test('H01 双端冻结、补批均绑定同一策略，批准过期时不得写�
     assert.throws(() => handoff(reg, signed, channel, plan), /隔离连接/)
     value.httpsSha256 = httpsSha256
   }
-  const { httpsSha256: _, httpsPolicy: __, ...legacy } = reg
   for (const predecessor of [null, sha256('adopted')]) {
     const request = challenge(raw, predecessor, now)
     const expected = sha256(stringify(request))

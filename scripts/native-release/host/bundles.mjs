@@ -11,7 +11,7 @@ import { verifyApk } from '../sign/apk.mjs'
 import { checkDirectory, newPrivateDir, readFile, saveNew, tool } from '../sign/io.mjs'
 import { requireThat, seconds, sha256, stringify } from '../sign/json.mjs'
 import { initKey, loadKey, signAligned } from '../sign/keys.mjs'
-import { signManifest, verifyManifest } from '../sign/protocol.mjs'
+import { httpsApp, signManifest, verifyManifest } from '../sign/protocol.mjs'
 import { synthetic } from '../sign/synthetic.mjs'
 
 const apiOrigin = 'https://127.0.0.1:18443'
@@ -35,7 +35,7 @@ function generate(tmp, tools, roundId, tls, apkPass) {
   const signerSha256 = initKey(apkDir, apkPass, 'apk', tools)
   const first = signer('manifest', true), fault = signer('reserve', true), next = signer('manifest', true)
   const oldTrust = {
-    applicationId: 'com.fitapp.nativeapp.updateTest', apiOrigin, signerSha256,
+    applicationId: httpsApp, apiOrigin, signerSha256,
     receiptKey: signer('receipt').pin, signingApprovalKey: signer('approval').pin, approvalKey: signer('approval').pin,
     trustEpoch: 1, manifestKeys: [first.pin, fault.pin],
   }
@@ -57,7 +57,7 @@ function generate(tmp, tools, roundId, tls, apkPass) {
     const aligned = join(dir, 'aligned.apk')
     const signed = join(dir, 'signed.apk')
     tool(tools, 'zipalign', ['-p', '4', unsigned, aligned])
-    signAligned(tools, aligned, signed, apkDir, apkPass, signerSha256)
+    signAligned(tools, aligned, signed, apkDir, apkPass, signerSha256, httpsApp)
     const bytes = readFile(signed, 268435456)
     const apkBytes = bytes.length, apkSha256 = sha256(bytes)
     const versionCode = 2 + index, sequence = 20 + index

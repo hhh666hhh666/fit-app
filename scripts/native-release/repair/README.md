@@ -14,7 +14,7 @@ node scripts/native-release/repair/drill.mjs --build
 | 不带参数 | 仅输出用法 |
 | `--synthetic` | 现场生成不可运行的最小 APK，使用真实工具验包、签名和切换。用于快速核对两端历史和交付顺序 |
 | `--build` | 使用已有 Gradle 缓存和 `--offline` 构建三个 `updateTest` APK，签验后自动运行 Kotlin 客户端互通检查。不能与同工作树的其他 Gradle 任务并发。缺少依赖先停下，另按受控构建步骤准备 |
-| `--synthetic` 或 `--build` 加 `--https` | 每次新建[隔离 HTTPS](../https/README.md)轮次，固定同一个回环源和一份公开策略。该开关不启动 HTTPS 分发服务，网络测试单独运行 |
+| `--synthetic` 或 `--build` 加 `--https` | 每次新建[隔离 HTTPS](../https/README.md)轮次，三版共用 R9 标识、回环源和一份公开策略。省略该选项时三版沿用原演练标识。该开关不启动 HTTPS 分发服务，网络测试单独运行 |
 | 以上任一演练再加 `--server` | 需要本轮后端 JAR 和 [MySQL 8.4 一次性夹具](../db/README.md)。每版在独立回环 HTTP 服务和新库上验证登录、清单、文件、拒绝路径及注销级联，不改变 APK 的固定 HTTPS 源。未验证相同服务实例重启或双层代理切换 |
 
 ## 如何判断结果

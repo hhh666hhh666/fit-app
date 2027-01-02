@@ -9,42 +9,61 @@ import java.util.zip.ZipFile
 
 private const val HTTPS_ASSET = "isolated-https.json"
 
-/** Local identity only. In particular this cannot request a manifest or perform B's migration. */
-internal fun installedHttps(app: Context): IsolatedHttps? {
-    val digest = BuildConfig.UPDATE_HTTPS_SHA256
-    val round = BuildConfig.UPDATE_HTTPS_ROUND
-    if (digest.isEmpty() && round.isEmpty()) {
-        if (BuildConfig.BUILD_TYPE == "updateTest") {
-            require(httpsAsset(File(app.applicationInfo.sourceDir)) == null)
+internal data class HttpsBuild(
+    val applicationId: String,
+    val buildType: String,
+    val role: String,
+    val digest: String,
+    val round: String,
+) {
+    // A missing description AND empty constants cannot turn a signed R9 install into ordinary TLS.
+    fun asset(packageName: String, apk: File): ByteArray? {
+        require(packageName == applicationId)
+        if (buildType == "updateTest") {
+            require(isDrillApp(applicationId))
+            val bytes = httpsAsset(apk)
+            if (applicationId == REPAIR9_ID) {
+                require(role in setOf("A", "B", "C") && digest.matches(updateDigestPattern) &&
+                    round.matches(Regex("[0-9a-f]{32}")))
+                return requireNotNull(bytes)
+            }
+            require(bytes == null)
+        } else {
+            require(!isDrillApp(applicationId) && role.isEmpty())
         }
+        require(digest.isEmpty() && round.isEmpty())
         return null
     }
-    require(BuildConfig.BUILD_TYPE == "updateTest" && app.applicationInfo.minSdkVersion == 26)
+
+    fun open(
+        bytes: ByteArray,
+        policy: UpdatePolicy,
+        installed: InstalledApk,
+        otherKeyDigests: Set<String> = emptySet(),
+    ): IsolatedHttps {
+        require(applicationId == REPAIR9_ID && policy.applicationId == applicationId)
+        verifyDrillIdentity(role, policy, installed)
+        val keys = policy.configuredKeys.split(',').map { apkDigest(Base64.getDecoder().decode(it.substringAfter(':'))) }
+        val certs = IsolatedCertificates.parse(bytes, digest, round, policy.apiOrigin)
+        val reserved = otherKeyDigests + keys
+        require(listOf(certs.ca, certs.leaf).none { apkDigest(it.publicKey.encoded) in reserved })
+        return IsolatedHttps(certs)
+    }
+}
+
+/** Local identity only. In particular this cannot request a manifest or perform B's migration. */
+internal fun installedHttps(app: Context): IsolatedHttps? {
+    val build = HttpsBuild(BuildConfig.APPLICATION_ID, BuildConfig.BUILD_TYPE, BuildConfig.UPDATE_REPAIR_ROLE,
+        BuildConfig.UPDATE_HTTPS_SHA256, BuildConfig.UPDATE_HTTPS_ROUND)
+    val bytes = build.asset(app.packageName, File(app.applicationInfo.sourceDir)) ?: return null
+    require(app.applicationInfo.minSdkVersion == 26)
     val policy = buildUpdatePolicy()
     val verified = verifiedPackage(app)
     require(verified.apk.path == app.applicationInfo.sourceDir)
-    val role = BuildConfig.UPDATE_REPAIR_ROLE
-    val plan = installedRepair(verified.apk, role, BuildConfig.UPDATE_REPAIR_SHA256, policy, verified.installed)
+    val plan = installedRepair(verified.apk, build.role, BuildConfig.UPDATE_REPAIR_SHA256, policy, verified.installed)
     val signer = CertificateFactory.getInstance("X.509").generateCertificate(verified.signer.inputStream())
-    return installedHttps(verified.apk, role, digest, round, policy, verified.installed,
+    return build.open(bytes, policy, verified.installed,
         plan?.oldKeys.orEmpty().map { it.spkiSha256 }.toSet() + apkDigest(signer.publicKey.encoded))
-}
-
-internal fun installedHttps(
-    apk: File,
-    role: String,
-    sha256: String,
-    roundId: String,
-    policy: UpdatePolicy,
-    installed: InstalledApk,
-    otherKeyDigests: Set<String> = emptySet(),
-): IsolatedHttps {
-    verifyDrillIdentity(role, policy, installed)
-    val keys = policy.configuredKeys.split(',').map { apkDigest(Base64.getDecoder().decode(it.substringAfter(':'))) }
-    val certs = IsolatedCertificates.parse(requireNotNull(httpsAsset(apk)), sha256, roundId, policy.apiOrigin)
-    val reserved = otherKeyDigests + keys
-    require(listOf(certs.ca, certs.leaf).none { apkDigest(it.publicKey.encoded) in reserved })
-    return IsolatedHttps(certs)
 }
 
 // AssetManager can mask a duplicate. Reject aliases anywhere in the signed, unsplit APK.

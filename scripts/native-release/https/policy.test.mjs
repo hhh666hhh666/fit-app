@@ -37,9 +37,17 @@ before(() => {
 })
 
 test('H01 逐字节绑定唯一描述、应用、轮次与规范源', () => {
+  assert.equal(policy.applicationId, 'com.fitapp.nativeapp.repair9.updateTest')
   assert.ok(bytes(check(structuredClone(raw))).equals(raw))
+  for (const applicationId of ['com.fitapp.nativeapp.updateTest', 'com.fitapp.nativeapp.d48.updateTest',
+    'com.fitapp.nativeapp.repair90.updateTest', 'com.fitapp.nativeapp']) {
+    const changed = bytes({ ...policy, applicationId })
+    const expected = { ...target, httpsSha256: sha256(changed) }
+    assert.throws(() => verifyHttps(changed, expected), /应用标识/)
+    assert.throws(() => inspectHttps(changed, expected), /应用标识/)
+  }
   for (const change of [
-    { schema: 2 }, { roundId: '0'.repeat(32) }, { applicationId: 'com.fitapp.nativeapp' },
+    { schema: 2 }, { roundId: '0'.repeat(32) },
     { channel: 'dev' }, { caSha256: policy.leafSha256 }, { leafSha256: policy.caSha256 },
     { unknown: null }, { notAfter: undefined }, { notBefore: String(policy.notBefore) },
   ]) assert.throws(() => check(bytes({ ...policy, ...change })))

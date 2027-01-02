@@ -122,12 +122,19 @@ internal fun trustedInstallSource(context: Context): Boolean {
     val own = context.packageName
     val source = if (Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(own).installingPackageName
                  else pm.getInstallerPackageName(own)
-    if (source == null || source == "com.android.shell") return own.endsWith(".updateTest")
-    if (source == own) return true
-    val installer = pm.getApplicationInfo(source, 0)
-    return installer.flags and ApplicationInfo.FLAG_SYSTEM != 0 &&
-        installer.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
+    return trustedInstallSource(own, source) { name ->
+        val installer = pm.getApplicationInfo(name, 0)
+        installer.flags and ApplicationInfo.FLAG_SYSTEM != 0 &&
+            installer.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
+    }
 }
+
+internal fun trustedInstallSource(own: String, source: String?, systemInstaller: (String) -> Boolean) =
+    when (source) {
+        null, "com.android.shell" -> isDrillApp(own)
+        own -> true
+        else -> systemInstaller(source)
+    }
 
 @Suppress("DEPRECATION")
 internal fun archiveMetadata(pm: PackageManager, file: File): ApkMetadata {

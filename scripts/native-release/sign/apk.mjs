@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { probe, readFile, tool } from './io.mjs'
 import { checkFields, parseJson, requireThat, seconds, sha256, utf8 } from './json.mjs'
-import { checkTrust } from './protocol.mjs'
+import { checkAppMode, checkTrust, httpsApp, ordinaryApp } from './protocol.mjs'
 import { validatePlan } from '../repair/plan.mjs'
 import { checkOrdinaryRecipe, checkRepairTarget, repairRecipeDigest, verifyBuildHttps } from '../build/recipe.mjs'
 
@@ -45,7 +45,13 @@ function elements(xml) {
   return found
 }
 
-function checkManifest(xml, expected) {
+// Use the same checks on the original, the aligned copy before signing and the signed APK.
+export function checkApkManifest(path, applicationId, tools) {
+  requireThat(applicationId === ordinaryApp || applicationId === httpsApp, '只允许签署隔离演练包')
+  const metadata = tool(tools, 'aapt2', ['dump', 'badging', resolve(path)])
+  requireThat(metadata.startsWith("package: name='" + applicationId + "' ")
+    && !/^application-debuggable/m.test(metadata) && !/^package: .* split=/m.test(metadata), '单包身份不符')
+  const xml = tool(tools, 'aapt2', ['dump', 'xmltree', resolve(path), '--file', 'AndroidManifest.xml'])
   const all = elements(xml)
   function take(tag, name) {
     const matches = all.filter(e => e.tag === tag && (!name || e.attrs.name === name))
@@ -53,16 +59,29 @@ function checkManifest(xml, expected) {
     all.splice(all.indexOf(matches[0]), 1)
     return matches[0].attrs
   }
-  const { applicationId, versionCode, versionName } = expected
   const root = take('manifest')
-  requireThat(root.package === applicationId && root.versionName === versionName && root.versionCode === String(versionCode)
-    && (root.versionCodeMajor ?? '0') === '0' && !Object.keys(root).some(k => /split|sharedUser/i.test(k)), '单包身份不符')
+  requireThat(root.package === applicationId && (root.versionCodeMajor ?? '0') === '0'
+    && !Object.keys(root).some(k => /split|sharedUser/i.test(k)), '单包身份不符')
   const sdk = take('uses-sdk')
   requireThat(sdk.minSdkVersion === '26' && sdk.targetSdkVersion === '34' && !sdk.maxSdkVersion, 'SDK 不符')
   const app = take('application', pkg + '.FitApplication')
   requireThat((app.debuggable ?? 'false') === 'false' && (app.testOnly ?? 'false') === 'false'
     && app.allowBackup === 'false' && app.usesCleartextTraffic === 'false'
     && !app.networkSecurityConfig && !app.isSplitRequired && !app.hasCode, '应用安全配置不符')
+  const main = take('activity', pkg + '.MainActivity')
+  // APKs without resources have no per-locale application-label lines.
+  const label = /^application: label='([^']*)' /m.exec(metadata)?.[1]
+  if (applicationId === httpsApp) {
+    // A literal has no locale, night-mode or other resource overrides.
+    requireThat(app.label === 'Fit R9 升级演练' && label === app.label, 'R9 应用展示名不符')
+    requireThat(metadata.split(/\r?\n/).filter(line => line.startsWith('launchable-activity:')).length === 1 &&
+      /^launchable-activity: name='com\.fitapp\.nativeapp\.MainActivity' /m.test(metadata), 'R9 桌面启动入口不符')
+    requireThat(main.label === undefined && !all.some(e => e.tag === 'intent-filter' && e.attrs.label !== undefined),
+      'R9 启动入口禁止覆盖展示名')
+  } else if (app.label !== undefined || /^launchable-activity:/m.test(metadata)) {
+    // Legacy inert fixtures have neither a label nor a launcher.
+    requireThat(label === 'Fit Native 升级演练', '普通演练应用展示名不符')
+  }
 
   for (const permission of ['INTERNET', 'VIBRATE', 'ACCESS_NETWORK_STATE', 'REQUEST_INSTALL_PACKAGES']) {
     const attrs = take('uses-permission', 'android.permission.' + permission)
@@ -74,22 +93,25 @@ function checkManifest(xml, expected) {
   const profile = take('receiver', 'androidx.profileinstaller.ProfileInstallReceiver')
   const files = take('provider', 'androidx.core.content.FileProvider')
   const startup = take('provider', 'androidx.startup.InitializationProvider')
-  requireThat(take('activity', pkg + '.MainActivity').exported === 'true'
+  requireThat(main.exported === 'true'
     && take('receiver', pkg + '.update.InstallReceiver').exported === 'false'
     && take('service', 'androidx.room.MultiInstanceInvalidationService').exported === 'false'
     && files.exported === 'false' && files.grantUriPermissions === 'true' && files.authorities === applicationId + '.pictures'
     && startup.exported === 'false' && startup.authorities === applicationId + '.androidx-startup'
     && profile.exported === 'true' && profile.permission === 'android.permission.DUMP', '组件暴露范围不符')
   requireThat(all.every(e => ['intent-filter', 'meta-data', 'action', 'category'].includes(e.tag)), '存在未经核对的组件或权限')
+  return root
 }
 
 function inspect(path, expected, trust, tools, mode, repair, at) {
   checkTrust(trust)
   if (repair !== undefined) checkRepairTarget(expected, trust, repair)
+  else checkAppMode(trust, false)
   const { applicationId, apiOrigin, trustEpoch, signerSha256, manifestKeys } = trust
   requireThat(expected.applicationId === applicationId && expected.apiOrigin === apiOrigin && expected.trustEpoch === trustEpoch
     && expected.signerSha256 === signerSha256 && expected.minSdk === 26, 'APK 目标不符')
-  checkManifest(tool(tools, 'aapt2', ['dump', 'xmltree', resolve(path), '--file', 'AndroidManifest.xml']), expected)
+  const root = checkApkManifest(path, applicationId, tools)
+  requireThat(root.versionName === expected.versionName && root.versionCode === String(expected.versionCode), '单包身份不符')
   const [config, changelog, asset, httpsAsset, ...fields] = probe(tools, mode, path).split(/\r?\n/)
   let oldKeys
   if (repair?.role === 'B') {
@@ -98,8 +120,7 @@ function inspect(path, expected, trust, tools, mode, repair, at) {
     oldKeys = plan.oldKeys
     requireThat(plan.normal.payload.sourceCommit === expected.sourceCommit, '计划与实际来源提交不符')
   } else requireThat(asset === '-', '仅修复版允许计划资产')
-  const https = Object.hasOwn(repair ?? {}, 'httpsSha256')
-  if (https) {
+  if (Object.hasOwn(repair ?? {}, 'httpsSha256')) {
     requireThat(httpsAsset !== '-', '隔离 HTTPS 包缺少描述资产')
     verifyBuildHttps(Buffer.from(httpsAsset, 'base64'), trust, repair, tools.javaHome, oldKeys, at)
   } else requireThat(httpsAsset === '-', '非专用包禁止 HTTPS 描述资产')

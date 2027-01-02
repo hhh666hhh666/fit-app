@@ -28,7 +28,19 @@ export function isolatedOrigin(origin) {
 }
 
 const header = { schema: exact(1), keyId }
-const app = { applicationId: exact('com.fitapp.nativeapp.updateTest'), apiOrigin: isolatedOrigin }
+export const ordinaryApp = 'com.fitapp.nativeapp.updateTest'
+export const httpsApp = 'com.fitapp.nativeapp.repair9.updateTest'
+const app = { applicationId: id => id === ordinaryApp || id === httpsApp, apiOrigin: isolatedOrigin }
+
+// Only the caller with an independent recipe or registration can select a mode.
+// A loopback origin alone is also valid in the original rehearsal.
+export function checkAppMode({ applicationId, apiOrigin }, https) {
+  requireThat(typeof https === 'boolean' && applicationId === (https ? httpsApp : ordinaryApp),
+    '演练模式与应用标识不符')
+  requireThat(isolatedOrigin(apiOrigin) && (!https || apiOrigin.startsWith('https://127.0.0.1:')),
+    '演练应用与隔离源不符')
+}
+
 const target = { ...app, channel: exact('stable') }
 const build = { sourceCommit, signerSha256: hash, versionName, versionCode, trustEpoch }
 const apk = { ...build, sequence, apkBytes: bytes, apkSha256: hash }
@@ -73,6 +85,7 @@ export function checkTrust(trust) {
     && new Set(pins.map(p => p.b64)).size === pins.length, '不同用途禁止复用公钥或编号')
   checkFields({ applicationId: trust.applicationId, apiOrigin: trust.apiOrigin,
     trustEpoch: trust.trustEpoch, signerSha256: trust.signerSha256 }, { ...app, trustEpoch, signerSha256: hash })
+  if (trust.applicationId === httpsApp) checkAppMode(trust, true)
 }
 
 function live(p, now, length) {
@@ -102,6 +115,7 @@ function check(p, kind, now) {
     requireThat(kind === p.action, '批准用途不匹配')
     live(p, now, 600)
   }
+  if (p.applicationId === httpsApp) checkAppMode(p, true)
 }
 
 function base64url(value) {

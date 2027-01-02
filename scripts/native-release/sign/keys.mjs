@@ -3,9 +3,10 @@ import {
 } from 'node:crypto'
 import { chmodSync, fstatSync, lstatSync, readSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { checkApkManifest } from './apk.mjs'
 import { checkDirectory, checkFile, newPrivateDir, probe, readFile, saveNew, tool } from './io.mjs'
 import { parseJson, requireThat, sha256, stringify } from './json.mjs'
-import { parsePin } from './protocol.mjs'
+import { ordinaryApp, parsePin } from './protocol.mjs'
 
 const alias = 'fit-native-update-test'
 const apkName = 'android.p12'
@@ -127,14 +128,12 @@ export function restoreKey(source, destination, passphrase, role, pin, tools) {
   return challengeKey(destination, passphrase, role, pin, tools)
 }
 
-export function signAligned(tools, aligned, destination, dir, passphrase, pin) {
+export function signAligned(tools, aligned, destination, dir, passphrase, pin, expectedApplicationId = ordinaryApp) {
   // Also used by the isolated drill to produce a deliberate wrong-certificate fixture.
   checkDirectory(dirname(destination))
   requireThat(!lstatSync(destination, { throwIfNoEntry: false }), '禁止覆盖 APK')
   checkFile(aligned, 268435456)
-  const metadata = tool(tools, 'aapt2', ['dump', 'badging', aligned])
-  requireThat(/^package: name='com\.fitapp\.nativeapp\.updateTest' /.test(metadata)
-    && !/^application-debuggable/m.test(metadata) && !/^package: .* split=/m.test(metadata), '只允许签署隔离演练包')
+  checkApkManifest(aligned, expectedApplicationId, tools)
   challengeKey(dir, passphrase, 'apk', pin, tools)
   const input = Buffer.concat([Buffer.from(passphrase), Buffer.from('\n')])
   try {

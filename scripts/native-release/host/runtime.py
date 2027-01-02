@@ -94,9 +94,23 @@ class Container:
             time.sleep(.08)
         self.pid = info["Pid"]
         self.pidfd = os.pidfd_open(self.pid)
-        self.namespace = os.stat(f"/proc/{self.pid}/ns/net").st_ino
-        check(self.namespace != os.stat("/proc/self/ns/net").st_ino, "容器与宿主不能共享网络")
+        self.namespace = self._network_namespace(end)
         self.buffer = bytearray()
+
+    def _network_namespace(self, end):
+        # Docker may report Running before /proc permits the first read. Retain the
+        # original pidfd and startup deadline. Never retry a host check or a dead PID.
+        path = f"/proc/{self.pid}/ns/net"
+        while True:
+            check(self.alive() and time.monotonic() < end, "容器启动期间未能确认网络命名空间")
+            try:
+                namespace = os.stat(path).st_ino
+                break
+            except PermissionError:
+                time.sleep(.08)
+        check(namespace != os.stat("/proc/self/ns/net").st_ino, "容器与宿主不能共享网络")
+        check(self.alive(), "核对网络命名空间时进程已变动")
+        return namespace
 
     def alive(self):
         descriptor = self.pidfd

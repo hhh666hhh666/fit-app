@@ -4,9 +4,9 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkDirectory, checkFile, readFile, saveNew } from '../sign/io.mjs'
 import { requireThat, seconds, sha256, stringify } from '../sign/json.mjs'
-import { signReceipt, verifyReceipt } from '../sign/protocol.mjs'
+import { checkAppMode, signReceipt, verifyReceipt } from '../sign/protocol.mjs'
 import { verifyLocalDrill, verifyUnsigned } from '../sign/apk.mjs'
-import { checkOrdinaryRecipe } from './recipe.mjs'
+import { checkOrdinaryRecipe, checkRepairTarget } from './recipe.mjs'
 
 const digest = /^[0-9a-f]{64}$/
 
@@ -59,6 +59,8 @@ export function collect({ directory, target, approved, before, after, privateKey
   const local = repair === undefined && checkOrdinaryRecipe(approved) === 'local'
     && trust === undefined && tools === undefined
   requireThat(local || (trust && tools), '受控任务需要独立信任配置与完整验包工具')
+  if (repair !== undefined) checkRepairTarget(approved, trust, repair)
+  else if (!local) checkAppMode(trust, false)
   const apk = singleArtifact(directory, 'app-updateTest-unsigned.apk')
   const payload = {
     ...approved, unsignedBytes: apk.length, unsignedSha256: sha256(apk), issuedAt: seconds(),

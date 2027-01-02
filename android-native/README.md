@@ -18,13 +18,13 @@
 | `:app:assembleDebug` | `.debug` 后缀，本地开发与设备测试，允许明文访问隔离服务 | `app/build/outputs/apk/debug/app-debug.apk` |
 | `:app:assembleQa` | `.qa` 后缀，指定 HTTPS 服务的不可调试测试包，使用本机调试签名 | `app/build/outputs/apk/qa/app-qa.apk` |
 | `:app:assembleRelease` | 锁定正式 HTTPS 源的未签名构建，尚无正式更新信任材料，禁止对外投放 | `app/build/outputs/apk/release/app-release-unsigned.apk` |
-| `:app:assembleUpdateTest` | `.updateTest` 后缀，隔离升级演练。须指定测试公钥配置，产物未签名 | `app/build/outputs/apk/updateTest/app-updateTest-unsigned.apk` |
+| `:app:assembleUpdateTest` | 普通演练后缀 `.updateTest`，隔离 HTTPS 三版后缀 `.repair9.updateTest`。须指定测试公钥配置，产物未签名 | `app/build/outputs/apk/updateTest/app-updateTest-unsigned.apk` |
 
 Debug、QA 都不申请安装包权限，也不检查正式更新。开发包首次切换到新标识时会独立安装。保留旧包，逐账号、逐服务检查训练、草稿、计数、离线操作和失败上传。无法验证就保留原安装并换测试设备。旧壳和测试包均不会自动迁移。媒体授权使用当前包名派生的文件提供器。
 
 普通升级演练使用[隔离工具](../scripts/native-release/README.md)创建两版临时签名包。手工构建使用 `-PupdateTestTrust` 指定的公开配置文件和 `-PupdateTestCode` 指定的正版本码。配置包含 `apiOrigin`、`signerSha256`、`manifestKeys` 和可选的 `trustEpoch`，格式见[配置说明](../docs/operations/configuration.md)。正式构建忽略演练公钥和 `fitApi` 参数，启用前须在独立受审提交锁定正式信任根。
 
-[三版修复演练](../scripts/native-release/build/README.md)另核对角色和 B 的迁移计划。[隔离 HTTPS 模式](../scripts/native-release/https/README.md)只允许在新一轮 A 构建前选定。三版均核对同一份连接策略。专用客户端保留平台证书链和主机名校验，不安装系统根。配置缺失、过期或实装身份不符时停止相关联网，保留本地数据。
+[三版修复演练](../scripts/native-release/build/README.md)另核对角色和 B 的迁移计划。[隔离 HTTPS 模式](../scripts/native-release/https/README.md)只允许在新一轮 A 构建前选定。三版均核对同一份连接策略，在手机上显示「Fit R9 升级演练」。R9 的包名和展示名不能由调用者另行指定。与旧包共存时不导入旧数据。专用客户端保留平台证书链和主机名校验，不安装系统根。配置缺失、过期或实装身份不符时停止相关联网，保留本地数据。
 
 更新提示按服务、账号和构建内的信任代次记录已提示的最高版本码。首代沿用原来的记录。更换信任代次后，旧的异常版本码不会挡住新提示。同一服务和账号的自动检查仍遵守原有间隔，手动检查不受间隔限制。
 

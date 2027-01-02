@@ -3,6 +3,7 @@ import { readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { newPrivateDir, tool } from '../sign/io.mjs'
 import { requireThat, sha256, stringify } from '../sign/json.mjs'
+import { httpsApp } from '../sign/protocol.mjs'
 import { verifyHttps } from './policy.mjs'
 
 // H1 synthetic tests only. The temporary CA never leaves its dedicated directory.
@@ -45,7 +46,7 @@ function generate(dir, { roundId, apiOrigin, alternate = false, javaHome = proce
         '-ext', 'KU:critical=digitalSignature', '-ext', eku, '-ext', san))
     })
     const rawFor = leaf => Buffer.from(stringify({
-      schema: 1, roundId, applicationId: 'com.fitapp.nativeapp.updateTest', apiOrigin, channel: 'stable',
+      schema: 1, roundId, applicationId: httpsApp, apiOrigin, channel: 'stable',
       caDer: ca.raw.toString('base64'), leafDer: leaf.raw.toString('base64'),
       caSha256: sha256(ca.raw), leafSha256: sha256(leaf.raw),
       notBefore: leaf.validFromDate.getTime() / 1000, notAfter: leaf.validToDate.getTime() / 1000,

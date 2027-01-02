@@ -1,6 +1,6 @@
-import { checkHttpsTarget } from '../build/recipe.mjs'
 import { inspectHttps, verifyHttps } from '../https/policy.mjs'
 import { requireThat, seconds, sha256, stringify } from '../sign/json.mjs'
+import { checkAppMode } from '../sign/protocol.mjs'
 
 // Only absence selects RFC 0007. Never project an invalid value to an omitted JSON field.
 export function httpsBinding(value) {
@@ -22,7 +22,7 @@ export function registeredBinding(reg) {
   requireThat(!!binding.httpsSha256 === Object.hasOwn(reg, 'httpsPolicy'), '隔离连接描述缺失或多余')
   for (const trust of [reg.oldTrust, reg.newTrust]) {
     checkBinding({}, trust)
-    if (binding.httpsSha256) checkHttpsTarget({ apiOrigin: trust.apiOrigin, ...binding })
+    checkAppMode(trust, !!binding.httpsSha256)
   }
   if (binding.httpsSha256) {
     requireThat(reg.oldTrust.apiOrigin === reg.newTrust.apiOrigin, '禁止跨代更换回环源')

@@ -13,7 +13,7 @@ import { challengeKey, initKey, loadKey, restoreKey } from './keys.mjs'
 import { initLedger, readLedger, renewManifest, signBuild } from './offline.mjs'
 import { verifyApk, verifyUnsigned } from './apk.mjs'
 import {
-  parsePin, signBuildApproval, signReceipt, verifyApproval, verifyBuildApproval, verifyManifest, verifyReceipt,
+  httpsApp, parsePin, signBuildApproval, signReceipt, verifyApproval, verifyBuildApproval, verifyManifest, verifyReceipt,
 } from './protocol.mjs'
 
 const password = () => randomBytes(32).toString('hex')
@@ -237,6 +237,16 @@ test('PKCS#12 双备份恢复、真实 v2 签验、签后拒绝重签及备用�
     return parseJson(result.stdout)
   }
   const draft = invoke(['request', config, receiptFile, '1', 'manifest', requestFile])
+  for (const action of ['sign', 'renew']) {
+    const other = join(dir, action + '-r9.json')
+    const raw = stringify({ ...parseJson(readFile(requestFile)), action, apiOrigin: 'https://127.0.0.1:18443',
+      applicationId: httpsApp, ...(action === 'renew' && { previousManifestSha256: sha256('prior') }) })
+    writeFileSync(other, raw)
+    const attempt = spawnSync(process.execPath, [join(import.meta.dirname, 'cli.mjs'), 'approve',
+      join(dir, 'signingApproval'), other, sha256(raw), approvalFile], { input: f.manifestPass + '\n', windowsHide: true })
+    assert.equal(attempt.status, 1)
+    assert.ok(!existsSync(approvalFile))
+  }
   invoke(['approve', join(dir, 'signingApproval'), requestFile, draft.sha256, approvalFile], f.manifestPass)
   const { directory: output } = invoke(['sign', config, receiptFile, approvalFile, 'manifest', apk], f.manifestPass, apkPass)
   const signed = join(output, 'app.apk')

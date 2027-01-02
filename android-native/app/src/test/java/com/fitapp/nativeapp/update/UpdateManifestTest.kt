@@ -22,8 +22,9 @@ internal object SignedVectors {
     fun policy(
         epoch: Int = meta.number("trustEpoch").toInt(),
         url: String = origin,
-        material: String = keys
-    ) = UpdatePolicy(meta.string("applicationId"), url, epoch, signer, material)
+        material: String = keys,
+        applicationId: String = meta.string("applicationId"),
+    ) = UpdatePolicy(applicationId, url, epoch, signer, material)
     val first = policy().verify(WireObject.parse(valid.toByteArray()), now)
 }
 
@@ -79,6 +80,23 @@ class UpdateManifestTest {
         }
     }
 
+    @Test fun r9RequiresExactIdentityAndCanonicalLoopback() {
+        fun r9(url: String) = SignedVectors.policy(url = url, applicationId = REPAIR9_ID)
+        for (port in listOf(1024, 65535)) {
+            assertEquals(REPAIR9_ID, r9("https://127.0.0.1:$port").applicationId)
+        }
+        for (origin in listOf(SignedVectors.origin, "https://10.0.2.2:8443", "https://localhost:8443",
+            "https://127.0.0.1:01024", "https://127.0.0.1:1023", "https://127.0.0.1:65536",
+            "https://127.0.0.1:1024/", "http://127.0.0.1:1024")) {
+            assertThrows(IllegalArgumentException::class.java) { r9(origin) }
+        }
+        for (name in listOf("com.fitapp.nativeapp.d48.updateTest", "x.$REPAIR9_ID", "$REPAIR9_ID.updateTest")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                SignedVectors.policy(url = "https://127.0.0.1:8443", applicationId = name)
+            }
+        }
+    }
+
     @Test fun checkBothEncodedLimitsAndExactEnvelopeBytes() {
         val raw = SignedVectors.valid
         val tooLarge = "{" + " ".repeat(MAX_ENVELOPE) + raw.drop(1)
@@ -96,7 +114,7 @@ class UpdateManifestTest {
         assertFalse(manifest == SignedVectors.first)
     }
 
-    @Test fun signedValuesAreExactIntegersAndNotesAreTextOnly() {
+    @Test fun signedIdentityAndIntegersAreExactAndNotesAreTextOnly() {
         val pair = KeyPairGenerator.getInstance("EC").apply {
             initialize(ECGenParameterSpec("secp256r1"))
         }.generateKeyPair()
@@ -105,7 +123,7 @@ class UpdateManifestTest {
         val raw = WireObject.parse(SignedVectors.valid.toByteArray())
         val payload = Base64.getUrlDecoder().decode(raw.string("payload")).decodeToString()
         val encoder = Base64.getUrlEncoder().withoutPadding()
-        fun signed(text: String): UpdateManifest {
+        fun signed(text: String, target: UpdatePolicy = policy): UpdateManifest {
             val bytes = text.toByteArray()
             val signature = Signature.getInstance("SHA256withECDSA").run {
                 initSign(pair.private)
@@ -116,8 +134,18 @@ class UpdateManifestTest {
             val body = encoder.encodeToString(bytes)
             val sig = encoder.encodeToString(signature)
             val envelope = """{"keyId":"sample","payload":"$body","signature":"$sig"}"""
-            return policy.verify(WireObject.parse(envelope.toByteArray()), now)
+            return target.verify(WireObject.parse(envelope.toByteArray()), now)
         }
+
+        val loopback = "https://127.0.0.1:8443"
+        val old = SignedVectors.policy(url = loopback, material = policy.configuredKeys)
+        val r9 = SignedVectors.policy(url = loopback, material = policy.configuredKeys, applicationId = REPAIR9_ID)
+        val legacyPayload = payload.replace(policy.apiOrigin, loopback)
+        val r9Payload = legacyPayload.replace(UPDATE_TEST_ID, REPAIR9_ID)
+        assertEquals(REPAIR9_ID, signed(r9Payload, r9).applicationId)
+        assertEquals(UPDATE_TEST_ID, signed(legacyPayload, old).applicationId)
+        assertThrows(UpdateException::class.java) { signed(legacyPayload, r9) }
+        assertThrows(UpdateException::class.java) { signed(r9Payload, old) }
 
         val sequence = """"sequence":5"""
         val notes = SignedVectors.first.notes

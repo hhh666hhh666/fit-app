@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { readFile } from '../sign/io.mjs'
 import { checkFields, requireThat, sha256, stringify } from '../sign/json.mjs'
-import { checkTrust, isolatedOrigin, parsePin } from '../sign/protocol.mjs'
+import { checkAppMode, checkTrust, parsePin } from '../sign/protocol.mjs'
 import { verifyHttps } from '../https/policy.mjs'
 
 const prelude = `set -eu
@@ -22,7 +22,10 @@ export const recipeDigest = sha256(ordinary)
 
 // The optional local two-version runner is part of this trusted installation.
 // Neither a candidate pathname nor an extra digest supplied by a caller is accepted.
-export function checkOrdinaryRecipe({ recipeSha256 }) {
+export function checkOrdinaryRecipe(record) {
+  // A digest-only ledger entry is scoped by its pinned trust. Receipts carry both fields.
+  if (Object.hasOwn(record, 'applicationId') || Object.hasOwn(record, 'apiOrigin')) checkAppMode(record, false)
+  const { recipeSha256 } = record
   if (recipeSha256 === recipeDigest) return 'isolated'
   const local = join(import.meta.dirname, '..', 'drill.mjs')
   requireThat(existsSync(local) && recipeSha256 === sha256(readFile(local, 256 * 1024)), '普通构建配方未获准')
@@ -32,12 +35,8 @@ export function checkOrdinaryRecipe({ recipeSha256 }) {
 const versions = { A: 2, B: 3, C: 4 }
 const hash = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
 
-export function checkHttpsTarget({ apiOrigin, httpsSha256 }) {
-  requireThat(hash(httpsSha256) && isolatedOrigin(apiOrigin) && apiOrigin.startsWith('https://127.0.0.1:'),
-    '隔离 HTTPS 需要本轮描述摘要和规范回环源')
-}
-
 export function verifyBuildHttps(bytes, trust, repair, javaHome, oldKeys, at) {
+  checkAppMode(trust, true)
   const { apiOrigin, manifestKeys, receiptKey, signingApprovalKey, approvalKey } = trust
   const { roundId, httpsSha256 } = repair
   const policy = verifyHttps(bytes, { roundId, apiOrigin, httpsSha256, javaHome, oldKeys,
@@ -68,7 +67,7 @@ export function commandFor(repair) {
 export function checkRepairTarget(target, trust, repair) {
   requireThat(!Object.hasOwn(trust, 'httpsSha256'), 'HTTPS 摘要仅允许登记在演练角色中')
   const https = checkRepair(repair)
-  if (https) checkHttpsTarget({ apiOrigin: trust.apiOrigin, httpsSha256: repair.httpsSha256 })
+  checkAppMode(trust, https)
   const code = versions[repair.role]
   requireThat(target.versionCode === code && target.versionName === '0.1.' + code && target.minSdk === 26 &&
     target.applicationId === trust.applicationId && target.apiOrigin === trust.apiOrigin &&

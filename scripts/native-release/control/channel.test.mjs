@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { recipeDigest, repairRecipeDigest } from '../build/recipe.mjs'
-import { signApproval, signCandidate, signManifest, signReceipt, verifyApproval } from '../sign/protocol.mjs'
+import { httpsApp, signApproval, signCandidate, signManifest, signReceipt, verifyApproval } from '../sign/protocol.mjs'
 import { initKey } from '../sign/keys.mjs'
 import { parseJson, seconds, sha256, stringify } from '../sign/json.mjs'
 import { execute } from './validator.mjs'
@@ -545,6 +545,11 @@ test('独立审批 CLI 绑定核准摘要，输出不含解锁材料', t => {
   assert.equal(result.status, 0)
   assert.ok(!(result.stderr + result.stdout).includes(input))
   assert.deepEqual(verifyApproval(result.stdout, { ...f.config.trust, approvalKey }, 'resume-empty'), challenge)
+  const r9 = stringify({ ...challenge, applicationId: httpsApp, apiOrigin: 'https://127.0.0.1:18443' })
+  writeFileSync(file, r9)
+  const rejected = sign(sha256(r9))
+  assert.equal(rejected.status, 1)
+  assert.equal(rejected.stdout, '')
   const config = f.write(f.config)
   const info = spawnSync(process.execPath, [join(import.meta.dirname, 'channel.mjs'), 'inspect', config],
     { windowsHide: true, encoding: 'utf8' })

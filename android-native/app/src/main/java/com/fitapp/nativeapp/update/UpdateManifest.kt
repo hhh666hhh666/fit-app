@@ -9,6 +9,10 @@ import java.util.Base64
 
 internal const val MAX_APK_BYTES = 256L * 1024 * 1024
 internal const val MAX_ENVELOPE = 32 * 1024
+internal const val UPDATE_TEST_ID = "com.fitapp.nativeapp.updateTest"
+internal const val REPAIR9_ID = "com.fitapp.nativeapp.repair9.updateTest"
+internal fun isDrillApp(id: String) = id == UPDATE_TEST_ID || id == REPAIR9_ID
+
 internal val updateDigestPattern = Regex("[0-9a-f]{64}")
 internal val updateIdPattern = Regex("[A-Za-z0-9_-]{1,32}")
 private val commitPattern = Regex("[0-9a-f]{40}")
@@ -66,7 +70,8 @@ internal class UpdatePolicy(
 
     init {
         val url = apiOrigin.toHttpUrl()
-        require(applicationId == "com.fitapp.nativeapp" || applicationId == "com.fitapp.nativeapp.updateTest")
+        require(applicationId == "com.fitapp.nativeapp" || isDrillApp(applicationId))
+        if (applicationId == REPAIR9_ID) loopbackPort(apiOrigin)
         require(url.isHttps && url.encodedUsername.isEmpty() && url.encodedPassword.isEmpty() &&
             url.encodedPath == "/" && url.query == null && url.fragment == null && url.toString() == "$apiOrigin/")
         require(epoch > 0 && signer.matches(updateDigestPattern))

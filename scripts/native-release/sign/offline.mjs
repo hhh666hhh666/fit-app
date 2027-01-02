@@ -9,7 +9,7 @@ import { parseJson, requireThat, seconds, sha256, stringify } from './json.mjs'
 import { challengeKey, keyPin, loadKey, signAligned } from './keys.mjs'
 import { prepareRepairSigning, repairLedgerPath } from './repair-ledger.mjs'
 import {
-  checkTrust, parsePin, signCandidate, signManifest, verifyBuildApproval,
+  checkAppMode, checkTrust, parsePin, signCandidate, signManifest, verifyBuildApproval,
   verifyCandidate, verifyManifest, verifyReceipt,
 } from './protocol.mjs'
 
@@ -18,6 +18,7 @@ const recordPath = ledger => repairLedgerPath(ledger)
 
 function pins(trust) {
   checkBinding({}, trust)
+  checkAppMode(trust, false)
   checkTrust(trust)
   const { applicationId, apiOrigin, trustEpoch, signerSha256, manifestKeys, receiptKey, signingApprovalKey } = trust
   requireThat(manifestKeys.length === 2 && receiptKey && signingApprovalKey, '签名端缺少信任材料')
@@ -58,6 +59,7 @@ export function readLedger(ledger, trust) {
 
 export function verifyOrdinaryReceipt(raw, trust, now) {
   checkBinding({}, trust)
+  checkAppMode(trust, false)
   const source = verifyReceipt(raw, trust, now)
   checkOrdinaryRecipe(source)
   return source
@@ -160,6 +162,7 @@ function finish(input, state, record, key, bytes, dir, session, ctx) {
 function run(input, action, ctx) {
   // Connection policy is never selected by a signing job or by the ordinary CLI.
   checkBinding({}, input, input.trust)
+  checkAppMode(input.trust, !!ctx?.httpsSha256)
   const { ledger, trust, tools, apk, apkDir, apkPass, manifestDir, manifestPass, role = 'manifest' } = input
   checkDirectory(ledger)
   const lock = join(ledger, '.signing')
@@ -191,7 +194,7 @@ function run(input, action, ctx) {
     if (action === 'sign') {
       const signed = join(lock, 'signed.apk')
       checkLiveHttps(ctx)
-      signAligned(tools, join(lock, 'aligned.apk'), signed, apkDir, apkPass, trust.signerSha256)
+      signAligned(tools, join(lock, 'aligned.apk'), signed, apkDir, apkPass, trust.signerSha256, trust.applicationId)
       original = readFile(signed, 268435456)
     }
     return finish(input, state, record, key, original, destination, session, ctx)

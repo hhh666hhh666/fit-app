@@ -1,6 +1,6 @@
 # 隔离通道管理
 
-这里的管理命令用于 [RFC 0005 第 6 节](../../../docs/rfc/0005-native-updates.md#6-私有分发与数据契约) 的普通隔离演练。三版修复演练使用下文的[专用入口](#三版修复演练)。仅接收 `com.fitapp.nativeapp.updateTest` 和[隔离源](../sign/protocol.mjs)。不得接入生产、真实邀请或个人设备。执行环境须使用受信的独立工具副本、可信 UTC 时钟、Node.js 24 和支持文件锁、同卷原子替换、目录同步的本地文件系统。Windows 可测逻辑，无法用 Node.js 验证目录同步与断电持久性。
+这里的管理命令用于 [RFC 0005 第 6 节](../../../docs/rfc/0005-native-updates.md#6-私有分发与数据契约) 的普通隔离演练。三版修复演练使用下文的[专用入口](#三版修复演练)。普通入口仅接收 `com.fitapp.nativeapp.updateTest` 和[隔离源](../sign/protocol.mjs)。不得接入生产、真实邀请或个人设备。执行环境须使用受信的独立工具副本、可信 UTC 时钟、Node.js 24 和支持文件锁、同卷原子替换、目录同步的本地文件系统。Windows 可测逻辑，无法用 Node.js 验证目录同步与断电持久性。
 
 普通暂存和原件复验须符合[普通配方范围](../build/README.md#普通配方范围)。控制端从自身受信工具目录核对本地两版脚本，禁止从候选目录读取配方文件。
 
@@ -77,7 +77,7 @@ node "$control/channel.mjs" submit "$config" "$approval"
 
 ## 三版修复演练
 
-[RFC 0007](../../../docs/rfc/0007-repair-drill.md) 从 A 起使用全新登记的根目录。只允许受信的[协调器](../repair/coordinator.mjs)调用 [`executeRepair`](validator.mjs)，不在 `channel.mjs` 增加开关。禁止把旧目录或旧账本改名导入。普通三版将私有快照及锁放在 `private-repair/`，[隔离 HTTPS 三版](../https/README.md)放在 `private-repair-https/`。两种目录不得混用，普通工具要求的 `private/` 目录必须不存在。还须从宿主权限上隔离旧工具和其他写入者。只向分发实例提供原格式的只读 `public/` 视图。
+[RFC 0007](../../../docs/rfc/0007-repair-drill.md) 从 A 起使用全新登记的根目录。只允许受信的[协调器](../repair/coordinator.mjs)调用 [`executeRepair`](validator.mjs)，不在 `channel.mjs` 增加开关。禁止把旧目录或旧账本改名导入。普通三版将私有快照及锁放在 `private-repair/`，[隔离 HTTPS 三版](../https/README.md)放在 `private-repair-https/`。后者只接受 R9 的固定新标识，两代信任及交付登记必须匹配。两种目录不得混用，普通工具要求的 `private/` 目录必须不存在。还须从宿主权限上隔离旧工具和其他写入者。只向分发实例提供原格式的只读 `public/` 视图。
 
 外部登记固定轮次、根目录、受审提交和两代信任。协调器按轮次独占，控制端在通道锁内核对动作前态、提交意图和实际回读。用 `snapshotSha256` 比对完整私有快照的原文摘要，快照通过 `viewSha256` 绑定暂停、受众和指针等公开字段。仅对比 `ledgerSha256` 会遗漏这些条件。`repairSnapshot` 供独立核对原件，禁止把当前文件的摘要直接当作外部期望值。
 

@@ -79,7 +79,7 @@ internal fun verifyDrillIdentity(role: String, policy: UpdatePolicy, installed: 
         "C" -> 4L
         else -> invalidUpdate()
     }
-    if (policy.applicationId != "com.fitapp.nativeapp.updateTest" ||
+    if (!isDrillApp(policy.applicationId) ||
         (policy.apiOrigin != "https://updates.test.invalid" && (port == null || port !in 1024..65535)) ||
         policy.epoch != (if (role == "A") 1 else 2) || policy.keyIds.size != 2 ||
         policy.signer != installed.signerSha256 || installed.versionCode != code ||
@@ -94,7 +94,7 @@ internal fun installedRepair(
     policy: UpdatePolicy,
     installed: InstalledApk,
 ): RepairPlan? {
-    if (role.isEmpty() && digest.isEmpty()) return null
+    if (role.isEmpty() && digest.isEmpty() && policy.applicationId != REPAIR9_ID) return null
     verifyDrillIdentity(role, policy, installed)
     if (role == "B" && !digest.matches(updateDigestPattern) || role != "B" && digest.isNotEmpty()) invalidUpdate()
     return ZipFile(apk).use { zip ->

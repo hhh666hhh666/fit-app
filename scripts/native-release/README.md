@@ -1,6 +1,6 @@
 # 原生更新隔离演练
 
-这套工具只接受 `com.fitapp.nativeapp.updateTest`，用于 [RFC 0005](../../docs/rfc/0005-native-updates.md) 的 A–D 阶段。正式更新仍关闭。禁止把仓库工作流当作生产批准人，禁止把演练密钥、样本或权限定为正式配置。网页壳、整站版本和发布标签保持独立。
+[普通升级演练](../../docs/rfc/0005-native-updates.md)与无隔离 HTTPS 描述的三版回归使用 `com.fitapp.nativeapp.updateTest`。[隔离 HTTPS 三版](./https/README.md)只使用 [RFC 0009](../../docs/rfc/0009-repair-application-id.md) 的固定新标识。正式更新仍关闭。禁止把仓库工作流当作生产批准人，禁止把演练密钥、样本或权限定为正式配置。网页壳、整站版本和发布标签保持独立。
 
 ## 本地复现
 

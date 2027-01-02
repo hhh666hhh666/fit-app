@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { id } from '../control/storage.mjs'
 import { saveNew } from '../sign/io.mjs'
+import { sha256 } from '../sign/json.mjs'
+import { httpsApp, ordinaryApp } from '../sign/protocol.mjs'
 import { createHttpsFixture } from './fixture.mjs'
 
 const android = resolve(import.meta.dirname, '../../../android-native')
@@ -32,7 +34,8 @@ try {
   fixture.key.fill(0)
   const path = join(work, 'isolated-https.json')
   saveNew(path, fixture.raw)
-  const properties = 'apiOrigin=' + apiOrigin + '\nsignerSha256=' + JSON.parse(vector('meta.json')).signerSha256 +
+  const { signerSha256 } = JSON.parse(vector('meta.json'))
+  const properties = 'apiOrigin=' + apiOrigin + '\nsignerSha256=' + signerSha256 +
     '\nmanifestKeys=' + vector('keys.txt') + '\ntrustEpoch=1\n'
   const file = join(work, 'pins.properties')
   saveNew(file, properties)
@@ -43,6 +46,24 @@ try {
   const digest = '-PupdateTestHttpsSha256='
   const approved = [...config, digest + fixture.httpsSha256]
   run('positive', [pins, role, ...approved, task])
+  run('same-origin-legacy', [pins, role, task])
+  run('override-id', [pins, '-PupdateTestApplicationId=' + httpsApp, task], '演练构建参数不符')
+  run('wrong-version', [pins, role, '-PupdateTestCode=3', ...approved, task], '演练角色、版本、代次或修复计划不符')
+  const nonlocal = join(work, 'nonlocal.properties')
+  saveNew(nonlocal, properties.replace('127.0.0.1', '10.0.2.2'))
+  run('wrong-origin', ['-PupdateTestTrust=' + nonlocal, role, ...approved, task], '隔离 HTTPS 必须指定')
+  const legacy = join(work, 'old-https.json')
+  const changed = JSON.stringify({ ...JSON.parse(fixture.raw), applicationId: ordinaryApp })
+  saveNew(legacy, changed)
+  run('old-identity', [pins, role, '-PupdateTestHttps=' + legacy, '-PupdateTestHttpsRound=' + roundId,
+    digest + sha256(changed), task], 'HTTPS 描述格式、轮次或目标无效')
+  // The configuration check only consumes the plan header. This old scope must fail before packaging.
+  const epoch2 = join(work, 'epoch2.properties'), plan = join(work, 'old-plan.json')
+  saveNew(epoch2, properties.replace('trustEpoch=1', 'trustEpoch=2'))
+  saveNew(plan, JSON.stringify({ schema: 1, id: id(), scope: apiOrigin + '/' + ordinaryApp + '/stable',
+    signerSha256, oldEpoch: 1, newEpoch: 2, repairVersion: 3 }))
+  run('old-plan', ['-PupdateTestTrust=' + epoch2, '-PupdateTestRepairRole=B', '-PupdateTestCode=3',
+    '-PupdateTestRepairPlan=' + plan, ...approved, task], '修复计划与演练目标不符')
   run('wrong-task', [pins, role, ...approved, ':app:assembleDebug'], '隔离 HTTPS 输入仅供专用')
   run('missing-hash', [pins, role, ...config, task], '隔离 HTTPS 必须指定')
   run('ordinary-mode', [pins, ...approved, task], '隔离 HTTPS 必须指定')

@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { stringify } from './json.mjs'
 import { tool } from './io.mjs'
+import { httpsApp } from './protocol.mjs'
 
 // A synthetic, non-runnable APK. Never pass untrusted source or a candidate to javac.
 export function synthetic(dir, tools, trust, repair, planBytes, httpsBytes) {
@@ -27,8 +28,11 @@ export function synthetic(dir, tools, trust, repair, planBytes, httpsBytes) {
       '<uses-permission android:name="android.permission.' + p + '"/>'),
     '<permission android:name="' + app + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" android:protectionLevel="signature"/>',
     '<uses-permission android:name="' + app + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>',
-    '<application android:name="com.fitapp.nativeapp.FitApplication" android:allowBackup="false" android:usesCleartextTraffic="false">',
-    '<activity android:name="com.fitapp.nativeapp.MainActivity" android:exported="true"/>',
+    '<application android:name="com.fitapp.nativeapp.FitApplication" android:allowBackup="false" android:usesCleartextTraffic="false"',
+    app === httpsApp ? 'android:label="Fit R9 升级演练">' : 'android:label="Fit Native 升级演练">',
+    '<activity android:name="com.fitapp.nativeapp.MainActivity" android:exported="true">',
+    '<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>',
+    '</activity>',
     '<service android:name="androidx.room.MultiInstanceInvalidationService" android:exported="false"/>',
     '<receiver android:name="com.fitapp.nativeapp.update.InstallReceiver" android:exported="false"/>',
     '<receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" android:exported="true" android:permission="android.permission.DUMP"/>',

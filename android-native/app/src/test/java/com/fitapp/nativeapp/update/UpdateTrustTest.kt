@@ -37,6 +37,10 @@ class UpdateTrustTest {
         store().accept(renewal, installed, 10)
         store().accept(renewal, installed, 10)
         store().requireCurrent(renewal)
+        assertThrows(UpdateException::class.java) { store().requireCurrent(renewal.copy(applicationId = REPAIR9_ID)) }
+        assertThrows(UpdateException::class.java) {
+            store().requireCurrent(renewal.copy(apiOrigin = "https://127.0.0.1:8443"))
+        }
         assertThrows(UpdateException::class.java) { store().requireCurrent(first) }
         assertThrows(UpdateException::class.java) { store().accept(first, installed, 10) }
     }

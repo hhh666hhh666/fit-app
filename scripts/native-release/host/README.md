@@ -15,8 +15,11 @@ set -euo pipefail
 mvn -B -ntp -f backend/pom.xml -DskipTests package
 jars=(backend/target/fit-app-server-*.jar)
 [[ ${#jars[@]} == 1 && -f ${jars[0]} ]]
+python3 -B scripts/native-release/host/test_runtime.py
 FIT_IT_JAR="$PWD/${jars[0]}" python3 -B scripts/native-release/host/exercise.py --synthetic
 ```
+
+启动时 Docker 报告容器运行后，若读取该进程的网络命名空间暂时无权限，在原 12 秒启动期限内等待，始终使用同一个进程描述符。持续无权限、进程退出、宿主信息不可读或网络未隔离均停止。单测模拟这些情况，实际隔离还需完整的合成终端回归。
 
 成功时输出公开描述、清单及 APK 的 SHA-256、各阶段结果、握手与请求计数。报错或跳步均不能验收。禁止记录原始控制管道，其中有短期合成账号和令牌。退出时移除本次容器和临时目录。若宿主异常中断，先隔离并核对残留，废弃本轮材料，不恢复入口。
 

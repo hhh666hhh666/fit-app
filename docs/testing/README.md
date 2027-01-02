@@ -139,6 +139,8 @@ bash scripts/check-todo-archive.sh
 
 [隔离 HTTPS 测试](../../scripts/native-release/https/README.md)将证书和实际 APK 的核对与独立回环服务测试分开记录。前者在新三版入口追加 `--https`，后者通过 `node scripts/native-release/https/network.mjs` 运行两套客户端并核对服务端计数。均不改系统信任。
 
+[R9 共存回归](../rfc/0009-repair-application-id.md)在同一工作树先构建普通两版，再构建带 `--https` 的三版，最后不带该参数重建三版。核对每个签后包的实际标识、展示名、权限和资产。旧标识可使用同一回环源，仍须双向拒绝错误标识的清单和计划。R9 在策略资产、轮次和摘要全部缺失时也须在联网前停止。实装共存单独验收。
+
 后端 CI 在断网容器中另跑[合成终端与双层代理](../../scripts/native-release/host/README.md)。使用独立数据库和回环入口，核对训练保存、补传去重、在途连接关闭、岗位错接、逐实例与负载路径、非空文件摘要和重启撤权。该测试使用合成包，不能签收设备实装。
 
 ### 其他验收

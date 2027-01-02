@@ -106,6 +106,7 @@ internal class UpdateTrust(
     }
 
     fun requireCurrent(manifest: UpdateManifest) = synchronized(lock) {
+        if (manifest.applicationId != policy.applicationId || manifest.apiOrigin != policy.apiOrigin) versionConflict()
         val accepted = load() ?: versionConflict()
         if (plan != null && (accepted.completed != setOf(plan.id) || accepted.retired != plan.retired))
             versionConflict()

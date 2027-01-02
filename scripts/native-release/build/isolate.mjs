@@ -7,9 +7,9 @@ import { checkDirectory, newPrivateDir, readFile, saveNew } from '../sign/io.mjs
 import { parseJson, requireThat, sha256, stringify } from '../sign/json.mjs'
 import { collect, treeDigest } from './collector.mjs'
 import { loadKey, readPass } from '../sign/keys.mjs'
-import { checkTrust } from '../sign/protocol.mjs'
+import { checkAppMode, checkTrust } from '../sign/protocol.mjs'
 import { validatePlan } from '../repair/plan.mjs'
-import { checkHttpsTarget, commandFor, recipeDigest, repairRecipeDigest, verifyBuildHttps } from './recipe.mjs'
+import { commandFor, recipeDigest, repairRecipeDigest, verifyBuildHttps } from './recipe.mjs'
 
 export { recipeDigest }
 
@@ -30,26 +30,25 @@ export function sourceFields(plan) {
 }
 
 export function recipeFor(plan) {
-  return plan.repair === undefined ? recipeDigest : repairRecipeDigest(sourceFields(plan), plan.trust, plan.repair)
-}
-
-function hasHttps(plan) {
   // Only the host path and repair.httpsSha256 are task inputs. The raw policy
   // and Gradle properties belong to other boundaries and must never be ignored.
   for (const fields of [plan, plan.trust, plan.tools ?? {}]) {
+    requireThat(!Object.keys(fields).some(key => key.startsWith('updateTestApplicationId') ||
+      key === 'applicationIdSuffix' || (fields !== plan.trust && key === 'applicationId')), '应用标识参数位置错误')
     requireThat(!Object.keys(fields).some(key => key === 'httpsPolicy' || key === 'httpsSha256' ||
       key.startsWith('updateTestHttps') || (fields !== plan && key === 'isolatedHttps')), '隔离 HTTPS 参数位置错误')
   }
   const enabled = Object.hasOwn(plan.repair ?? {}, 'httpsSha256')
   requireThat(Object.hasOwn(plan, 'isolatedHttps') === enabled, '仅隔离 HTTPS 三版任务须提供描述文件')
   if (enabled) {
-    checkHttpsTarget({ apiOrigin: plan.trust.apiOrigin, httpsSha256: plan.repair.httpsSha256 })
     requireThat(typeof plan.isolatedHttps === 'string' && isAbsolute(plan.isolatedHttps), '需要 HTTPS 描述绝对路径')
   }
-  return enabled
+  if (plan.repair !== undefined) return repairRecipeDigest(sourceFields(plan), plan.trust, plan.repair)
+  checkAppMode(plan.trust, false)
+  return recipeDigest
 }
 
-function frozenInputs(plan, javaHome, roots = [], httpsEnabled = hasHttps(plan)) {
+function frozenInputs(plan, javaHome, roots = []) {
   function input(path, name) {
     requireThat(typeof path === 'string' && isAbsolute(path), '需要' + name + '绝对路径')
     const source = realpathSync(path)
@@ -63,7 +62,7 @@ function frozenInputs(plan, javaHome, roots = [], httpsEnabled = hasHttps(plan))
     requireThat(repair.normal.payload.sourceCommit === plan.head, '修复计划与本轮源码不符')
     oldKeys = repair.oldKeys
   } else requireThat(!Object.hasOwn(plan, 'repairPlan'), '只有修复版 B 需要计划')
-  if (httpsEnabled) {
+  if (Object.hasOwn(plan, 'isolatedHttps')) {
     https = input(plan.isolatedHttps, 'HTTPS 描述')
     verifyBuildHttps(https, plan.trust, plan.repair, javaHome, oldKeys)
   }
@@ -97,6 +96,7 @@ const mounts = [
 ]
 export function argumentsFor(plan, job, uid, gid) {
   requireThat(uid > 0 && gid > 0, '构建使用普通账户')
+  requireThat(plan.recipeSha256 === recipeFor(plan), '隔离构建配方与批准不符')
   const args = ['run', '--rm', '--pull=never', '--read-only', '--network=none', '--cap-drop=ALL',
     '--security-opt=no-new-privileges', '--pids-limit=512', '--user', uid + ':' + gid,
     '--name', 'fit-build-' + plan.taskId, '--tmpfs', '/tmp:rw,nosuid,nodev,size=512m',
@@ -110,7 +110,7 @@ export function argumentsFor(plan, job, uid, gid) {
   mount(plan.dependencies, '/seed', true)
   mount(join(job, 'pins.properties'), '/pins.properties', true)
   if (plan.repair?.role === 'B') mount(join(job, 'repair-plan.json'), '/repair-plan.json', true)
-  if (hasHttps(plan)) mount(join(job, 'isolated-https.json'), '/isolated-https.json', true)
+  if (Object.hasOwn(plan, 'isolatedHttps')) mount(join(job, 'isolated-https.json'), '/isolated-https.json', true)
   for (const [name, dest] of mounts) mount(join(job, name), dest, false)
   return [...args, '--entrypoint', '/bin/sh', plan.image, '-c', commandFor(plan.repair)]
 }
@@ -127,7 +127,7 @@ function checkToolDirectories(tools, roots) {
 // the fixed host toolchain, before creating a job or starting a container.
 export function legacyHostTools(plan) {
   requireThat(plan.repair === undefined && !Object.hasOwn(plan, 'tools') &&
-    plan.recipeSha256 === recipeDigest && hostJava && hostSdk && isAbsolute(hostJava) && isAbsolute(hostSdk),
+    plan.recipeSha256 === recipeFor(plan) && hostJava && hostSdk && isAbsolute(hostJava) && isAbsolute(hostSdk),
   '普通任务需要受信宿主 JDK 21 和 Android Build Tools 34.0.0')
   const tools = { javaHome: hostJava, buildTools: join(hostSdk, 'build-tools', '34.0.0') }
   checkToolDirectories(tools, [plan.source, plan.dependencies, plan.tasks].map(path => realpathSync(path) + sep))
@@ -139,13 +139,12 @@ export function legacyHostTools(plan) {
 }
 
 export function checkPlan(plan, hash) {
-  const httpsEnabled = hasHttps(plan)
   decision(plan, hash)
   for (const path of [plan.source, plan.dependencies, plan.tasks]) checkDirectory(path)
   const roots = [plan.source, plan.dependencies, plan.tasks].map(path => realpathSync(path) + sep)
   requireThat(!roots.some((p, i) => roots.some((q, j) => i !== j && p.startsWith(q))), '源码、依赖、任务目录必须分离')
   if (plan.tools !== undefined) checkToolDirectories(plan.tools, roots)
-  frozenInputs(plan, plan.tools?.javaHome, roots, httpsEnabled)
+  frozenInputs(plan, plan.tools?.javaHome, roots)
   requireThat(!existsSync(join(plan.tasks, plan.taskId)), '任务号已用，不得重跑')
   for (const [, target] of mounts.filter(([, target]) => target.startsWith('/src/'))) {
     const placeholder = join(plan.source, target.slice(5))
@@ -202,8 +201,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     else {
       const plan = parseJson(readFile(path))
       if (!flag) {
-        const summary = { source: plan.head, version: plan.versionName, channel: plan.channel,
-          origin: plan.trust.apiOrigin, signer: plan.trust.signerSha256, task: plan.taskId,
+        const summary = { source: plan.head, applicationId: plan.trust.applicationId, version: plan.versionName,
+          channel: plan.channel, origin: plan.trust.apiOrigin, signer: plan.trust.signerSha256, task: plan.taskId,
           repair: plan.repair, recipeSha256: recipeFor(plan), sha256: sha256(stringify(plan)) }
         // A preview must never execute a JDK selected by the unapproved task file.
         frozenInputs(plan, hostJava)
