@@ -1,9 +1,47 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { cli, command } from './preflight.mjs';
 
-// 与 ci.yml 的 job.name 一一核对。单独检查运行结论会漏掉 skipped。
-export const jobs = ['文档 · 链接与引用自检', '后端 · Maven 单测',
-  '前端 · 类型检查与构建', '管理端 · 类型检查与构建', 'Android 原生 · 单测、Lint 与 Debug 构建'];
+// 固定名称也用于发布前核对主干。PR 可以免跑构建，不能缺少整个任务。
+export const scope = '范围 · 核对合并差异';
+export const exempt = '确认本次无相关改动';
+export const builds = {
+  '后端 · Maven 单测': ['backend', '跑单元测试', '隔离 MySQL 验证日志、访问统计和更新准入',
+    '独立迁移、转储恢复与批量同步撤权', '隔离 HTTPS 合成终端与双层代理'],
+  '前端 · 类型检查与构建': ['frontend', '前端安装依赖', '前端类型检查', '前端照片测试', '前端构建'],
+  '管理端 · 类型检查与构建': ['admin', '管理端安装依赖', '管理端类型检查', '管理端构建'],
+  'Android · 客户端与设备测试编译': ['android', '原生客户端检查', '编译设备测试并检查 QA 和未签 Release',
+    '记录本次检出版本和各构建类型 Lint 证据'],
+  'Android · 两版升级与 HTTPS 互通': ['android', '准备离线互通测试依赖', '校验隔离发布工具与两版演练包',
+    '独立回环 HTTPS 与双客户端请求边界'],
+  'Android · 三版同签与包名切换': ['android', '准备离线签验依赖', '专用连接策略与三版签后原件',
+    '切回原标识的三版修复包、跨代签验与 Kotlin 客户端互通'],
+};
+export const jobs = ['文档 · 链接与引用自检', scope, ...Object.keys(builds), 'Android 原生 · 单测、Lint 与 Debug 构建'];
+
+function step(job, name) {
+  const matches = job.steps?.filter(s => s.name === name);
+  if (matches?.length !== 1 || matches[0].status !== 'completed' ||
+    !['success', 'skipped'].includes(matches[0].conclusion)) throw Error('无法核实 CI 步骤 ' + job.name + ' / ' + name);
+  return matches[0].conclusion;
+}
+
+function exemptions(run) {
+  const byName = new Map(run.jobs.map(j => [j.name, j]));
+  const plan = byName.get(scope);
+  if (step(plan, '核定本次构建范围') !== 'success') throw Error('未核定 CI 范围');
+  const omitted = new Set();
+  for (const [name, [module, ...steps]] of Object.entries(builds)) {
+    const job = byName.get(name);
+    const skip = step(plan, '免构建 ' + module) === 'success';
+    if ((skip && run.event !== 'pull_request') ||
+      step(job, exempt) !== (skip ? 'success' : 'skipped') ||
+      steps.some(s => step(job, s) !== (skip ? 'skipped' : 'success'))) {
+      throw Error('CI 范围与执行结果不一致 ' + name);
+    }
+    if (skip) omitted.add(module);
+  }
+  return [...omitted];
+}
 
 export function inspect(pr, head) {
   if (pr.headRefOid !== head) throw Error('PR 提交已变化，请复核新差异');
@@ -14,6 +52,7 @@ export function inspect(pr, head) {
   if (failed.length) throw Error(failed.map(c => `${c.name} ${c.conclusion} ${c.detailsUrl}`).join('\n'));
   const pending = checks.filter(c => c.status !== 'COMPLETED').map(c => c.name);
   if (missing.length || pending.length) return { pending: [...missing, ...pending] };
+  if (checks.length !== jobs.length) throw Error('CI 任务重复或工作流已变化');
   const ids = new Set(checks.map(c => c.detailsUrl?.match(/\/actions\/runs\/(\d+)/)?.[1]));
   if (ids.size !== 1 || ids.has(undefined)) throw Error('无法确定唯一的 CI 运行');
   return { id: [...ids][0] };
@@ -25,9 +64,10 @@ export function checkRun(run, head, event = 'pull_request') {
   }
   if (run.status !== 'completed') return false;
   const bad = run.jobs.filter(j => j.conclusion !== 'success' || j.status !== 'completed');
-  if (run.conclusion !== 'success' || bad.length || jobs.some(name => !run.jobs.some(j => j.name === name))) {
+  if (run.conclusion !== 'success' || bad.length || run.jobs.length !== jobs.length || jobs.some(name => !run.jobs.some(j => j.name === name))) {
     throw Error(`CI 未完整通过 ${run.url} ${bad.map(j => j.name).join(', ')}`);
   }
+  exemptions(run);
   return true;
 }
 
@@ -46,7 +86,7 @@ export async function watch({ pr, head, timeout = '1800' }, gh = args => JSON.pa
     if (state.id) {
       const run = gh(['run', 'view', state.id, '--json', 'headSha,event,workflowName,status,conclusion,jobs,url']);
       if (checkRun(run, head) && read().id === state.id) {
-        return { head, url: run.url, jobs: run.jobs.map(({ name, conclusion }) => ({ name, conclusion })) };
+        return { head, url: run.url, exemptModules: exemptions(run), jobs: run.jobs.map(({ name, conclusion }) => ({ name, conclusion })) };
       }
     }
     await sleep(Math.max(0, Math.min(12000, deadline - Date.now())));

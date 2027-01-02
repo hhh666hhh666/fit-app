@@ -27,19 +27,25 @@ export function command(file, args, options = {}) {
 export const git = (...args) => command('git', args);
 const paths = text => text.split('\0').filter(Boolean);
 const modules = ['frontend', 'admin', 'backend', 'android-native'];
+const rootDocs = new Set(['README.md', 'AGENTS.md', 'CLAUDE.md', 'CODEX.md', 'GEMINI.md',
+  'CONTEXT.md', 'DESIGN.md', 'PRODUCT.md']);
+const sharedWithAdmin = new Set(['frontend/src/utils/food-fields.ts', 'frontend/src/utils/diagnostics.ts',
+  'frontend/src/uni.scss', 'frontend/src/static/favicon.svg']);
 
-// 只根据文件扩大验证范围。无法隔离的变更按全部工程处理。
+// 本地和 CI 使用同一规则。先核对改动所属工程，再补上使用共享文件的管理端。
 export function affected(files, all = false) {
-  const found = new Set();
+  if (all) return [...modules];
+  let owner;
+  let shared = false;
   for (const file of files) {
-    const dir = file.split('/')[0];
-    if (file === 'CHANGELOG.md' || file === 'frontend/src/utils/food-fields.ts') found.add('frontend');
-    if (file === 'frontend/src/utils/food-fields.ts') found.add('admin');
-    if (modules.includes(dir)) found.add(dir);
-    else if (!file.endsWith('.md') || file.startsWith('.agents/skills/')) all = true;
+    if (rootDocs.has(file) || (file.startsWith('docs/') && file.endsWith('.md'))) continue;
+    // 根更新日志注入 H5，前端反代配置也供后端的双层代理测试读取。
+    const dir = file === 'CHANGELOG.md' ? 'frontend' : modules.find(name => file.startsWith(name + '/'));
+    if (!dir || file === 'frontend/nginx.conf' || (owner && owner !== dir)) return [...modules];
+    owner = dir;
+    shared ||= sharedWithAdmin.has(file) || file.startsWith('frontend/src/assets/fonts/');
   }
-  if (found.has('backend') && found.size > 1) all = true;
-  return modules.filter(name => all || found.has(name));
+  return modules.filter(name => name === owner || (shared && name === 'admin'));
 }
 
 export function preflight({ base = 'origin/master', all } = {}) {
