@@ -12,8 +12,9 @@
 | 0004 | [独立 Android 原生客户端](./0004-android-native.md) | 待验收 | — | [v1–v2 · PR #40](https://github.com/hhh666hhh666/fit-app/pull/40) · [实施 PR #42](https://github.com/hhh666hhh666/fit-app/pull/42) |
 | 0005 | [Android 原生端长期签名与自动更新分发](./0005-native-updates.md) | 实施中 | — | [v1–v3 · PR #44](https://github.com/hhh666hhh666/fit-app/pull/44) · [A–D · PR #46](https://github.com/hhh666hhh666/fit-app/pull/46) · [签名和代理 · PR #47](https://github.com/hhh666hhh666/fit-app/pull/47) · [安装恢复 · PR #48](https://github.com/hhh666hhh666/fit-app/pull/48) · [控制器回归 · PR #49](https://github.com/hhh666hhh666/fit-app/pull/49) · [代理回归 · PR #50](https://github.com/hhh666hhh666/fit-app/pull/50) · [验收进度 · PR #51](https://github.com/hhh666hhh666/fit-app/pull/51) · [验收记录](../todo/2026-12-30-TODO-原生端发布前验证与下版优化.md#更新记录) |
 | 0006 | [整站生产控制与数据库权限迁移](./0006-production-control.md) | 实施中 | — | [v1–v3 · PR #45](https://github.com/hhh666hhh666/fit-app/pull/45) |
-| 0007 | [同签修复包三版隔离演练与签名账本换代](./0007-repair-drill.md) | 实施中 | — | [v1–v2 · PR #55](https://github.com/hhh666hhh666/fit-app/pull/55) |
-| 0008 | [三版隔离包的 HTTPS 连接与设备预检](./0008-isolated-https.md) | 实施中 | — | [v1–v3 · PR #58](https://github.com/hhh666hhh666/fit-app/pull/58) |
+| 0007 | [同签修复包三版隔离演练与签名账本换代](./0007-repair-drill.md) | 实施中 | — | [v1–v2 · PR #55](https://github.com/hhh666hhh666/fit-app/pull/55) · [0009](0009-repair-application-id.md) 调整隔离 HTTPS 三版包名和实物复用条件 |
+| 0008 | [三版隔离包的 HTTPS 连接与设备预检](./0008-isolated-https.md) | 实施中 | — | [v1–v3 · PR #58](https://github.com/hhh666hhh666/fit-app/pull/58) · [0009](0009-repair-application-id.md) 调整三版包名 |
+| 0009 | [三版隔离 HTTPS 演练使用独立应用标识](0009-repair-application-id.md) | 未开始 | — | 部分替代 [0007](0007-repair-drill.md) 的包名和实物限制、[0008](0008-isolated-https.md) 的包名限制 |
 
 ## 查找与登记
 
