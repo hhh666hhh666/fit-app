@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { affected, command } from './preflight.mjs';
 import { bash, dependencies, inputKey, plan, reusable, schedule, summarize } from './verify.mjs';
 import { validate } from './create-pr.mjs';
+import { androidChecks } from './android-scope.mjs';
 import { ciJobs } from './ci-fixture.mjs';
-import { builds, checkRun, exempt, inspect, jobs, scope, watch } from './watch-ci.mjs';
+import { builds, checkRun, exempt, inspect, jobs, mandatory, scope, watch } from './watch-ci.mjs';
 
 const all = ['frontend', 'admin', 'backend', 'android-native'];
 
@@ -243,12 +244,20 @@ test('只在合并检出与 PR 父提交一致时缩小范围，跨目录移动�
   git('config', 'user.email', 'test@example.invalid');
   for (const dir of ['docs', 'backend']) fs.mkdirSync(path.join(cwd, dir));
   fs.writeFileSync(path.join(cwd, 'backend/API.md'), 'old');
+  const src = 'android-native/app/src/main/java/com/fitapp/nativeapp/';
+  const theme = src + 'ui/theme/FitTheme.kt', login = src + 'auth/LoginViewModel.kt';
+  function edit(file, body) {
+    fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+    fs.writeFileSync(path.join(cwd, file), 'package com.fitapp.nativeapp\n' + body);
+  }
+  edit(theme, 'val color = 1');
+  edit(login, 'class LoginViewModel');
   git('add', '.');
   git('commit', '-qm', 'base');
   const base = git('rev-parse', 'HEAD');
   git('switch', '-qc', 'pr');
   function merge() {
-    git('add', '--', 'docs');
+    git('add', '--', 'docs', 'android-native');
     git('commit', '-qm', 'pr');
     const head = git('rev-parse', 'HEAD');
     git('switch', '-q', 'base');
@@ -261,17 +270,48 @@ test('只在合并检出与 PR 父提交一致时缩小范围，跨目录移动�
       GITHUB_OUTPUT: output, ...vars } });
     return fs.readFileSync(output, 'utf8').trim().split(/\r?\n/).sort();
   }
-  const expected = (...modules) => ['admin', 'android', 'backend', 'frontend'].map(k => k + '=' + modules.includes(k));
+  const native = ['android', 'android_tools', 'android_repair'];
+  const expected = (...modules) => ['admin', ...native, 'backend', 'frontend'].sort().map(k => k + '=' + modules.includes(k));
   fs.writeFileSync(path.join(cwd, 'docs', '记录 含空格.md'), 'v1');
   const docs = merge();
   assert.deepEqual(read(docs), expected());
   for (const wrong of [{ GITHUB_EVENT_NAME: 'push' }, { GITHUB_SHA: base }, { BASE_SHA: docs.HEAD_SHA },
     { HEAD_SHA: base }, { BASE_SHA: '0'.repeat(40) }, { BASE_SHA: '' }]) {
-    assert.deepEqual(read({ ...docs, ...wrong }), expected('admin', 'android', 'backend', 'frontend'));
+    assert.deepEqual(read({ ...docs, ...wrong }), expected('admin', ...native, 'backend', 'frontend'));
   }
   git('switch', '-q', 'pr');
   git('mv', 'backend/API.md', 'docs/API.md');
   assert.deepEqual(read(merge()), expected('backend'));
+  git('switch', '-q', 'pr');
+  edit(theme, 'val color = 2');
+  const ui = merge();
+  assert.deepEqual(read(ui), expected('android'));
+  assert.deepEqual(read({ ...ui, GITHUB_EVENT_NAME: 'push' }), expected('admin', ...native, 'backend', 'frontend'));
+  git('switch', '-q', 'pr');
+  edit(theme, 'val color = 3');
+  edit(login, 'class LoginViewModel()');
+  assert.deepEqual(read(merge()), expected('android', 'android_tools'));
+  git('switch', '-q', 'pr');
+  edit(theme, 'fun show(app: FitApp) = app.get("/account")');
+  assert.deepEqual(read(merge()), expected('android', 'android_tools'));
+  git('switch', '-q', 'pr');
+  edit(theme, 'val color = 1');
+  assert.deepEqual(read(merge()), expected('android', 'android_tools'));
+  git('switch', '-q', 'pr');
+  edit(theme, 'fun check(app: FitApplication) = app.https()?.close()');
+  assert.deepEqual(read(merge()), expected(...native));
+  git('switch', '-q', 'pr');
+  edit(theme, 'val color = 2');
+  assert.deepEqual(read(merge()), expected(...native));
+  git('switch', '-q', 'pr');
+  edit(theme, 'fun onClick(app: FitApp) = app.updates');
+  assert.deepEqual(read(merge()), expected(...native));
+  git('switch', '-q', 'pr');
+  edit(theme, 'val color = 4');
+  assert.deepEqual(read(merge()), expected(...native));
+  git('switch', '-q', 'pr');
+  git('mv', theme, 'docs/previous.md');
+  assert.deepEqual(read(merge()), expected(...native));
 });
 
 test('六个构建任务逐项执行或按范围免跑，原生三组须并行且在同一汇总任务收齐', () => {
@@ -280,16 +320,20 @@ test('六个构建任务逐项执行或按范围免跑，原生三组须并行�
   for (const [name, [module, ...steps]] of Object.entries(builds)) {
     const body = yaml.split('    name: ' + name)[1].split(/\n  [\w-]+:/)[0];
     assert.ok(body.includes('    needs: scope'));
+    assert.ok(yaml.includes(module + ': ${{ steps.plan.outputs.' + module + ' }}'));
+    assert.ok(yaml.includes('- name: 免构建 ' + module + '\n        if: steps.plan.outputs.' + module + " == 'false'"));
+    assert.equal(body.match(/if: needs\.scope\.outputs\.[\w_]+ != 'false'/g)?.length,
+      body.match(/^      - (?:name|uses):/gm).length - 1);
     assert.ok(body.includes('- name: ' + exempt + '\n        if: needs.scope.outputs.' + module + " == 'false'"));
     for (const task of steps) {
       assert.ok(body.includes('- name: ' + task + '\n        if: needs.scope.outputs.' + module + " != 'false'"));
     }
   }
-  const omitted = ['frontend', 'admin', 'android', 'backend'];
+  const omitted = ['frontend', 'admin', 'android', 'android_tools', 'android_repair', 'backend'];
   const docs = { ...run, jobs: ciJobs(omitted) };
   assert.equal(checkRun(docs, head), true);
   assert.throws(() => checkRun({ ...docs, event: 'push' }, head, 'push'));
-  assert.equal(checkRun({ ...run, jobs: ciJobs(['android', 'backend']) }, head), true);
+  assert.equal(checkRun({ ...run, jobs: ciJobs(['android', 'android_tools', 'android_repair', 'backend']) }, head), true);
   for (const name of Object.keys(builds)) {
     const partial = ciJobs();
     partial.find(j => j.name === name).steps.at(-1).conclusion = 'skipped';
@@ -301,4 +345,95 @@ test('六个构建任务逐项执行或按范围免跑，原生三组须并行�
   const bad = ciJobs(omitted);
   bad.find(j => j.name === scope).steps.pop();
   assert.throws(() => checkRun({ ...run, jobs: bad }, head));
+});
+
+test('已核对的界面与登录代码分流，未知、安装保护、变体和构建输入保留三组', () => {
+  const src = 'android-native/app/src/';
+  const main = 'main/java/com/fitapp/nativeapp/';
+  function plan(names, regularEdit = true, content) {
+    const changes = names.map(name => ({ path: src + name, regularEdit, before: src + name, after: src + name }));
+    return androidChecks(changes, () => content ?? 'package com.fitapp.nativeapp\nval example = 1');
+  }
+  const ui = main + 'ui/theme/FitTheme.kt', auth = main + 'auth/LoginViewModel.kt';
+  const full = ['android', 'android_tools', 'android_repair'];
+  assert.deepEqual(plan([ui, main + 'training/WorkoutMotion.kt', main + 'ui/components/Trend.kt']), ['android']);
+  assert.deepEqual(plan([auth, ui, main + 'core/Protocol.kt']), full.slice(0, 2));
+  assert.deepEqual(plan([ui], false), full);
+  assert.deepEqual(plan([ui], true, 'package com.fitapp.nativeapp\nfun show() = app.login()'), full.slice(0, 2));
+  for (const marker of ['BuildConfig.NATIVE_UPDATES_ENABLED', 'app.installGuard', 'TrackBusinessDialog()', 'a.update.X']) {
+    assert.deepEqual(plan([ui], true, 'package com.fitapp.nativeapp\n' + marker), full);
+  }
+  for (const name of ['ui/components/Common.kt', 'life/Settings.kt', 'life/Draft.kt', 'life/Trash.kt',
+    'training/WorkoutStore.kt', 'core/media/Uploads.kt', 'food/CountingPage.kt', 'core/Transport.kt', 'FitApp.kt',
+    'MainActivity.kt', 'ui/theme/NewTheme.kt', 'update/UpdateNetwork.kt']) {
+    assert.deepEqual(plan([ui, main + name]), full);
+  }
+  for (const name of ['main/AndroidManifest.xml', 'main/res/xml/backup_rules.xml', 'updateTest/AndroidManifest.xml',
+    'testUpdateTest/java/com/fitapp/nativeapp/update/RepairInterop.kt', '../../app/build.gradle.kts']) {
+    assert.deepEqual(plan([auth, name]), full);
+  }
+});
+
+test('界面文件新增或移除共享连接、登录和业务请求都要扩大范围', () => {
+  const path = 'android-native/app/src/main/java/com/fitapp/nativeapp/home/Dashboard.kt';
+  const code = body => 'package com.fitapp.nativeapp\n' + body;
+  function both(body, expected) {
+    for (const [before, after] of [['', body], [body, '']]) {
+      const checks = androidChecks([{ path, regularEdit: true, before, after }], code);
+      assert.deepEqual(checks, expected, body);
+    }
+  }
+  for (const body of ['(app.context.applicationContext as FitApplication).https()?.close()',
+    'fun stop() = https ()?.close()', 'val policy = FitApplication::https', 'installedHttps()']) {
+    both(body, ['android', 'android_tools', 'android_repair']);
+  }
+  for (const body of ['fun auth(vm: LoginViewModel) = vm.submit(app, password)', 'vm.submit(app, password)',
+    'app.get("/account")', 'app.post(path, body)', 'app.put(path)', 'app.delete(path)', 'app.picture(path)',
+    'app.text(path)', 'app.request(method, path)', 'app.refreshFromPull()', 'val get = FitApp::get',
+    'suspend fun read(client: FitApp) = client.get(path)']) {
+    both(body, ['android', 'android_tools']);
+  }
+  both('val count get() = items.size', ['android']);
+});
+
+test('样式 XML 仅允许既有主题颜色的字面量替换，不能夹带资源或模式修改', () => {
+  const change = { path: 'android-native/app/src/main/res/values/style.xml', regularEdit: true,
+    before: '<item name="android:windowBackground">#123ABC</item>',
+    after: '<item name="android:windowBackground">#12345678</item>' };
+  const choose = c => androidChecks([c], value => value);
+  assert.deepEqual(choose(change), ['android']);
+  for (const patch of [{ regularEdit: false }, { after: change.after + '<string name="other">x</string>' },
+    { after: change.after.replace('windowBackground', 'different') }, { after: '#123' }]) {
+    assert.equal(choose({ ...change, ...patch }).length, 3);
+  }
+});
+
+test('仅四种原生组合合法，主干只接受全量；报告区分工程免跑与专项免跑', async () => {
+  const native = ['android', 'android_tools', 'android_repair'];
+  for (let mask = 0; mask < 8; mask++) {
+    const omit = native.filter((key, i) => mask & (1 << i));
+    const current = { ...run, jobs: ciJobs(omit) };
+    if (mask) assert.throws(() => checkRun({ ...current, event: 'push' }, head, 'push'));
+    if (![0, 4, 6, 7].includes(mask)) {
+      assert.throws(() => checkRun(current, head));
+      continue;
+    }
+    const responses = [pr, current, pr];
+    const result = await watch({ pr: '30', head }, () => responses.shift());
+    assert.deepEqual(result.androidChecks, native.filter(k => !omit.includes(k)));
+    assert.deepEqual(result.exemptModules, mask === 7 ? ['android'] : []);
+  }
+  const invalid = ciJobs(['android_tools', 'android_repair']);
+  invalid.find(job => job.name === scope).steps.find(s => s.name === '免构建 android_tools').conclusion = 'skipped';
+  assert.throws(() => checkRun({ ...run, jobs: invalid }, head));
+});
+
+test('文档守卫和原生汇总必须有成功步骤，任务成功不能替代执行记录', () => {
+  for (const [name, steps] of Object.entries(mandatory)) {
+    for (const step of steps) {
+      const partial = ciJobs();
+      partial.find(j => j.name === name).steps.find(s => s.name === step).conclusion = 'skipped';
+      assert.throws(() => checkRun({ ...run, jobs: partial }, head), /缺少必跑步骤/);
+    }
+  }
 });

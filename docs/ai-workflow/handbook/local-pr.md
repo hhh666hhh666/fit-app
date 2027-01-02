@@ -62,4 +62,4 @@ node scripts/ai/create-pr.mjs --tree <已核对的tree> --message "feat: 提交�
 node scripts/ai/watch-ci.mjs --pr <编号> --head <完整提交号>
 ```
 
-按[当前工作流](../../../.github/workflows/ci.yml)逐项验证同一次运行，结束时再次核对 PR 提交。缺项或仍在运行时继续等待。默认等待 1800 秒，`--timeout` 可指定秒数。工作流始终保留九个任务。仅 PR 可按[范围检查](../../../scripts/ai/ci-scope.mjs)免跑无关工程的构建步骤。等待脚本逐项比对范围记录和对应步骤，报告 `exemptModules`。主干推送必须全量执行。任务失败、整项跳过、漏跑、取消、超时、提交变化或状态不明确均返回非零退出码。检查失败任务的链接和日志，提交变化后重新核对最新差异、审阅意见和 CI。
+按[当前工作流](../../../.github/workflows/ci.yml)逐项验证同一次运行，结束时再次核对 PR 提交。缺项或仍在运行时继续等待。默认等待 1800 秒，`--timeout` 可指定秒数。工作流始终保留九个任务。仅 PR 可按[范围检查](../../../scripts/ai/ci-scope.mjs)免跑无关工程的构建步骤。等待脚本核对范围记录、工程步骤、文档守卫和原生汇总。`exemptModules` 列出整个免跑的工程，`androidChecks` 按[分流规则](../../testing/README.md#android-pr-分流)列出实际执行的 `android`（客户端）、`android_tools`（两版与 HTTPS）、`android_repair`（三版）。只免跑专项时不把 Android 列入免跑工程。主干推送和发布前检查要求三组全量执行。任务失败、整项跳过、漏跑、取消、超时、提交变化或状态不明确均返回非零退出码。检查失败任务的链接和日志，提交变化后重新核对最新差异、审阅意见和 CI。

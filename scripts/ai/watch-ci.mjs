@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fullAndroid } from './android-scope.mjs';
 import { cli, command } from './preflight.mjs';
 
 // 固定名称也用于发布前核对主干。PR 可以免跑构建，不能缺少整个任务。
@@ -11,12 +12,18 @@ export const builds = {
   '管理端 · 类型检查与构建': ['admin', '管理端安装依赖', '管理端类型检查', '管理端构建'],
   'Android · 客户端与设备测试编译': ['android', '原生客户端检查', '编译设备测试并检查 QA 和未签 Release',
     '记录本次检出版本和各构建类型 Lint 证据'],
-  'Android · 两版升级与 HTTPS 互通': ['android', '准备离线互通测试依赖', '校验隔离发布工具与两版演练包',
+  'Android · 两版升级与 HTTPS 互通': ['android_tools', '准备离线互通测试依赖', '校验隔离发布工具与两版演练包',
     '独立回环 HTTPS 与双客户端请求边界'],
-  'Android · 三版同签与包名切换': ['android', '准备离线签验依赖', '专用连接策略与三版签后原件',
+  'Android · 三版同签与包名切换': ['android_repair', '准备离线签验依赖', '专用连接策略与三版签后原件',
     '切回原标识的三版修复包、跨代签验与 Kotlin 客户端互通'],
 };
-export const jobs = ['文档 · 链接与引用自检', scope, ...Object.keys(builds), 'Android 原生 · 单测、Lint 与 Debug 构建'];
+export const mandatory = {
+  '文档 · 链接与引用自检': ['文档检查器回归测试', '工作流脚本回归测试', '协作文档与新增密钥检查', '链接与路径引用自检',
+    '待办归档守卫', '模块测试守卫', '注解 SQL 实体用法守卫', '写死颜色守卫', '主 tab 手写点一致性',
+    '技术日志清理、检索及 Linux 句柄回归', '双层代理与原生更新回归'],
+  'Android 原生 · 单测、Lint 与 Debug 构建': ['核对三组原生检查'],
+};
+export const jobs = [...Object.keys(mandatory), scope, ...Object.keys(builds)];
 
 function step(job, name) {
   const matches = job.steps?.filter(s => s.name === name);
@@ -25,8 +32,11 @@ function step(job, name) {
   return matches[0].conclusion;
 }
 
-function exemptions(run) {
+function coverage(run) {
   const byName = new Map(run.jobs.map(j => [j.name, j]));
+  for (const [name, names] of Object.entries(mandatory)) {
+    if (names.some(s => step(byName.get(name), s) !== 'success')) throw Error('缺少必跑步骤 ' + name);
+  }
   const plan = byName.get(scope);
   if (step(plan, '核定本次构建范围') !== 'success') throw Error('未核定 CI 范围');
   const omitted = new Set();
@@ -40,7 +50,11 @@ function exemptions(run) {
     }
     if (skip) omitted.add(module);
   }
-  return [...omitted];
+  // 合法组合只有不涉及 Android、仅客户端、客户端加两版、三组全跑。
+  const androidChecks = fullAndroid.filter(key => !omitted.has(key));
+  if (androidChecks.some((key, i) => key !== fullAndroid[i])) throw Error('Android 检查组合不一致');
+  const exemptModules = [...omitted].filter(key => !fullAndroid.slice(1).includes(key));
+  return { exemptModules, androidChecks };
 }
 
 export function inspect(pr, head) {
@@ -58,7 +72,7 @@ export function inspect(pr, head) {
   return { id: [...ids][0] };
 }
 
-export function checkRun(run, head, event = 'pull_request') {
+function verifiedCoverage(run, head, event) {
   if (run.headSha !== head || run.event !== event || run.workflowName !== 'CI') {
     throw Error('CI 事件、工作流或提交号不匹配');
   }
@@ -67,8 +81,11 @@ export function checkRun(run, head, event = 'pull_request') {
   if (run.conclusion !== 'success' || bad.length || run.jobs.length !== jobs.length || jobs.some(name => !run.jobs.some(j => j.name === name))) {
     throw Error(`CI 未完整通过 ${run.url} ${bad.map(j => j.name).join(', ')}`);
   }
-  exemptions(run);
-  return true;
+  return coverage(run);
+}
+
+export function checkRun(run, head, event = 'pull_request') {
+  return Boolean(verifiedCoverage(run, head, event));
 }
 
 export const watchOptions = { timeout: { type: 'string', default: '1800' } };
@@ -85,8 +102,9 @@ export async function watch({ pr, head, timeout = '1800' }, gh = args => JSON.pa
     waiting = state.pending?.join(', ') || '运行结束';
     if (state.id) {
       const run = gh(['run', 'view', state.id, '--json', 'headSha,event,workflowName,status,conclusion,jobs,url']);
-      if (checkRun(run, head) && read().id === state.id) {
-        return { head, url: run.url, exemptModules: exemptions(run), jobs: run.jobs.map(({ name, conclusion }) => ({ name, conclusion })) };
+      const checked = verifiedCoverage(run, head, 'pull_request');
+      if (checked && read().id === state.id) {
+        return { head, url: run.url, ...checked, jobs: run.jobs.map(({ name, conclusion }) => ({ name, conclusion })) };
       }
     }
     await sleep(Math.max(0, Math.min(12000, deadline - Date.now())));
