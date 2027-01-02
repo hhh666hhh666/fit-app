@@ -59,9 +59,15 @@ if (testTrust != null) {
 val repairRole = providers.gradleProperty("updateTestRepairRole").orNull
 val repairPath = providers.gradleProperty("updateTestRepairPlan").orNull
 val httpsInputs = providers.gradlePropertiesPrefixedBy("updateTestHttps").get()
+val allowedTestInputs = setOf("updateTestCode", "updateTestTrust", "updateTestRepairRole",
+    "updateTestRepairPlan", "updateTestRepairInputs") + httpsInputs.keys
+require(allowedTestInputs.containsAll(providers.gradlePropertiesPrefixedBy("updateTest").get().keys)) {
+    "演练构建参数不符"
+}
 val httpsSha256 = httpsInputs["updateTestHttpsSha256"].orEmpty()
 val httpsRound = httpsInputs["updateTestHttpsRound"].orEmpty()
-if (httpsInputs.isNotEmpty()) {
+val isolatedHttps = httpsInputs.isNotEmpty()
+if (isolatedHttps) {
     val allowed = setOf("assembleUpdateTest", "testUpdateTestUnitTest", "verifyUpdateTestRepair")
     val requested = gradle.startParameter.taskNames
     require(requested.isNotEmpty() && requested.all { it.removePrefix(":app:") in allowed }) {
@@ -85,6 +91,11 @@ if (repairRole != null || repairPath != null) {
         else -> false
     }) { "演练角色、版本、代次或修复计划不符" }
 }
+// The legacy drill can use the very same loopback origin. Only the full HTTPS recipe selects R9.
+val testSuffix = if (isolatedHttps) ".repair9.updateTest" else ".updateTest"
+val testApplicationId = nativeId + testSuffix
+val testLabel = if (isolatedHttps) "Fit R9 升级演练" else "Fit Native 升级演练"
+
 // Snapshot once so the packaged bytes and the DEX constant always come from the same read.
 fun readAsset(path: String, kind: String): ByteArray {
     val input = file(path).toPath()
@@ -98,7 +109,14 @@ fun readAsset(path: String, kind: String): ByteArray {
 }
 fun digest(bytes: ByteArray) =
     MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-val repairBytes = repairPath?.let { readAsset(it, "修复计划") }
+val repairBytes = repairPath?.let {
+    val bytes = readAsset(it, "修复计划")
+    val target = """"scope":"$testOrigin/$testApplicationId/stable","signerSha256":"$testSigner","""
+    require(Regex("""\{"schema":1,"id":"[0-9a-f]{32}",""" + Regex.escape(target)).matchesAt(bytes.decodeToString(), 0)) {
+        "修复计划与演练目标不符"
+    }
+    bytes
+}
 val repairSha256 = repairBytes?.let { digest(it) }.orEmpty()
 
 // All values have a bounded ASCII representation. Match the entire ordered document,
@@ -110,7 +128,7 @@ val httpsBytes = httpsInputs["updateTestHttps"]?.let { path ->
     val der = "([A-Za-z0-9+/]{1,5464}={0,2})"
     val hash = "([0-9a-f]{64})"
     val seconds = "([1-9][0-9]{0,11})"
-    val prefix = """{"schema":1,"roundId":"$httpsRound","applicationId":"$nativeId.updateTest","apiOrigin":"$testOrigin","channel":"stable","""
+    val prefix = """{"schema":1,"roundId":"$httpsRound","applicationId":"$testApplicationId","apiOrigin":"$testOrigin","channel":"stable","""
     val format = Regex(Regex.escape(prefix) +
         """"caDer":"$der","leafDer":"$der","caSha256":"$hash","leafSha256":"$hash","notBefore":$seconds,"notAfter":$seconds\}""")
     val fields = requireNotNull(format.matchEntire(bytes.decodeToString())) { "HTTPS 描述格式、轮次或目标无效" }
@@ -185,9 +203,11 @@ android {
         }
         create("updateTest") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".updateTest"
+            applicationIdSuffix = testSuffix
             matchingFallbacks += "release"
-            resValue("string", "fit_app_label", "Fit Native 升级演练")
+            resValue("string", "fit_app_label", testLabel)
+            // A literal keeps the verified R9 install prompt independent of resource qualifiers.
+            manifestPlaceholders["fitAppLabel"] = if (isolatedHttps) testLabel else "@string/fit_app_label"
             buildConfigField("String", "API", "\"$testOrigin/api\"")
             buildConfigField("boolean", "NATIVE_UPDATES_ENABLED", (testTrust != null).toString())
             buildConfigField("String", "UPDATE_SIGNER_SHA256", "\"$testSigner\"")
@@ -259,6 +279,8 @@ listOf("debug", "qa", "release", "updateTest").forEach { flavor ->
         inputs.properties(mapOf("flavor" to flavor, "testVersion" to testVersion,
             "origin" to testOrigin, "signer" to testSigner, "keys" to testKeys, "epoch" to testEpoch))
         if (flavor == "updateTest") {
+            inputs.property("applicationId", testApplicationId)
+            inputs.property("appLabel", testLabel)
             inputs.property("repairRole", repairRole.orEmpty())
             inputs.property("repairSha256", repairSha256)
             inputs.property("httpsSha256", httpsSha256)
@@ -283,7 +305,7 @@ listOf("debug", "qa", "release", "updateTest").forEach { flavor ->
                 notes.writeText("# 原生版本记录\n\n## $testVersion\n\n验证隔离环境的应用内升级。\n")
                 val keys = testKeys.split(',').joinToString(",") { "\"$it\"" }
                 out.resolve("native-update.json").writeText(
-                    """{"applicationId":"$nativeId.updateTest","apiOrigin":"$testOrigin","trustEpoch":$testEpoch,"signerSha256":"$testSigner","manifestKeys":[$keys],"enabled":true}"""
+                    """{"applicationId":"$testApplicationId","apiOrigin":"$testOrigin","trustEpoch":$testEpoch,"signerSha256":"$testSigner","manifestKeys":[$keys],"enabled":true}"""
                 )
             } else {
                 notesFile.copyTo(notes, overwrite = true)

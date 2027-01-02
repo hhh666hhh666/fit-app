@@ -38,12 +38,11 @@ fun main(args: Array<String>) {
         val plan = installedRepair(apk, role, planHash, policy, installed)
         assertEquals(role == "B", plan != null)
         // C's checked build constants are the same registered values for all three roles.
-        val https = BuildConfig.UPDATE_HTTPS_SHA256
-        val round = BuildConfig.UPDATE_HTTPS_ROUND
-        if (https.isEmpty()) {
-            check(round.isEmpty() && httpsAsset(apk) == null)
-        } else {
-            installedHttps(apk, role, https, round, policy, installed).use {
+        val build = HttpsBuild(BuildConfig.APPLICATION_ID, BuildConfig.BUILD_TYPE, role,
+            BuildConfig.UPDATE_HTTPS_SHA256, BuildConfig.UPDATE_HTTPS_ROUND)
+        val bytes = build.asset(manifest.applicationId, apk)
+        if (bytes != null) {
+            build.open(bytes, policy, installed).use {
                 check(it.business !== it.updates)
             }
         }

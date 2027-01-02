@@ -37,7 +37,7 @@ internal class UpdateClient(context: Context, private val guard: InstallGuard? =
     }
     private data class Prepared(val installed: InstalledApk, val trust: UpdateTrust)
     private fun network(installed: InstalledApk) = UpdateNetwork(policy,
-        calls = (app as FitApplication).https()?.updates ?: updateHttp,
+        https = { (app as FitApplication).https() },
         beforeRequest = { event -> observe?.invoke(event, installed.sha256) })
 
     /** Once per process, before allowing new downloads. An old process cannot resume a user choice. */
@@ -88,6 +88,8 @@ internal class UpdateClient(context: Context, private val guard: InstallGuard? =
 
     private suspend fun prepare(staged: InstallRecord? = null): Prepared {
         if (BuildConfig.UPDATE_REPAIR_ROLE != "B") return prepareIdentity(staged)
+        // Resolve the local connection policy before B can modify the trust record.
+        (app as FitApplication).https()
         return (guard ?: invalidUpdate()).prepareRepair(staged) { prepareIdentity(staged) }
     }
 

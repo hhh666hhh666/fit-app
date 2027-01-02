@@ -6,6 +6,7 @@ import com.fitapp.nativeapp.startTestApi
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -68,6 +70,60 @@ class IsolatedHttpsTest {
             assertEquals(0L, file.length())
         }
     }
+
+    @Test fun r9MissingOnlyTheAssetOrAllHttpsInputsStopsBothClientsBeforeConnecting() {
+        val empty = archive(folder.newFile(), byteArrayOf())
+        val r9 = HttpsBuild(REPAIR9_ID, "updateTest", "A", "a".repeat(64), "b".repeat(32))
+        val stripped = r9.copy(digest = "", round = "")
+        MockWebServer().use { server ->
+            val base = server.startTestApi().replaceFirst("http:", "https:")
+            val origin = base.removeSuffix("/api")
+            // Count connection attempts without accepting any credentials or trusting a test CA.
+            repeat(2) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)) }
+            fun business(https: () -> IsolatedHttps?) = runBlocking {
+                Transport(base, https = https).execute("sample", "GET", "/account", null, "")
+            }
+            fun update(policy: UpdatePolicy, https: () -> IsolatedHttps?) = runBlocking {
+                UpdateNetwork(policy, https = https).manifest("sample")
+            }
+            val policy = SignedVectors.policy(url = origin, applicationId = REPAIR9_ID)
+            val old = SignedVectors.policy(url = origin)
+            val installed = InstalledApk(2, "0.1.2", apkDigest(empty.readBytes()), policy.signer)
+            fun connections(build: HttpsBuild, pins: UpdatePolicy) = {
+                build.asset(pins.applicationId, empty)?.let { build.open(it, pins, installed) }
+            }
+            assertThrows(IllegalArgumentException::class.java) { UpdateNetwork(policy) }
+            assertThrows(IllegalArgumentException::class.java) { UpdateNetwork(policy, updateHttp) }
+            for (build in listOf(r9, stripped)) {
+                val https = connections(build, policy)
+                assertThrows(IllegalArgumentException::class.java) { business(https) }
+                assertThrows(IllegalArgumentException::class.java) { update(policy, https) }
+                assertEquals(0, server.requestCount)
+            }
+            val legacy = stripped.copy(applicationId = UPDATE_TEST_ID)
+            val ordinary = connections(legacy, old)
+            assertNull(ordinary())
+            assertThrows(IOException::class.java) { business(ordinary) }
+            assertThrows(IOException::class.java) { update(old, ordinary) }
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test fun installedPackageBuildTypeAndHttpsInputsMustAgree() {
+        val bytes = "{}".toByteArray()
+        val withAsset = archive(folder.newFile(), bytes, path)
+        val empty = archive(folder.newFile(), bytes)
+        val r9 = HttpsBuild(REPAIR9_ID, "updateTest", "A", apkDigest(bytes), "b".repeat(32))
+        val legacy = r9.copy(applicationId = UPDATE_TEST_ID, digest = "", round = "")
+        assertArrayEquals(bytes, r9.asset(REPAIR9_ID, withAsset))
+        assertNull(legacy.copy(role = "").asset(UPDATE_TEST_ID, empty))
+        assertThrows(IllegalArgumentException::class.java) { r9.asset(UPDATE_TEST_ID, withAsset) }
+        assertThrows(IllegalArgumentException::class.java) { legacy.asset(REPAIR9_ID, empty) }
+        for (bad in listOf(r9.copy(buildType = "release"), r9.copy(role = ""), r9.copy(role = "X"),
+            r9.copy(digest = ""), r9.copy(round = ""), r9.copy(applicationId = UPDATE_TEST_ID), legacy)) {
+            assertThrows(IllegalArgumentException::class.java) { bad.asset(bad.applicationId, withAsset) }
+        }
+    }
 }
 
 // Called by HttpsInteropKt using the public descriptions generated for this run.
@@ -94,7 +150,7 @@ internal fun verifyHttpsInputs(directory: File) {
         text.replace("\"schema\":1", "\"schema\":\"1\""),
         text.replace("\"schema\":1", "\"schema\":1.0"), text.replace("schema", "\\u0073chema"),
         text.replace("1,\"roundId\":\"$round\"", "1").replaceFirst("{", """{"roundId":"$round","""),
-        text.replace("updateTest", "debug"), text.replace("stable", "other"),
+        text.replace(REPAIR9_ID, UPDATE_TEST_ID), text.replace("updateTest", "debug"), text.replace("stable", "other"),
         text.replace(":", ": "), text.replace(leafSha, caSha), text.replace(caSha, leafSha),
         text.replace(leaf, "$leaf="), text.replace(ca, "$ca "),
         text.replace(leaf, ca).replace(leafSha, caSha),
@@ -124,11 +180,15 @@ internal fun verifyHttpsInputs(directory: File) {
     try {
         archive(apk, bytes, path)
         for ((role, code) in listOf("A" to 2L, "B" to 3L, "C" to 4L)) {
-            val policy = SignedVectors.policy(if (role == "A") 1 else 2, origin)
+            val policy = SignedVectors.policy(if (role == "A") 1 else 2, origin, applicationId = REPAIR9_ID)
+            val build = HttpsBuild(REPAIR9_ID, "updateTest", role, digest, round)
+            val asset = requireNotNull(build.asset(REPAIR9_ID, apk))
             val installed = InstalledApk(code, "0.1.$code", apkDigest(apk.readBytes()), policy.signer)
             fun load(actual: InstalledApk, reserved: Set<String> = emptySet()) =
-                installedHttps(apk, role, digest, round, policy, actual, reserved).close()
+                build.open(asset, policy, actual, reserved).close()
             load(installed)
+            val legacy = SignedVectors.policy(policy.epoch, origin)
+            check(runCatching { build.open(asset, legacy, installed).close() }.isFailure)
             for (invalid in listOf(installed.copy(versionCode = code + 1), installed.copy(versionName = "0.1.9"),
                 installed.copy(signerSha256 = "0".repeat(64)))) {
                 check(runCatching { load(invalid) }.isFailure)

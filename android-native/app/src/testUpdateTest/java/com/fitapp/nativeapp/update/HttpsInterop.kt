@@ -64,7 +64,8 @@ object HttpsInteropKt {
                 Transport(base = "$origin/api", https = { session })
                     .execute("sample", "POST", "/auth/login", "{}".toRequestBody(), "")
             } else {
-                UpdateNetwork(SignedVectors.policy(url = origin), calls = session.updates).manifest("sample")
+                UpdateNetwork(SignedVectors.policy(url = origin, applicationId = REPAIR9_ID), https = { session })
+                    .manifest("sample")
             }
             check(result == null)
         }
@@ -84,10 +85,10 @@ object HttpsInteropKt {
             repeat(2) { Path.BUSINESS.send(session, input.origin) }
             Path.UPDATE.send(session, input.origin)
             val bytes = "H1".toByteArray()
-            val target = SignedVectors.first.copy(apiOrigin = input.origin, apkBytes = bytes.size.toLong(),
-                apkSha256 = apkDigest(bytes))
+            val target = SignedVectors.first.copy(applicationId = REPAIR9_ID, apiOrigin = input.origin,
+                apkBytes = bytes.size.toLong(), apkSha256 = apkDigest(bytes))
             val part = File(directory, "test.part")
-            UpdateNetwork(SignedVectors.policy(url = input.origin), calls = session.updates)
+            UpdateNetwork(SignedVectors.policy(url = input.origin, applicationId = REPAIR9_ID), https = { session })
                 .download("sample", target, { part }) {}
             check(part.readBytes().contentEquals(bytes))
         }

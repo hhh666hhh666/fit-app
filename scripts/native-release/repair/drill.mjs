@@ -12,7 +12,7 @@ import { verifyApk } from '../sign/apk.mjs'
 import { readFile, saveNew } from '../sign/io.mjs'
 import { initKey, loadKey } from '../sign/keys.mjs'
 import { parseJson, seconds, sha256, stringify } from '../sign/json.mjs'
-import { signApproval, signBuildApproval, verifyManifest } from '../sign/protocol.mjs'
+import { httpsApp, ordinaryApp, signApproval, signBuildApproval, verifyManifest } from '../sign/protocol.mjs'
 import { coordinator, registrationHash } from './coordinator.mjs'
 import { approveTransition, challenge, handoff } from './handoff.mjs'
 import { makeFault, makePlan } from './plan.mjs'
@@ -116,7 +116,8 @@ async function run() {
   const author = secret('approval'), activation = secret('approval'), resume = secret('approval')
   const audience = secret('approval')
   const oldTrust = {
-    applicationId: 'com.fitapp.nativeapp.updateTest', apiOrigin: withHttps ? 'https://127.0.0.1:18443' : 'https://updates.test.invalid',
+    applicationId: withHttps ? httpsApp : ordinaryApp,
+    apiOrigin: withHttps ? 'https://127.0.0.1:18443' : 'https://updates.test.invalid',
     signerSha256: apk.pin, receiptKey: receipt.pin, signingApprovalKey: author.pin, approvalKey: activation.pin,
     trustEpoch: 1, manifestKeys: [manifest.pin, fault.pin],
   }

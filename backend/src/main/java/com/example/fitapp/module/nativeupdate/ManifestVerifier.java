@@ -38,10 +38,12 @@ final class ManifestVerifier {
         int port = uri.getPort();
         require(port == -1 || port > 0 && port <= 65535 && port != 443);
         require(origin.equals("https://" + uri.getHost() + (port < 0 ? "" : ":" + port)));
-        boolean isolated = origin.equals("https://updates.test.invalid")
-                || port >= 1024 && Set.of("127.0.0.1", "10.0.2.2").contains(uri.getHost());
+        boolean loopback = port >= 1024 && uri.getHost().equals("127.0.0.1");
+        boolean isolated = loopback || origin.equals("https://updates.test.invalid")
+                || port >= 1024 && uri.getHost().equals("10.0.2.2");
         require("com.fitapp.nativeapp".equals(applicationId) && origin.equals("https://fit.11-2.cn")
-                || "com.fitapp.nativeapp.updateTest".equals(applicationId) && isolated);
+                || "com.fitapp.nativeapp.updateTest".equals(applicationId) && isolated
+                || "com.fitapp.nativeapp.repair9.updateTest".equals(applicationId) && loopback);
         require(trustEpoch > 0 && signer.matches("[0-9a-f]{64}"));
 
         var params = AlgorithmParameters.getInstance("EC");

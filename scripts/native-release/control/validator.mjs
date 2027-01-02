@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { checkBinding, checkLiveHttps, httpsBinding } from '../repair/registration.mjs'
-import { checkTrust, parsePin } from '../sign/protocol.mjs'
+import { checkAppMode, checkTrust, parsePin } from '../sign/protocol.mjs'
 import { parseJson, requireThat, seconds } from '../sign/json.mjs'
 import { challenge, invalidate, scope, submit } from './approval.mjs'
 import { forbidden, stage, verifyPublished } from './artifacts.mjs'
@@ -237,6 +237,7 @@ function dispatch(config, args, { verifyApk, verifyAudience, now = seconds, faul
   }
   requireThat(op === 'challenge' ? [2, 3].includes(args.length) : args.length === arity[op], '管理命令或参数错误')
   checkBinding({}, config, config.trust)
+  checkAppMode(config.trust, !!session?.httpsSha256)
   const target = session ? repairPaths(config.root, session) : paths(config.root)
   const ctx = { config, paths: target, verifyApk, verifyAudience, now, fault, session }
   if (session) {

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { isDeepStrictEqual as same } from 'node:util'
 import { newPrivateDir, readFile, saveNew, syncDir } from '../sign/io.mjs'
 import { parseJson, requireThat, seconds, sha256, stringify } from '../sign/json.mjs'
-import { checkTrust, parsePin, verifyManifest } from '../sign/protocol.mjs'
+import { checkAppMode, checkTrust, parsePin, verifyManifest } from '../sign/protocol.mjs'
 import { verifyHttps } from '../https/policy.mjs'
 import { httpsBinding } from './registration.mjs'
 
@@ -131,6 +131,7 @@ export function createGates(input, adapters) {
   const closed = join(directory, 'closed')
   const { now: clock = seconds, inspect, inventory, get, verifyApk } = adapters
   const mode = httpsBinding(registration)
+  checkAppMode(trust, !!mode.httpsSha256)
   const expected = expectedInventory(registration, mode)
   requireThat(!!mode.httpsSha256 === Object.hasOwn(registration, 'httpsPolicy'), '交付连接策略缺失或多余')
   let previous = mode.httpsSha256 ? clock() : 1

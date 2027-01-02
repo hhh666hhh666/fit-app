@@ -22,7 +22,7 @@
 | `repairPlan` | 仅 B 提供独立的绝对文件路径，禁止链接。计划为 1 至 16384 字节的 UTF-8 原件 |
 | `tools.javaHome`、`tools.buildTools` | 宿主机受控 JDK 21 和 Android Build Tools 34.0.0 绝对目录，与源码、依赖、任务目录分离 |
 
-原三版 `repair` 对象只接受表中的三个子字段。只有[新隔离 HTTPS 模式](../https/README.md)必须同时增加 `repair.httpsSha256` 和顶层 `isolatedHttps`。前者为独立登记的 64 位小写十六进制摘要，后者为受控描述的绝对文件路径。禁止在任务顶层、`trust` 或 `tools` 填入原始 `httpsPolicy`、摘要或 `updateTestHttps` 系列 Gradle 参数。受审源码快照必须包含 `scripts/native-release/https/Certificates.java`，受信构建器与验包器也须独立安装同版验证工具。程序以独立登记为准，禁止从候选包或请求自报信息推断角色、计划摘要或工具路径。签名端和控制端的受信安装须同时包含[配方](./recipe.mjs)、[验包器与探针](../sign/apk.mjs)及其依赖。
+原三版 `repair` 对象只接受表中的三个子字段，保留普通演练标识。隔离 HTTPS 三版的两代信任均须使用 R9 标识。只有[新隔离 HTTPS 模式](../https/README.md)必须同时增加 `repair.httpsSha256` 和顶层 `isolatedHttps`。前者为独立登记的 64 位小写十六进制摘要，后者为受控描述的绝对文件路径。禁止在任务顶层、`trust` 或 `tools` 填入原始 `httpsPolicy`、摘要或 `updateTestHttps` 系列 Gradle 参数。受审源码快照必须包含 `scripts/native-release/https/Certificates.java`，受信构建器与验包器也须独立安装同版验证工具。程序以独立登记为准，禁止从候选包或请求自报信息推断角色、计划摘要或工具路径。签名端和控制端的受信安装须同时包含[配方](./recipe.mjs)、[验包器与探针](../sign/apk.mjs)及其依赖。
 
 1. 在受控安装目录运行 `node build/isolate.mjs <任务文件>`。复核输出的 `recipeSha256`，填回任务文件，再次运行并独立核对整个任务的 `sha256`。预览不会启动构建，不能代替岗位审批。专用配方按固定字段顺序绑定命令原文、角色、轮次、计划摘要或空值、来源任务、受审源码与构建环境、版本、说明、目标及岗位公钥。输出 APK 的摘要、大小和收集时间由收集器补录，保持 v1 回执字段集。
 2. 按独立构建步骤执行已批准任务。专用任务只运行 `testUpdateTestUnitTest` 和 `assembleUpdateTest`，另由完整 CI 复核普通变体。容器只读挂载 B 的计划副本到 `/repair-plan.json`。构建器传 `-PupdateTestRepairRole=B` 和 `-PupdateTestRepairPlan=/repair-plan.json`。A、C 的修复参数只传各自角色。新隔离 HTTPS 模式下，三版另将描述只读挂载到 `/isolated-https.json`，传入 `-PupdateTestHttps=/isolated-https.json`、`-PupdateTestHttpsSha256` 和 `-PupdateTestHttpsRound`。直接运行 Gradle 只能验证构建行为，缺少冻结输入、授权和收集证明。

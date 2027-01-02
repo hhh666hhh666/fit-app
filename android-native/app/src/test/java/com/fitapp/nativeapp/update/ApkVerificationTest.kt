@@ -14,6 +14,20 @@ class ApkVerificationTest {
     )
     private val apk = ApkMetadata("example.app", 3L, "1.1.0", 26, false, false, listOf(signer))
 
+    @Test fun shellOrUnknownInstallerIsLimitedToTheTwoExactDrillIds() {
+        for (source in listOf(null, "com.android.shell")) {
+            for (name in listOf("com.fitapp.nativeapp.updateTest", "com.fitapp.nativeapp.repair9.updateTest")) {
+                assertTrue(trustedInstallSource(name, source) { false })
+            }
+            for (name in listOf("com.fitapp.nativeapp", "com.fitapp.nativeapp.d48.updateTest",
+                "example.updateTest", "$REPAIR9_ID.updateTest")) {
+                assertFalse(trustedInstallSource(name, source) { true })
+            }
+        }
+        assertFalse(trustedInstallSource(REPAIR9_ID, UPDATE_TEST_ID) { false })
+        assertTrue(trustedInstallSource(REPAIR9_ID, REPAIR9_ID) { false })
+    }
+
     @Test fun trustedSingleCurrentSignerAndMatchingTargetAreRequired() {
         apk.verifyTarget(target, original, 26)
         for (bad in listOf(

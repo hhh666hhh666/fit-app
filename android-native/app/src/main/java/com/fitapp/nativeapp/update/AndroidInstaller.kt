@@ -98,6 +98,7 @@ internal class AndroidInstaller(private val app: Context) : InstallDevice {
     }
 
     override fun create(update: UpdateManifest): Int {
+        require(update.applicationId == app.packageName && app.packageName == BuildConfig.APPLICATION_ID)
         val params = SessionParams(SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(app.packageName)
             setSize(update.apkBytes)

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { digest, id } from '../control/storage.mjs'
 import { parseJson, sha256, stringify } from '../sign/json.mjs'
-import { signManifest } from '../sign/protocol.mjs'
+import { httpsApp, signManifest } from '../sign/protocol.mjs'
 import { createGates, initDeliveries } from './gates.mjs'
 import { simulatedGates } from './simulated-gates.mjs'
 
@@ -28,7 +28,7 @@ const apk = bytes => new Response(bytes, { headers: { ...headers,
 
 function fixture(t, tls) {
   const mode = tls ? { httpsSha256: sha256(tls.raw) } : {}
-  const trust = tls ? { ...standardTrust, apiOrigin: tls.apiOrigin } : standardTrust
+  const trust = tls ? { ...standardTrust, applicationId: httpsApp, apiOrigin: tls.apiOrigin } : standardTrust
   const start = tls?.now ?? 1000
   const base = mkdtempSync(join(tmpdir(), 'repair-gates-'))
   t.after(() => rmSync(base, { recursive: true, force: true }))
@@ -464,7 +464,10 @@ test('隔离 HTTPS 交付须从独立登记一直核对到在线回执、重启�
   assert.throws(() => createGates(noPolicy, f.adapters), /策略/)
   assert.throws(() => createGates({ ...f.registration, httpsSha256: sha256('swapped') }, f.adapters), /摘要/)
   const { httpsSha256, ...noBinding } = noPolicy
-  await assert.rejects(createGates(noBinding, f.adapters).probe('B', f.raw))
+  assert.throws(() => createGates(noBinding, f.adapters), /应用标识/)
+  const legacy = { ...standardTrust, apiOrigin }
+  assert.throws(() => createGates({ ...f.registration, trust: legacy }, f.adapters), /应用标识/)
+  await assert.rejects(createGates({ ...noBinding, trust: legacy }, f.adapters).probe('B', f.raw))
   delete f.state.repair.httpsSha256
   await assert.rejects(f.probe('B'), /交接/)
   f.state.repair.httpsSha256 = expected

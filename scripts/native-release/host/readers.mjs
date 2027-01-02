@@ -13,7 +13,7 @@ import { prepare } from '../db/setup.mjs'
 import { verifyHttps } from '../https/policy.mjs'
 import { withServer } from '../it/server.mjs'
 import { saveNew } from '../sign/io.mjs'
-import { checkTrust, parseJson, sha256, verifyManifest } from '../sign/protocol.mjs'
+import { checkAppMode, checkTrust, parseJson, sha256, verifyManifest } from '../sign/protocol.mjs'
 
 const { FIT_HOST_ROLE: role, FIT_IT_JAR: jar } = process.env
 const preflight = role === 'preflight'
@@ -38,6 +38,7 @@ function checkContainer() {
 // 只投影本岗位可见的合成材料。原件、签名账本及正常通道均不受写入。
 function channel(base) {
   const { roundId, httpsSha256, oldTrust, newTrust } = parseJson(read('/fixture/round.json'))
+  for (const trust of [oldTrust, newTrust]) checkAppMode(trust, true)
   assert(oldTrust.trustEpoch === 1 && oldTrust.manifestKeys.length === 2 &&
     newTrust.trustEpoch === 2 && newTrust.manifestKeys.length === 2 &&
     oldTrust.apiOrigin === newTrust.apiOrigin && oldTrust.signerSha256 === newTrust.signerSha256)

@@ -32,6 +32,24 @@ class RepairPlanTest {
     private fun read(content: ByteArray, digest: String = apkDigest(content)) =
         installedRepair(apk(content, path), "B", digest, fixture.policy, fixture.installed)
 
+    @Test fun bCannotImportPlansOrHistoryFromTheOtherIdAtTheSameOrigin() {
+        val origin = "https://127.0.0.1:8443"
+        val legacy = SignedVectors.policy(2, origin)
+        val r9 = SignedVectors.policy(2, origin, applicationId = REPAIR9_ID)
+        for ((policy, other) in listOf(r9 to legacy, legacy to r9)) {
+            val own = plan.copy(scope = policy.scope)
+            val foreign = plan.copy(scope = other.scope)
+            own.verify(policy, fixture.installed)
+            assertThrows(UpdateException::class.java) { foreign.verify(policy, fixture.installed) }
+            val head = fixture.normal.copy(scope = policy.scope)
+            assertEquals(policy.scope, head.migrate(own).scope)
+            assertThrows(UpdateException::class.java) { head.copy(scope = other.scope).migrate(own) }
+        }
+        assertThrows(UpdateException::class.java) {
+            installedRepair(apk(bytes), "", "", r9, fixture.installed)
+        }
+    }
+
     @Test fun onlyTheExactRoleIdentityAndSingleInstalledAssetCanEnableRepair() {
         val clean = apk(bytes)
         val withPlan = apk(bytes, path)

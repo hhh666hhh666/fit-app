@@ -2,7 +2,7 @@ import { X509Certificate } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
 import { tool } from '../sign/io.mjs'
 import { parseJson, requireThat, seconds, sha256, stringify } from '../sign/json.mjs'
-import { parsePin } from '../sign/protocol.mjs'
+import { checkAppMode, parsePin } from '../sign/protocol.mjs'
 
 const fields = ['schema', 'roundId', 'applicationId', 'apiOrigin', 'channel', 'caDer', 'leafDer',
   'caSha256', 'leafSha256', 'notBefore', 'notAfter']
@@ -57,11 +57,10 @@ function evaluateHttps(rawBytes, {
   requireThat(policy && Object.keys(policy).length === fields.length
     && Object.keys(policy).every((key, i) => key === fields[i])
     && Buffer.from(stringify(policy)).equals(raw), 'HTTPS 描述须按固定字段顺序和格式编码')
-  const port = typeof apiOrigin === 'string' && /^https:\/\/127\.0\.0\.1:([1-9]\d{3,4})$/.exec(apiOrigin)
-  requireThat(policy.schema === 1 && policy.applicationId === 'com.fitapp.nativeapp.updateTest'
-    && policy.channel === 'stable' && typeof roundId === 'string' && /^[0-9a-f]{32}$/.test(roundId)
-    && policy.roundId === roundId && policy.apiOrigin === apiOrigin
-    && port && Number(port[1]) >= 1024 && Number(port[1]) <= 65535, 'HTTPS 轮次、应用、通道或源不符')
+  checkAppMode(policy, true)
+  requireThat(policy.schema === 1 && policy.channel === 'stable' && typeof roundId === 'string'
+    && /^[0-9a-f]{32}$/.test(roundId) && policy.roundId === roundId && policy.apiOrigin === apiOrigin,
+    'HTTPS 轮次、通道或源不符')
   const ca = readCertificate(policy.caDer, policy.caSha256)
   const leaf = readCertificate(policy.leafDer, policy.leafSha256)
   const { notBefore, notAfter } = policy

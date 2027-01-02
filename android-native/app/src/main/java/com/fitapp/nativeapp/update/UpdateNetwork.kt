@@ -39,9 +39,20 @@ internal val updateHttp by lazy {
 
 internal class UpdateNetwork(
     private val policy: UpdatePolicy,
-    private val calls: Call.Factory = updateHttp,
+    calls: Call.Factory? = null,
+    https: () -> IsolatedHttps? = { null },
     private val beforeRequest: (String) -> Unit = {},
 ) {
+    private val calls = https().let { session ->
+        if (policy.applicationId == REPAIR9_ID) {
+            require(calls == null)
+            requireNotNull(session).updates
+        } else {
+            require(session == null)
+            calls ?: updateHttp
+        }
+    }
+
     suspend fun manifest(token: String): WireObject? = request(token, null) { response, type, length, _ ->
         if (!jsonType.matches(type)) invalidUpdate()
         response.json(length, MAX_RESULT)

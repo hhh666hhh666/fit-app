@@ -9,7 +9,7 @@ import { collect, treeDigest } from './collector.mjs'
 import { argumentsFor, checkPlan, recipeDigest, recipeFor, sourceFields } from './isolate.mjs'
 import { repairRecipeDigest } from './recipe.mjs'
 import { parseJson, seconds, sha256, stringify } from '../sign/json.mjs'
-import { signManifest, verifyReceipt } from '../sign/protocol.mjs'
+import { httpsApp, ordinaryApp, signManifest, verifyReceipt } from '../sign/protocol.mjs'
 import { verifyApk, verifyUnsigned } from '../sign/apk.mjs'
 import { probe, tool } from '../sign/io.mjs'
 import { initKey, signAligned } from '../sign/keys.mjs'
@@ -65,11 +65,12 @@ test('离线任务固定提交、工具、依赖与空挂载点。拒绝混入�
   assert.throws(() => check({ ...plan, taskId: '3'.repeat(32) }), /挂载点/)
 })
 
-function drill(t, apiOrigin = 'https://updates.test.invalid') {
+function drill(t, apiOrigin = 'https://updates.test.invalid', https = false) {
   const { root, main, spare, receipt, plan } = workspace(t)
   const toolsDir = join(root, 'host')
   mkdirSync(toolsDir)
-  const oldTrust = { ...plan.trust, apiOrigin }
+  plan.trust.apiOrigin = apiOrigin
+  const oldTrust = { ...plan.trust, applicationId: https ? httpsApp : ordinaryApp }
   const newTrust = { ...oldTrust, trustEpoch: 2, manifestKeys: [pair('new-main').pin, pair('new-spare').pin] }
   const { applicationId, signerSha256 } = oldTrust
   const now = seconds()
@@ -89,6 +90,7 @@ function drill(t, apiOrigin = 'https://updates.test.invalid') {
       notes: 'Updates.', tools: { javaHome: toolsDir, buildTools: toolsDir },
     }
     if (role === 'B') p.repairPlan = repairPlan
+    if (https) return withHttps(p, join(root, 'description'), sha256('approved'))
     return { ...p, recipeSha256: recipeFor(p) }
   }
   return { root, raw, privateKey: receipt.privateKey, ordinary: plan, a: build('A', 2), b: build('B', 3), c: build('C', 4) }
@@ -138,14 +140,18 @@ function withHttps(plan, isolatedHttps, httpsSha256) {
 }
 
 test('H01 仅专用三版挂载描述副本。拒绝错源、漏项、额外参数及新旧配方互换', t => {
-  const { root, ordinary, a, b, c } = drill(t, loopback)
-  const path = join(root, 'description')
-  const digest = sha256('approved')
+  const { ordinary, a, b, c } = drill(t, loopback)
+  const r9 = drill(t, loopback, true)
+  const path = r9.a.isolatedHttps
+  const digest = r9.a.repair.httpsSha256
   for (const old of [ordinary, a, b, c]) {
+    assert.equal(old.trust.apiOrigin, loopback)
+    assert.equal(old.trust.applicationId, ordinaryApp)
     assert.throws(() => check({ ...old, isolatedHttps: path }), /描述文件/)
     const job = check(old)
     for (const extra of [{ httpsPolicy: '{}' }, { httpsSha256: digest }, { updateTestHttps: path },
-      { updateTestHttpsRound: 'a'.repeat(32) }, { updateTestHttpsSha256: digest }, { isolatedHttps: path }]) {
+      { updateTestHttpsRound: 'a'.repeat(32) }, { updateTestHttpsSha256: digest }, { isolatedHttps: path },
+      { updateTestApplicationId: httpsApp }, { applicationIdSuffix: '.repair9.updateTest' }]) {
       const misplaced = [{ ...old, trust: { ...old.trust, ...extra } }, { ...old, tools: { ...old.tools, ...extra } }]
       if (!extra.isolatedHttps) misplaced.push({ ...old, ...extra })
       for (const input of misplaced) {
@@ -155,8 +161,21 @@ test('H01 仅专用三版挂载描述副本。拒绝错源、漏项、额外参�
       }
     }
     assert.ok(!argumentsFor(old, job, 1000, 1000).join(' ').includes('isolated-https'))
+    for (const applicationId of [httpsApp, 'com.fitapp.nativeapp.d48.updateTest', 'com.fitapp.nativeapp',
+      'com.fitapp.nativeapp.repair90.updateTest']) {
+      const wrong = { ...old, trust: { ...old.trust, applicationId } }
+      assert.throws(() => check(wrong), /应用标识|applicationId/)
+      assert.throws(() => argumentsFor(wrong, job, 1000, 1000), /应用标识|applicationId/)
+      assert.throws(() => recipeFor(wrong))
+    }
     if (old === ordinary) continue
-    const plan = withHttps(old, path, digest)
+    const plan = r9[old.repair.role.toLowerCase()]
+    assert.equal(plan.trust.applicationId, httpsApp)
+    assert.throws(() => withHttps(old, path, digest), /应用标识/)
+    const wrong = { ...plan, trust: { ...plan.trust, applicationId: ordinaryApp } }
+    assert.throws(() => check(wrong), /应用标识/)
+    assert.throws(() => argumentsFor(wrong, job, 1000, 1000), /应用标识/)
+    assert.throws(() => repairRecipeDigest(sourceFields(old), plan.trust, plan.repair), /修复配方/)
     const args = argumentsFor(plan, job, 1000, 1000)
     assert.ok(args.includes('type=bind,source=' + join(job, 'isolated-https.json') + ',target=/isolated-https.json,readonly'))
     assert.ok(!args.join(' ').includes(path))
@@ -164,27 +183,36 @@ test('H01 仅专用三版挂载描述副本。拒绝错源、漏项、额外参�
       ' -PupdateTestHttpsRound=' + old.repair.roundId))
     assert.equal(args.at(-1).includes('repair-plan.json'), old === b)
     assert.notEqual(plan.recipeSha256, old.recipeSha256)
-    assert.notEqual(plan.recipeSha256, withHttps(old, path, sha256('different')).recipeSha256)
+    assert.notEqual(plan.recipeSha256, withHttps(plan, path, sha256('different')).recipeSha256)
     assert.throws(() => check({ ...old, recipeSha256: plan.recipeSha256 }), /批准/)
     assert.throws(() => check({ ...plan, recipeSha256: old.recipeSha256 }), /批准/)
+    assert.throws(() => argumentsFor({ ...plan, recipeSha256: old.recipeSha256 }, job, 1000, 1000), /批准/)
     assert.throws(() => check({ ...plan, isolatedHttps: 'relative' }), /绝对路径/)
     const { isolatedHttps, ...missing } = plan
     assert.throws(() => check(missing), /描述文件/)
+    assert.throws(() => recipeFor(missing), /描述文件/)
     for (const invalid of [null, undefined, '', digest.toUpperCase(), 'x']) {
-      assert.throws(() => withHttps(old, path, invalid), /httpsSha256/)
+      assert.throws(() => withHttps(plan, path, invalid), /httpsSha256/)
     }
   }
   for (const apiOrigin of ['https://updates.test.invalid', 'https://10.0.2.2:18443', 'https://127.0.0.1:1023']) {
-    assert.throws(() => withHttps({ ...a, trust: { ...a.trust, apiOrigin } }, path, digest))
+    const wrong = { ...r9.a, trust: { ...r9.a.trust, apiOrigin } }
+    assert.throws(() => recipeFor(wrong))
+    assert.throws(() => check(wrong), /隔离源|apiOrigin/)
   }
-  const misplaced = join(a.dependencies, 'description')
+  const misplaced = join(r9.a.dependencies, 'description')
   writeFileSync(misplaced, 'bad')
-  assert.throws(() => check(withHttps(a, misplaced, digest)), /独立于/)
+  assert.throws(() => check(withHttps(r9.a, misplaced, digest)), /独立于/)
+  const wrongScope = Buffer.from(r9.raw.toString().replace(httpsApp, ordinaryApp))
+  writeFileSync(r9.b.repairPlan, wrongScope)
+  const changed = { ...r9.b, repair: { ...r9.b.repair, planSha256: sha256(wrongScope) } }
+  assert.throws(() => check({ ...changed, recipeSha256: recipeFor(changed) }), /修复计划与目标/)
 })
 
 test('H01 核对三版唯一的 HTTPS 资产、登记摘要、轮次及实际 DEX，B 同时核对计划',
   { skip: !javaHome && !buildTools }, t => {
-    const { root, a, b, c, raw, privateKey } = drill(t, loopback)
+    const original = drill(t, loopback)
+    const { root, a, b, c, raw, privateKey } = drill(t, loopback, true)
     // Register real directories for the isolated task. The fixture separately needs
     // the configured SDK layout to locate platforms/android-34 beside build-tools.
     const tools = { javaHome, buildTools }
@@ -195,7 +223,7 @@ test('H01 核对三版唯一的 HTTPS 资产、登记摘要、轮次及实际 DE
     key.fill(0)
     const path = join(root, 'policy')
     writeFileSync(path, policy)
-    const task = old => withHttps({ ...old, tools: hostTools }, path, httpsSha256)
+    const task = plan => withHttps({ ...plan, tools: hostTools }, path, httpsSha256)
     const checkFile = (apk, plan) => {
       const bytes = readFileSync(apk)
       verifyUnsigned(apk, { ...sourceFields(plan), unsignedBytes: bytes.length, unsignedSha256: sha256(bytes) },
@@ -208,29 +236,31 @@ test('H01 核对三版唯一的 HTTPS 资产、登记摘要、轮次及实际 DE
       execFileSync(join(javaHome, 'bin/jar'), ['--update', '--file', apk, '--no-manifest', '-C', temp, name],
         { windowsHide: true })
     }
-    for (const old of [a, b, c]) {
-      const plan = task(old)
+    for (const role of [a, b, c]) {
+      const old = original[role.repair.role.toLowerCase()]
+      const plan = task(role)
       check(plan)
       const { repair, trust, sourceSha256 } = plan
       const output = directory()
       const apk = join(output, 'app-updateTest-unsigned.apk')
-      renameSync(synthetic(directory(), tools, trust, repair, old === b ? raw : undefined, policy), apk)
+      renameSync(synthetic(directory(), tools, trust, repair, role === b ? raw : undefined, policy), apk)
       const result = collect({ directory: output, target: directory(), approved: sourceFields(plan),
         before: sourceSha256, after: sourceSha256, privateKey, trust, tools, repair })
       const receipt = verifyReceipt(result.receipt, trust)
       assert.equal(receipt.recipeSha256, plan.recipeSha256)
+      assert.equal(receipt.applicationId, httpsApp)
       assert.ok(!Object.hasOwn(receipt, 'httpsSha256'))
-      assert.throws(() => checkFile(apk, old), /HTTPS 描述资产/)
+      assert.throws(() => checkFile(apk, old), /单包身份/)
       assert.throws(() => checkFile(apk, { ...plan, recipeSha256: old.recipeSha256 }), /配方摘要/)
-      if (old === a) {
-        assert.throws(() => checkFile(apk, { ...plan, recipeSha256: recipeDigest, repair: undefined }), /HTTPS 描述资产/)
+      if (role === a) {
+        assert.throws(() => checkFile(apk, { ...plan, recipeSha256: recipeDigest, repair: undefined }), /应用标识/)
         const changed = task({ ...a, repair: { ...a.repair, roundId: 'd'.repeat(32) } })
         assert.throws(() => checkFile(apk, changed), /轮次/)
         const swapped = Buffer.from(policy.toString().replace(roundId, changed.repair.roundId))
         add(apk, 'assets/isolated-https.json', swapped)
         assert.throws(() => checkFile(apk, plan), /摘要/)
         assert.throws(() => checkFile(apk, withHttps(changed, path, sha256(swapped))), /DEX/)
-      } else if (old === b) {
+      } else if (role === b) {
         const changed = parseJson(raw)
         const ca = new X509Certificate(Buffer.from(parseJson(policy).caDer, 'base64'))
         changed.oldKeys[0].spkiSha256 = sha256(ca.publicKey.export({ format: 'der', type: 'spki' }))
@@ -247,21 +277,25 @@ test('H01 核对三版唯一的 HTTPS 资产、登记摘要、轮次及实际 DE
         assert.throws(() => checkFile(apk, plan), /java 执行失败/)
       }
     }
-    const legacy = synthetic(directory(), tools, c.trust, { ...c.repair, httpsSha256: '' })
-    checkFile(legacy, c)
-    assert.throws(() => checkFile(legacy, task(c)), /缺少描述资产/)
+    const legacy = synthetic(directory(), tools, original.c.trust, { ...original.c.repair, httpsSha256: '' })
+    checkFile(legacy, original.c)
+    assert.throws(() => checkFile(legacy, task(c)), /单包身份/)
     add(legacy, 'assets/isolated-https.json', policy)
-    assert.throws(() => checkFile(legacy, task(c)), /DEX/)
-    add(legacy, 'assets/isolated-https.jsom', policy)
-    const duplicate = readFileSync(legacy).toString('latin1').replaceAll('isolated-https.jsom', 'isolated-https.json')
-    writeFileSync(legacy, Buffer.from(duplicate, 'latin1'))
-    assert.throws(() => probe(tools, 'unsigned', legacy), /java 执行失败/)
+    assert.throws(() => checkFile(legacy, original.c), /HTTPS 描述资产/)
+    const empty = synthetic(directory(), tools, c.trust, { ...c.repair, httpsSha256: '' })
+    assert.throws(() => checkFile(empty, task(c)), /缺少描述资产/)
+    add(empty, 'assets/isolated-https.json', policy)
+    assert.throws(() => checkFile(empty, task(c)), /DEX/)
+    add(empty, 'assets/isolated-https.jsom', policy)
+    const duplicate = readFileSync(empty).toString('latin1').replaceAll('isolated-https.jsom', 'isolated-https.json')
+    writeFileSync(empty, Buffer.from(duplicate, 'latin1'))
+    assert.throws(() => probe(tools, 'unsigned', empty), /java 执行失败/)
     writeFileSync(path, Buffer.concat([policy, Buffer.from('\n')]))
     assert.throws(() => check(task(c)), /摘要/)
   })
 
 test('H01 签后历史复核按登记时点检查，过期后不能签发或用于当前交付', { skip: !javaHome && !buildTools }, t => {
-  const { root, a } = drill(t, loopback)
+  const { root, a } = drill(t, loopback, true)
   const tools = { javaHome, buildTools }
   const { roundId } = a.repair
   const sample = createHttpsFixture(mkdtempSync(join(root, 'tls-')), { apiOrigin: loopback, roundId, javaHome })
@@ -283,7 +317,7 @@ test('H01 签后历史复核按登记时点检查，过期后不能签发或用�
   // Construct an inert signed fixture directly. No signing ledger or channel is opened.
   const aligned = join(root, 'aligned.apk'), apk = join(root, 'signed.apk')
   tool(tools, 'zipalign', ['-p', '4', unsigned, aligned])
-  signAligned(tools, aligned, apk, dir, pass, signerSha256)
+  signAligned(tools, aligned, apk, dir, pass, signerSha256, trust.applicationId)
   const signed = readFileSync(apk)
   const manifest = { ...source, apkSha256: sha256(signed), apkBytes: signed.length }
   verifyApk(apk, manifest, trust, tools, repair, { at })
@@ -314,6 +348,8 @@ test('仅旧受控普通任务兼容宿主的固定工具目录，三版和显�
     else process.env.ANDROID_HOME = ANDROID_HOME
   }
   assert.deepEqual(legacyHostTools(ordinary), { javaHome: jdk, buildTools: android })
+  assert.throws(() => legacyHostTools({ ...ordinary, trust: { ...ordinary.trust, applicationId: httpsApp,
+    apiOrigin: loopback } }), /应用标识/)
   assert.throws(() => legacyHostTools(a))
   assert.throws(() => legacyHostTools({ ...ordinary, tools: null }))
   assert.throws(() => legacyHostTools({ ...ordinary, source: jdk }), /独立/)
@@ -337,6 +373,26 @@ test('普通收集器只允许固定命令或受信的本地两版脚本，不�
     assert.throws(() => collect({ ...input, approved: { ...approved, recipeSha256: recipeDigest }, ...options }), /完整验包/)
     assert.ok(!existsSync(join(target, 'receipt.json')))
   }
+})
+
+test('R9 错配在读取 APK 前停止，普通本地与受控收集均不得签回执', t => {
+  const { root, a, privateKey } = drill(t, loopback, true)
+  const { trust, tools, sourceSha256 } = a
+  const approved = sourceFields(a)
+  const target = join(root, 'handoff')
+  mkdirSync(target)
+  const input = { directory: join(root, 'absent'), target, before: sourceSha256, after: sourceSha256, privateKey }
+  const local = sha256(readFileSync(join(import.meta.dirname, '../drill.mjs')))
+  assert.throws(() => collect({ ...input, approved: { ...approved, recipeSha256: local } }), /应用标识/)
+  for (const applicationId of [ordinaryApp, httpsApp]) {
+    const source = { ...approved, applicationId, recipeSha256: recipeDigest }
+    assert.throws(() => collect({ ...input, approved: source, trust, tools }), /应用标识/)
+  }
+  const { httpsSha256, ...repair } = a.repair
+  assert.throws(() => collect({ ...input, approved, trust, tools, repair }), /应用标识/)
+  assert.throws(() => collect({ ...input, approved: { ...approved, applicationId: ordinaryApp },
+    trust, tools, repair: a.repair }), /修复配方/)
+  assert.ok(!existsSync(join(target, 'receipt.json')))
 })
 
 test('H01 受控普通收集与本地两版均拒绝无资产但 DEX 带 HTTPS 常量的 APK', { skip: !javaHome && !buildTools }, t => {

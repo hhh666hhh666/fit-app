@@ -16,6 +16,12 @@ private const val AKI = "2.5.29.35"
 private const val SAN = "2.5.29.17"
 private const val EKU = "2.5.29.37"
 
+internal fun loopbackPort(origin: String): Int {
+    val port = origin.substringAfterLast(':').toInt()
+    require(port in 1024..65535 && origin == "https://$LOOPBACK_IP:$port")
+    return port
+}
+
 @Serializable
 private data class HttpsDescription(
     val schema: Int,
@@ -48,10 +54,8 @@ internal class IsolatedCertificates private constructor(
             require(Json.encodeToString(description) == text)
             with(description) {
                 require(schema == 1 && roundId == expectedRound && roundId.matches(Regex("[0-9a-f]{32}")))
-                require(applicationId == "com.fitapp.nativeapp.updateTest" && channel == "stable")
-                val port = apiOrigin.substringAfterLast(':').toInt()
-                require(port in 1024..65535 && apiOrigin == expectedOrigin &&
-                    apiOrigin == "https://$LOOPBACK_IP:$port")
+                require(applicationId == REPAIR9_ID && channel == "stable" && apiOrigin == expectedOrigin)
+                val port = loopbackPort(apiOrigin)
                 val ca = certificate(caDer, caSha256, root = true)
                 val leaf = certificate(leafDer, leafSha256, root = false)
                 require(!leaf.publicKey.encoded.contentEquals(ca.publicKey.encoded) &&

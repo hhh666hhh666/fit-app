@@ -4,7 +4,7 @@ import { readFile, saveNew } from './io.mjs'
 import { parseJson, requireThat, seconds, sha256, stringify } from './json.mjs'
 import { challengeKey, initKey, keyPin, loadKey, readPass, restoreKey } from './keys.mjs'
 import { initLedger, readLedger, renewManifest, signBuild, verifyOrdinaryReceipt } from './offline.mjs'
-import { parsePin, signBuildApproval } from './protocol.mjs'
+import { checkAppMode, parsePin, signBuildApproval } from './protocol.mjs'
 
 const config = path => parseJson(readFile(path))
 const passwords = []
@@ -57,6 +57,7 @@ function run(cmd, args) {
     const raw = readFile(path)
     requireThat(args.length === 4 && sha256(raw) === digest, '未独立核实签包范围')
     const request = parseJson(raw)
+    checkAppMode(request, false)
     requireThat(request.keyId === parsePin(keyPin(dir, 'approval')).id, '审批公钥不匹配')
     const signed = signBuildApproval(request, loadKey(dir, unlock(), 'approval'))
     saveNew(out, signed)
@@ -65,6 +66,7 @@ function run(cmd, args) {
   const [path, source, authorization, role, apk] = args
   const settings = config(path)
   checkBinding({}, settings, settings.trust)
+  checkAppMode(settings.trust, false)
   const { trust, ledger, tools, apkDir, manifestDir, reserveDir } = settings
   if (args.length === 1 && cmd === 'init-ledger') {
     initLedger(ledger, trust)
